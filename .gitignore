@@ -11,3 +11,6 @@ src-tauri/gen/
 .idea/
 *.swp
 .DS_Store
+
+# Codegraph
+.codegraph/
