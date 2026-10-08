@@ -41,10 +41,10 @@ sudo apt update && sudo apt install -y \
 ## 2. 任务分解
 
 ### M0 — 环境与骨架
-- [ ] 安装 rustup、webkit2gtk 系统依赖
-- [ ] `npm create tauri-app`（react-ts 模板）初始化项目
-- [ ] 集成 Milkdown，空文档可输入
-- [ ] 配置窗口（尺寸 1200×800、标题栏）
+- [x] 安装 rustup、webkit2gtk 系统依赖（2026-10-08 完成，Rust 1.99.0）
+- [x] `npm create tauri-app`（react-ts 模板）初始化项目（项目名 inkmark）
+- [x] 集成 Milkdown，空文档可输入（@milkdown/kit 7.22 + @milkdown/react）
+- [x] 配置窗口（尺寸 1200×800、标题栏）
 
 ### M1 — 核心闭环（最高优先级）
 - [ ] Rust 命令：`read_file` / `write_file`（原子写）/ `open_file_dialog` / 最近文件
