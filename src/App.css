@@ -549,4 +549,21 @@ button {
   }
 }
 
+/* ── 侧栏 tab 的点击区 ──
+   Typora 的 .info-panel-tab 是 0 高度（.info-panel-tab-wrapper{height:12px} + tab 的 margin-top:18px），
+   结果只有那一行文字能点中，tab 的空白处点不动 —— 这是个真实的可用性缺陷（自动化测试里也被它卡过）。
+   用伪元素把文字那一带的点击区补上，不动任何尺寸与位置（保持与参照的像素一致） */
+.info-panel-tab {
+  position: relative;
+}
+
+.info-panel-tab::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 26px;
+}
+
 /* 自绘标题栏已经删掉（改用系统原生标题栏），.ty-header 这个包裹层不再存在 */

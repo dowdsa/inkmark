@@ -5,6 +5,7 @@ import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialo
 const MD_FILTERS = [{ name: 'Markdown', extensions: ['md', 'markdown'] }]
 /** 导出 HTML 用；saveFileDialog 默认还是 Markdown 过滤器 */
 export const HTML_FILTERS = [{ name: 'HTML', extensions: ['html', 'htm'] }]
+const PDF_FILTERS = [{ name: 'PDF', extensions: ['pdf'] }]
 
 export interface FileContent {
   content: string
@@ -147,9 +148,28 @@ export function copyImage(dir: string, src: string): Promise<string> {
   return invoke<string>('copy_image', { dir, src })
 }
 
+/** 未保存文档插入图片时，先把文件读成 base64 暂存内存（和粘贴图片同一条路） */
+export function readFileBase64(path: string): Promise<string> {
+  return invoke<string>('read_file_base64', { path })
+}
+
 /** 导出图片用：base64 → 文件 */
 export function writeBase64File(path: string, data: string): Promise<void> {
   return invoke('write_base64_file', { path, data })
+}
+
+/** 返回 PDF 导出的保存路径，取消返回 null */
+export function savePdfDialog(): Promise<string | null> {
+  return saveDialog({ filters: PDF_FILTERS })
+}
+
+/**
+ * 原生「导出 PDF」：后端按平台调引擎自己的打印到 PDF
+ * （Windows = WebView2 PrintToPdf，与 Typora 在 Electron 里的 printToPDF 等价），
+ * **不是**让你在系统打印对话框里自己选打印机。
+ */
+export function exportPdfNative(path: string): Promise<void> {
+  return invoke('export_pdf', { path })
 }
 
 // ── 侧栏「查找」tab 的全局搜索 ──

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { listen } from '@tauri-apps/api/event'
@@ -18,6 +18,7 @@ import { basename, dirname } from './paths'
 import {
   clearSnapshot,
   copyImage,
+  exportPdfNative,
   getRecentFiles,
   HTML_FILTERS,
   openFolderDialog,
@@ -26,10 +27,12 @@ import {
   openFileDialog,
   pushRecentFile,
   readFile,
+  readFileBase64,
   readSnapshot,
   saveFileDialog,
   saveImage,
   saveImageDialog,
+  savePdfDialog,
   searchInFolder,
   setDirty,
   statMtime,
@@ -107,7 +110,6 @@ export default function App() {
   const [typewriterMode, setTypewriterMode] = useState(
     () => localStorage.getItem('inkmark.typewriterMode') === '1',
   )
-  const [printing, setPrinting] = useState(false)
   // 内置 + 用户主题（用户主题从「打开主题文件夹」的目录里读）
   const [themes, setThemes] = useState<Theme[]>(() => allThemes())
   const [folderHits, setFolderHits] = useState<SearchHit[]>([]) // 侧栏全局搜索
@@ -146,13 +148,18 @@ export default function App() {
   const dirty = content !== doc.savedContent
   const fileName = doc.path ? basename(doc.path) : '未命名文档'
 
+  // 大文档性能：content 每键都变，而字数统计与大纲都是 O(文档长度)。
+  // 用 useDeferredValue 把这两项降到低优先级渲染：键盘输入先更新，重算稍后跟上，
+  // 代价只是状态栏/大纲晚一拍（约一帧），换来的是不再阻塞按键。
+  const deferredContent = useDeferredValue(content)
+
   // 状态栏统计
   const stats = useMemo(() => {
-    const cjk = (content.match(/[\u4e00-\u9fff\u3040-\u30ff]/g) ?? []).length
-    const latin = (content.match(/[A-Za-z0-9]+(?:[''-][A-Za-z]+)*/g) ?? []).length
-    const lines = content ? content.split('\n').length : 0
-    return { words: cjk + latin, chars: content.length, lines }
-  }, [content])
+    const cjk = (deferredContent.match(/[\u4e00-\u9fff\u3040-\u30ff]/g) ?? []).length
+    const latin = (deferredContent.match(/[A-Za-z0-9]+(?:[''-][A-Za-z]+)*/g) ?? []).length
+    const lines = deferredContent ? deferredContent.split('\n').length : 0
+    return { words: cjk + latin, chars: deferredContent.length, lines }
+  }, [deferredContent])
 
   const handleChange = useCallback((markdown: string) => {
     contentRef.current = markdown
@@ -398,18 +405,23 @@ export default function App() {
     else wysiwygRef.current?.replaceAllMatches(replacement)
   }, [mode, replacement])
 
-  /** 菜单「格式 → 图片…」：选文件 → 复制到文档目录 assets/ → 插入相对路径 */
+  /** 菜单「格式 → 图片…」：选文件后与**粘贴图片同一条路** ——
+      文档已保存：直接复制到 assets/；文档未保存：先把图片读进内存暂存，首次保存时统一落盘。
+      （以前这两种入口行为不一致：粘贴会暂存，插入只报“请先保存”） */
   const insertImageFromDialog = useCallback(async () => {
     try {
       const src = await openImageDialog()
       if (!src) return
+      const name = basename(src)
       const path = pathRef.current
       if (!path) {
-        showError('请先保存文档再插入图片：图片会被复制到文档目录的 assets/')
+        const data = await readFileBase64(src)
+        pendingImages.current.push({ name, data })
+        wysiwygRef.current?.insertImage(`assets/${name}`, name)
         return
       }
       const rel = await copyImage(dirname(path), src)
-      wysiwygRef.current?.insertImage(rel, basename(src))
+      wysiwygRef.current?.insertImage(rel, name)
     } catch (e) {
       showError(e)
     }
@@ -434,14 +446,22 @@ export default function App() {
     }
   }, [showError])
 
-  /** 菜单「文件 → 导出 → PDF…」：走系统打印对话框，选「Microsoft Print to PDF」即是 PDF */
+  /** 菜单「文件 → 导出 → PDF…」：调后端原生打印到 PDF（Windows = WebView2 PrintToPdf，
+      和 Typora 在 Electron 里的 printToPDF 是同一个 Chromium 引擎）。
+      隐藏外壳靠 CSS 的 @media print（侧栏/状态栏/面板），不需要先改 DOM。 */
+  const exportPdf = useCallback(async () => {
+    try {
+      const path = await savePdfDialog()
+      if (!path) return
+      await exportPdfNative(path)
+    } catch (e) {
+      showError(e)
+    }
+  }, [showError])
+
+  /** 菜单「文件 → 打印」：这个才走系统打印对话框 */
   const printDoc = useCallback(() => {
-    // printing class 把侧边栏/状态栏/搜索面板藏掉，只留正文（见 App.css 的 @media print 段）
-    setPrinting(true)
-    window.setTimeout(() => {
-      window.print()
-      setPrinting(false)
-    }, 60)
+    window.print()
   }, [])
 
   /** 菜单「文件 → 导出 → 图片…」：把正文渲染成 PNG（html2canvas，按需加载不进主包） */
@@ -910,7 +930,7 @@ export default function App() {
         case 'open-theme-folder':
           return void openThemeFolder()
         case 'export-pdf':
-          return printDoc()
+          return void exportPdf()
         case 'export-image':
           return void exportImage()
         case 'license':
@@ -935,6 +955,7 @@ export default function App() {
       insertImageFromDialog,
       openThemeFolder,
       printDoc,
+      exportPdf,
       exportImage,
     ],
   )
@@ -964,7 +985,6 @@ export default function App() {
     searchOpen && replaceMode && 'on-replace-panel-open',
     focusMode && 'on-focus-mode',
     typewriterMode && 'ty-on-typewriter-mode',
-    printing && 'printing',
     `active-tab-${sidebarTab}`,
     sidebarVisible ? 'sidebar-open' : '',
   ]
@@ -993,7 +1013,7 @@ export default function App() {
           <Sidebar
             tab={sidebarTab}
             onTab={setSidebarTab}
-            content={content}
+            content={deferredContent}
             onJump={jumpToHeading}
             folder={folder}
             tree={tree}
@@ -1070,7 +1090,6 @@ export default function App() {
                 <div className="pref-row">
                   <div className="pref-row-label">地址</div>
                   <div className="pref-row-value">
-                    {/* biome-ignore lint/a11y/noAutofocus: 弹窗就是为输入地址而开 */}
                     <input
                       className="form-control"
                       autoFocus

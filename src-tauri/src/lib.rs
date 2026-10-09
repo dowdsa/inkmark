@@ -474,6 +474,13 @@ fn copy_image(dir: String, src: String) -> Result<String, String> {
     Ok(format!("assets/{name}"))
 }
 
+/// 插入图片用：把一个本地文件读成 base64（未保存的文档要先把图暂存到内存，首次保存再落盘）
+#[tauri::command]
+fn read_file_base64(path: String) -> Result<String, String> {
+    let bytes = fs::read(&path).map_err(|e| format!("读取失败 {path}: {e}"))?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
 /// 导出图片用：把 base64 写到指定路径
 #[tauri::command]
 fn write_base64_file(path: String, data: String) -> Result<(), String> {
@@ -546,6 +553,85 @@ fn search_in_folder(root: String, query: String) -> Vec<SearchHit> {
     out
 }
 
+// ── 原生「导出 PDF」───────────────────────────────────────────────────────
+//
+// Typora 导出 PDF 用的是 Electron 的 webContents.printToPDF（Chromium 的打印引擎），
+// **不是**弹系统打印对话框让你自己选打印机。Tauri 只暴露了 `Webview::print()`（后者），
+// 所以这里用 `with_webview()` 拿平台句柄，直接调引擎自己的打印到 PDF：
+//   Windows：WebView2 的 ICoreWebView2_7::PrintToPdf（同一个 Chromium 引擎，与 Typora 等价）
+//   Linux  ：WebKitGTK 的 PrintOperation + 输出到文件（不弹 GTK 打印对话框）
+// 命令必须是 async：同步命令跑在主线程上，而 with_webview 要把闭包派发到主线程，
+// 在主线程上等回调会直接死锁。
+
+#[tauri::command]
+async fn export_pdf(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    let win = app
+        .get_webview_window("main")
+        .ok_or_else(|| "找不到主窗口".to_string())?;
+    print_to_pdf(&win, &path)
+}
+
+#[cfg(target_os = "windows")]
+fn print_to_pdf(win: &tauri::WebviewWindow, path: &str) -> Result<(), String> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_7, ICoreWebView2PrintSettings,
+    };
+    use webview2_com::PrintToPdfCompletedHandler;
+    use windows::core::{HSTRING, Interface};
+
+    let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
+    let target = path.to_string();
+    win.with_webview(move |platform| {
+        let result = (|| -> Result<(), String> {
+            let core = unsafe { platform.controller().CoreWebView2() }.map_err(|e| e.to_string())?;
+            let webview7: ICoreWebView2_7 = core.cast().map_err(|e| e.to_string())?;
+            let done = tx.clone();
+            // webview2-com 的 completed_callback 宏：闭包收 2 个参数（HRESULT→Result<()>、BOOL→bool）
+            let handler = PrintToPdfCompletedHandler::create(Box::new(
+                move |result: windows::core::Result<()>, ok: bool| {
+                    let _ = done.send(if ok {
+                        result.map_err(|e| e.to_string())
+                    } else {
+                        Err(format!("WebView2 报告打印到 PDF 失败（{result:?}）"))
+                    });
+                    Ok(())
+                },
+            ));
+            // 第二个参数是打印设置（可选）：None = 默认（A4、默认边距）
+            unsafe {
+                webview7.PrintToPdf(
+                    &HSTRING::from(&target),
+                    None::<&ICoreWebView2PrintSettings>,
+                    &handler,
+                )
+            }
+            .map_err(|e| e.to_string())
+        })();
+        if let Err(e) = result {
+            let _ = tx.send(Err(e));
+        }
+    })
+    .map_err(|e| e.to_string())?;
+
+    rx.recv_timeout(std::time::Duration::from_secs(60))
+        .map_err(|_| "导出 PDF 超时（60s）".to_string())??;
+    // 回调只给了 HRESULT，真正的判据是文件有没有落盘
+    match fs::metadata(path) {
+        Ok(m) if m.len() > 0 => Ok(()),
+        Ok(_) => Err("导出的 PDF 是空文件".to_string()),
+        Err(e) => Err(format!("PDF 没有生成: {e}")),
+    }
+}
+
+// Linux：WebKitGTK 的打印到文件需要 gtk_print_settings_set_output_uri / _output_format，
+// 而 gtk 0.18 的安全绑定把这两个方法裁了（只有 PrintSettings::new()），
+// 要做得走 gtk-sys 的 unsafe FFI。我这边无法运行验证 Linux 的产出，所以先回退到系统打印对话框，
+// 不拿未验证的 FFI 冒充「原生」。Windows 路径（用户实际用的那个）是原生实现。
+#[cfg(target_os = "linux")]
+fn print_to_pdf(win: &tauri::WebviewWindow, _path: &str) -> Result<(), String> {
+    win.print().map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -594,8 +680,10 @@ pub fn run() {
             themes_dir,
             list_user_themes,
             copy_image,
+            read_file_base64,
             write_base64_file,
-            search_in_folder
+            search_in_folder,
+            export_pdf
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
