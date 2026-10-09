@@ -55,6 +55,21 @@ import {
 import { findOffset, wordAt } from '../caret'
 import { taskCheckboxPlugin } from './taskCheckbox'
 import { findMatchesInText, type SearchOpts } from '../search'
+import {
+  highlightInputRule,
+  highlightSchema,
+  mathBlockSchema,
+  mathBlockView,
+  mathInlineSchema,
+  mathInlineView,
+  remarkSyntax,
+  subSupTransformer,
+  subscriptInputRule,
+  subscriptSchema,
+  superscriptInputRule,
+  superscriptSchema,
+  type SyntaxSwitches,
+} from './syntaxExtensions'
 
 // ── 查找：装饰器高亮 + 定位/替换 ──────────────────────────────────────────
 // 匹配在**文本块内**做（跨段落不匹配，和 Typora 的手感一致），位置换成 doc 位置。
@@ -279,6 +294,8 @@ interface MarkdownEditorProps {
   codeLineNumbers?: boolean
   /** 代码块缩进宽度（空格数） */
   codeIndent?: number
+  /** Markdown 扩展语法开关（偏好设置；在编辑器创建时读，改了由 App 重挂） */
+  syntax?: SyntaxSwitches
   ref?: Ref<MarkdownEditorHandle>
 }
 
@@ -294,6 +311,7 @@ function EditorInner({
   spellCheck,
   codeLineNumbers,
   codeIndent,
+  syntax,
   ref,
 }: MarkdownEditorProps) {
   // useEditor 工厂只跑一次，用 ref 拿最新的回调
@@ -540,6 +558,9 @@ function EditorInner({
   codeLineNumbersRef.current = !!codeLineNumbers
   const codeIndentRef = useRef(codeIndent ?? 4)
   codeIndentRef.current = codeIndent ?? 4
+  // 语法开关只在编辑器创建时读（改了由 App 重挂编辑器生效）
+  const syntaxRef = useRef<SyntaxSwitches>({ highlight: false, subscript: false, superscript: false, math: false })
+  syntaxRef.current = syntax ?? { highlight: false, subscript: false, superscript: false, math: false }
 
   // 从源码模式切回来：拿光标前那个词在文档里找回大致位置
   useEffect(() => {
@@ -581,8 +602,9 @@ function EditorInner({
     if (view) view.dispatch(view.state.tr.setMeta(focusKey, true))
   }, [focusMode, loading]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEditor((root) =>
-    Editor.make()
+  useEditor((root) => {
+    const sw = syntaxRef.current
+    let builder = Editor.make()
       .config((ctx) => {
         ctx.set(rootCtx, root)
         ctx.set(defaultValueCtx, defaultValue)
@@ -616,8 +638,27 @@ function EditorInner({
           },
         }))
       })
+    // 输入即时转换的规则要在 gfm 之前注册：下标规则必须抢到单波浪线
+    // （删除线的输入规则 ~{1,2} 连单个 ~ 也吃，先注册先赢）
+    if (sw.highlight) builder = builder.use(highlightInputRule)
+    if (sw.subscript) builder = builder.use(subscriptInputRule)
+    if (sw.superscript) builder = builder.use(superscriptInputRule)
+    builder = builder
       .use(commonmark)
       .use(gfm)
+    // Markdown 扩展语法（Typora 偏好设置的开关）：remark 插件必须在 gfm 之后注册
+    // （下标要把 GFM 的单波浪线删除线换掉），schema/view 顺序无所谓
+    // remarkSyntax 永远注册：里面的 GFM 单波浪线补丁无条件生效（不关，~2~ 会被
+    // GFM 抢走并在保存时归一成 ~~2~~）；高亮/公式等扩展的注册在插件内部按开关走
+    builder = builder.use(remarkSyntax(sw))
+    if (sw.subscript || sw.superscript) builder = builder.use(subSupTransformer(sw))
+    if (sw.highlight) builder = builder.use(highlightSchema)
+    if (sw.subscript) builder = builder.use(subscriptSchema)
+    if (sw.superscript) builder = builder.use(superscriptSchema)
+    if (sw.math) {
+      builder = builder.use(mathInlineSchema).use(mathInlineView).use(mathBlockSchema).use(mathBlockView)
+    }
+    return builder
       .use(taskCheckboxPlugin)
       .use(searchPlugin)
       .use(focusPlugin(focusModeRef))
@@ -625,8 +666,8 @@ function EditorInner({
       .use(typewriterPlugin(typewriterRef))
       .use(history)
       .use(codeBlockComponent)
-      .use(upload),
-  )
+      .use(upload)
+  })
   // id="write"：Typora 的 base.css 与主题的全部排版都挂在 #write 上（选择器是 #write xxx 后代形式）
   return (
     <div id="write">

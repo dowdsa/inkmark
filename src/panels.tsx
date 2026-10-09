@@ -1,4 +1,5 @@
 import { themePreviewDoc, type Theme } from './theme'
+import type { SyntaxSwitches } from './editor/syntaxExtensions'
 import { version } from '../package.json'
 // 应用图标：跟安装包/任务栏同源
 import appIcon from '../src-tauri/icons/128x128.png'
@@ -59,6 +60,8 @@ export function PrefsPanel({
   onSetCodeLineNumbers,
   codeIndent,
   onSetCodeIndent,
+  syntax,
+  onSetSyntax,
 }: {
   autosaveMs: number
   onSetAutosave: (ms: number) => void
@@ -73,6 +76,8 @@ export function PrefsPanel({
   onSetCodeLineNumbers: (v: boolean) => void
   codeIndent: number
   onSetCodeIndent: (v: number) => void
+  syntax: SyntaxSwitches
+  onSetSyntax: (v: SyntaxSwitches) => void
 }) {
   return (
     <div className="megamenu-menu-panel">
@@ -155,11 +160,35 @@ export function PrefsPanel({
           </div>
         </div>
       </div>
+      <div className="pref-row">
+        <div className="pref-row-label">Markdown 语法</div>
+        <div className="pref-row-value">
+          <div className="menu-item-container">
+            {(
+              [
+                ['highlight', '高亮 ==x==', '高亮（例：==重点==）'],
+                ['subscript', '下标 ~x~', '下标（例：H~2~O）'],
+                ['superscript', '上标 ^x^', '上标（例：X^2^）'],
+                ['math', '内联公式 $x$', '内联公式（例：$E=mc^2$，KaTeX 渲染）'],
+              ] as [keyof SyntaxSwitches, string, string][]
+            ).map(([k, label, title]) => (
+              <a
+                key={k}
+                className={`menu-style-btn ${syntax[k] ? 'active' : ''}`}
+                title={`${title}（切换时重载编辑器）`}
+                onClick={() => onSetSyntax({ ...syntax, [k]: !syntax[k] })}
+              >
+                {label}
+              </a>
+            ))}
+          </div>
+        </div>
+      </div>
       <p className="preference-item-hint">
         源码模式与代码块已支持括号/引号自动配对（Typora 的「匹配括号和引号」）。
       </p>
       <p className="preference-item-hint">
-        未实现：所见即所得下的 Markdown 语法自动配对、Markdown 语法开关（行内公式／上下标／高亮／图表）、安全。
+        未实现：图表（mermaid）、所见即所得下的 Markdown 语法自动配对、安全。
       </p>
     </div>
   )

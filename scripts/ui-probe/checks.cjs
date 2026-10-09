@@ -282,6 +282,49 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('确认删除 → delete_path（回收站）', await page.evaluate(() =>
       window.__calls.some((c) => c[0] === 'delete_path' && c[1]?.path === '/tmp/folder/todo.md')))
 
+    // ⑤i Markdown 扩展语法开关（默认全关，偏好设置里打开后重挂编辑器生效）
+    await app.loadDemo()
+    c.ok('默认关：==x== 是字面文本，没有 <mark>', !(await app.has('#write mark')))
+    await app.menu('preferences')
+    for (const label of ['高亮 ==x==', '下标 ~x~', '上标 ^x^', '内联公式 $x$']) {
+      await page.click(`.megamenu-menu-panel a:has-text("${label}")`)
+      await page.waitForTimeout(200)
+    }
+    await page.keyboard.press('Escape')
+    // 开关触发编辑器重挂，等 Milkdown 重新就绪
+    await page.waitForSelector('#write .ProseMirror', { timeout: 5000 }).catch(() => {})
+    await page.waitForTimeout(1000)
+    c.ok('高亮开：==标记一下== → <mark>', await app.has('#write mark'))
+    c.ok('下标开：H~2~O → <sub>', await app.has('#write sub'))
+    c.ok('上标开：X^2^ → <sup>', await app.has('#write sup'))
+    c.ok('内联公式开：$E=mc^2$ → KaTeX 渲染', await app.has('#write .math-inline .katex'))
+    c.ok('GFM 双波浪线删除线没被下标抢', await app.has('#write del'))
+    // 即时渲染：打上闭合符号那段文字立刻变格式（Typora 的 live rendering）
+    await page.click('#write p:has-text("普通段落")')
+    await page.keyboard.press('End')
+    await page.keyboard.type('，水~2~汽^2^云==顶==')
+    await page.waitForTimeout(400)
+    const liveHtml = await page.evaluate(
+      () => [...document.querySelectorAll('#write p')].map((p) => p.innerHTML).find((h) => h.includes('水')) ?? '',
+    )
+    c.ok(
+      '打字即时转换：~2~ ^2^ ==顶== 立刻变格式',
+      liveHtml.includes('<sub>2</sub>') && liveHtml.includes('<sup>2</sup>') && liveHtml.includes('<mark>顶</mark>'),
+      liveHtml.slice(-80),
+    )
+    // 保存回环：扩展语法要原样写回（不能丢成纯文本）
+    await page.evaluate(() => (window.__calls.length = 0))
+    await page.keyboard.press('Control+s')
+    await page.waitForTimeout(1500)
+    const syntaxSaved = await page.evaluate(() =>
+      window.__calls.filter((c) => c[0] === 'write_file').map((c) => String(c[1].content)).pop() ?? '',
+    )
+    c.ok(
+      '保存回环：==x== ~x~ ^x^ $x$ 原样写回',
+      ['==标记一下==', '~2~', '^2^', '$E=mc^2$'].every((t) => syntaxSaved.includes(t)),
+      syntaxSaved.match(/扩展语法样例[^\n]*/)?.[0] ?? '无',
+    )
+
     // ⑥ 导出的三条路
     await app.loadDemo()
     await app.menu('export-html')

@@ -15,6 +15,7 @@ import { Sidebar } from './Sidebar'
 import type { SidebarTab } from './Sidebar'
 import { Statusbar } from './Statusbar'
 import { QuickOpen } from './QuickOpen'
+import type { SyntaxSwitches } from './editor/syntaxExtensions'
 import { basename, dirname, relativePath } from './paths'
 import {
   clearSnapshot,
@@ -122,6 +123,13 @@ export default function App() {
   const [codeIndent, setCodeIndent] = useState<number>(() =>
     localStorage.getItem('inkmark.codeIndent') === '2' ? 2 : 4,
   )
+  // Markdown 扩展语法开关（Typora 出厂默认全关）
+  const [syntax, setSyntax] = useState<SyntaxSwitches>(() => ({
+    highlight: localStorage.getItem('inkmark.syntax.highlight') === '1',
+    subscript: localStorage.getItem('inkmark.syntax.subscript') === '1',
+    superscript: localStorage.getItem('inkmark.syntax.superscript') === '1',
+    math: localStorage.getItem('inkmark.syntax.math') === '1',
+  }))
   /** 选区文本（状态栏「选中部分」统计用；空选区为 ''） */
   const [selText, setSelText] = useState('')
   const [typewriterMode, setTypewriterMode] = useState(
@@ -938,8 +946,14 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('inkmark.codeIndent', String(codeIndent))
   }, [codeIndent])
+  useEffect(() => {
+    localStorage.setItem('inkmark.syntax.highlight', syntax.highlight ? '1' : '0')
+    localStorage.setItem('inkmark.syntax.subscript', syntax.subscript ? '1' : '0')
+    localStorage.setItem('inkmark.syntax.superscript', syntax.superscript ? '1' : '0')
+    localStorage.setItem('inkmark.syntax.math', syntax.math ? '1' : '0')
+  }, [syntax])
 
-  // 代码块配置（行号/缩进）在编辑器创建时读，改了重挂编辑器才生效（同 Typora「重启后生效」）；
+  // 编辑器创建期配置（行号/缩进/语法开关）改了要重挂编辑器才生效（同 Typora「重启后生效」）；
   // 跳过首次挂载，免得和启动时的快照恢复抢
   const codeCfgFirst = useRef(true)
   useEffect(() => {
@@ -948,7 +962,7 @@ export default function App() {
       return
     }
     setEditorKey((v) => v + 1)
-  }, [codeLineNumbers, codeIndent])
+  }, [codeLineNumbers, codeIndent, syntax])
   useEffect(() => {
     localStorage.setItem('inkmark.typewriterMode', typewriterMode ? '1' : '0')
   }, [typewriterMode])
@@ -1229,6 +1243,7 @@ export default function App() {
                 spellCheck={spellCheck}
                 codeLineNumbers={codeLineNumbers}
                 codeIndent={codeIndent}
+                syntax={syntax}
               />
             ) : (
               <SourceEditor
@@ -1272,6 +1287,8 @@ export default function App() {
                 onSetCodeLineNumbers={setCodeLineNumbers}
                 codeIndent={codeIndent}
                 onSetCodeIndent={setCodeIndent}
+                syntax={syntax}
+                onSetSyntax={setSyntax}
               />
             )}
             {dialog === 'about' && <AboutPanel />}

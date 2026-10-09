@@ -21,11 +21,13 @@ function demoDoc() {
  *   effect 跑两遍会留下两个监听器，一个动作触发两次
  */
 function stubScript(opts = {}) {
+  const prefs = JSON.stringify(opts.prefs ?? {})
   const demo = JSON.stringify(opts.docText ?? demoDoc())
   const recent = JSON.stringify(opts.recentFiles ?? ['/tmp/demo.md'])
   const hits = JSON.stringify(opts.searchHits ?? [])
   return `
 window.__cbs = {}; window.__evt = {}; window.__evtId = {}; window.__evtN = 0; window.__cbN = 0;
+{ const prefs = ${prefs}; for (const k of Object.keys(prefs)) localStorage.setItem(k, prefs[k]); }
 window.__calls = []; window.__printed = 0;
 window.print = () => { window.__printed++ };
 window.__TAURI_INTERNALS__ = {
@@ -77,12 +79,13 @@ async function openApp({
   url = 'http://localhost:1420/',
   viewport = { width: 1200, height: 800 },
   docText, // 可选：换成自定义文档（性能基线用大文档）
+  prefs,   // 可选：预置 localStorage（偏好开关）
 } = {}) {
   const browser = await chromium.launch()
   const page = await browser.newPage({ viewport })
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e.message).slice(0, 200)))
-  await page.addInitScript(stubScript({ docText }))
+  await page.addInitScript(stubScript({ docText, prefs }))
   await page.goto(url, { waitUntil: 'networkidle' })
   await page.waitForTimeout(700)
 
