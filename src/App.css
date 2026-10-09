@@ -66,6 +66,76 @@ button {
   white-space: pre-wrap;
 }
 
+/* 多标签页条（Typora：多于一个标签才显示） */
+.tab-strip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 32px;
+  display: flex;
+  align-items: flex-end;
+  background: var(--bg);
+  border-bottom: 1px solid var(--window-border, #ddd);
+  overflow-x: auto;
+  user-select: none;
+  z-index: 5;
+}
+
+.pin-outline .tab-strip {
+  left: var(--sidebar-width);
+}
+
+.has-tabs .typora-content {
+  top: 32px;
+}
+
+.tab-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 12px;
+  height: 32px;
+  max-width: 180px;
+  cursor: pointer;
+  color: var(--text-dim);
+  border-right: 1px solid var(--window-border, #ddd);
+  flex-shrink: 0;
+}
+
+.tab-item.active {
+  color: var(--text);
+  box-shadow: inset 0 2px 0 var(--select-text-bg-color, #b5d6fc);
+}
+
+.tab-item-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.tab-item-close {
+  visibility: hidden;
+  font-size: 10px;
+  padding: 2px 3px;
+  border-radius: 3px;
+}
+
+.tab-item:hover .tab-item-close,
+.tab-item.active .tab-item-close {
+  visibility: visible;
+}
+
+.tab-item-close:hover {
+  background: var(--item-hover-bg-color, #f5f5f5);
+}
+
+.tab-new {
+  color: var(--text-dim);
+  justify-content: center;
+}
+
 /* 侧栏右键菜单 + 行内重命名 */
 .context-menu-overlay {
   position: fixed;

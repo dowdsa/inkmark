@@ -15,6 +15,7 @@ import { Sidebar } from './Sidebar'
 import type { SidebarTab } from './Sidebar'
 import { Statusbar } from './Statusbar'
 import { QuickOpen } from './QuickOpen'
+import { Tabbar, type TabInfo } from './Tabbar'
 import type { SyntaxSwitches } from './editor/syntaxExtensions'
 import { basename, dirname, relativePath } from './paths'
 import {
@@ -95,6 +96,16 @@ type Mode = 'wysiwyg' | 'source'
 
 export default function App() {
   const [doc, setDoc] = useState<DocState>({ path: null, savedContent: '' })
+  // ── 多标签页 ──
+  // live 状态（doc/content/refs）永远是「当前 tab」；非当前 tab 整个收在 stashRef 里，
+  // 切换 = flush 当前 → 收进 stash → 从 stash 恢复目标 → 重挂编辑器
+  const [tabs, setTabs] = useState<TabInfo[]>([{ id: 0, path: null, dirty: false }])
+  const [activeId, setActiveId] = useState(0)
+  const tabsRef = useRef(tabs)
+  tabsRef.current = tabs
+  const activeIdRef = useRef(0)
+  const stashRef = useRef(new Map<number, { path: string | null; content: string; savedContent: string; mtime: number | null; caret: number | null }>())
+  const nextTabIdRef = useRef(1)
   const [content, setContent] = useState('')
   const [editorKey, setEditorKey] = useState(0) // 打开/新建/切回所见即所得时重挂编辑器
   const [mode, setMode] = useState<Mode>('wysiwyg')
@@ -335,21 +346,6 @@ export default function App() {
     }
   }, [folder])
 
-  /** 有未保存修改时先弹确认，再执行 action。先 flush：去抖窗口里的输入必须算数 */
-  const withUnsavedGuard = useCallback(
-    (action: () => void | Promise<void>) => {
-      void (async () => {
-        const md = await freshMarkdown()
-        if (md === savedRef.current) {
-          void action()
-          return
-        }
-        setPendingAction(() => action)
-      })()
-    },
-    [freshMarkdown],
-  )
-
   /** 读一层目录进树；打开文件/文件夹时调用（懒加载，一次一层） */
   const loadTree = useCallback(async (dir: string) => {
     setTreeBusy(true)
@@ -506,10 +502,130 @@ export default function App() {
     if (current != null) mtimeRef.current = current
   }, [])
 
+  // ── 多标签页的操作 ──
+
+  /** 当前光标位置（切 tab 时收起来，切回来恢复） */
+  const currentCaret = (): number | null =>
+    mode === 'source'
+      ? sourceRef.current?.caretOffset() ?? null
+      : wysiwygRef.current?.caretOffset(contentRef.current) ?? null
+
+  /** 把当前 tab 收进 stash（在 tabs 数组里同步好它的 path/dirty） */
+  const stashCurrent = useCallback(async () => {
+    const md = await freshMarkdown()
+    const cur = activeIdRef.current
+    stashRef.current.set(cur, {
+      path: pathRef.current,
+      content: md,
+      savedContent: savedRef.current,
+      mtime: mtimeRef.current,
+      caret: currentCaret(),
+    })
+    setTabs((ts) =>
+      ts.map((t) =>
+        t.id === cur ? { ...t, path: pathRef.current, dirty: md !== savedRef.current } : t,
+      ),
+    )
+  }, [freshMarkdown, mode])
+
+  /** 切到另一个 tab */
+  const switchTab = useCallback(
+    async (targetId: number) => {
+      const cur = activeIdRef.current
+      if (targetId === cur) return
+      const stash = stashRef.current.get(targetId)
+      if (!stash) return
+      await stashCurrent()
+      stashRef.current.delete(targetId)
+      activeIdRef.current = targetId
+      setActiveId(targetId)
+      // 恢复目标的 live 状态（和 loadDoc 同构，但内容来自 stash 不是磁盘）
+      pendingImages.current = []
+      caretRef.current = stash.caret
+      mtimeRef.current = stash.mtime
+      contentRef.current = stash.content
+      savedRef.current = stash.savedContent
+      pathRef.current = stash.path
+      setContent(stash.content)
+      expectBaselineRef.current = stash.content
+      setDoc({ path: stash.path, savedContent: stash.savedContent })
+      setSelText('')
+      setEditorKey((v) => v + 1)
+    },
+    [stashCurrent],
+  )
+
+  /** 新开一个空白 tab 并切过去 */
+  const addTabAndSwitch = useCallback(async () => {
+    await stashCurrent()
+    const id = nextTabIdRef.current++
+    activeIdRef.current = id
+    setTabs((ts) => [...ts, { id, path: null, dirty: false }])
+    setActiveId(id)
+    newDoc() // 它负责重置所有 live 状态
+  }, [stashCurrent, newDoc])
+
+  /** 新建（Ctrl+N）：新 tab；当前是没碰过的空白新文档就复用它（Typora 不会在空白文档上再叠一个） */
+  const newTab = useCallback(() => {
+    if (pathRef.current == null && contentRef.current === '' && savedRef.current === '') return
+    void addTabAndSwitch()
+  }, [addTabAndSwitch])
+
+  /** 在新 tab 打开文件；已打开就切过去 */
+  const openInTab = useCallback(
+    async (path: string) => {
+      const existing = tabsRef.current.find((t) => t.path === path)
+      if (existing) {
+        await switchTab(existing.id)
+        return
+      }
+      // 当前 tab 是没碰过的空白新文档 → 直接用它（Typora 行为）
+      if (pathRef.current == null && contentRef.current === '' && savedRef.current === '') {
+        await loadDoc(path)
+        return
+      }
+      await addTabAndSwitch()
+      await loadDoc(path)
+    },
+    [switchTab, addTabAndSwitch, loadDoc],
+  )
+
+  /** 关闭 tab：脏的先弹确认（保存/不保存/取消）；关的是最后一个 tab → 关窗口（Typora 行为） */
+  const closeTab = useCallback(
+    (id: number) => {
+      void (async () => {
+        // 关非当前 tab：先切过去，确认弹窗的文案和保存路径才对得上
+        if (id !== activeIdRef.current) await switchTab(id)
+        const md = await freshMarkdown()
+        const doClose = async () => {
+          const remaining = tabsRef.current.filter((t) => t.id !== id)
+          if (remaining.length === 0) {
+            const win = getCurrentWindow()
+            await clearSnapshot().catch(() => {})
+            await win.destroy().catch(showError)
+            return
+          }
+          // 切到相邻 tab（switchTab 会把刚关的这个收进 stash，丢掉）
+          const idx = tabsRef.current.findIndex((t) => t.id === id)
+          const neighbor = remaining[Math.min(idx, remaining.length - 1)]
+          setTabs(remaining)
+          await switchTab(neighbor.id)
+          stashRef.current.delete(id)
+        }
+        if (md !== savedRef.current) {
+          setPendingAction(() => () => void doClose())
+          return
+        }
+        await doClose()
+      })()
+    },
+    [switchTab, freshMarkdown, showError],
+  )
+
   const openFlow = useCallback(async () => {
     const path = await openFileDialog()
-    if (path) await loadDoc(path)
-  }, [loadDoc])
+    if (path) await openInTab(path)
+  }, [openInTab])
 
   /** 同步原生菜单的勾选/可用/最近文件 */
   useEffect(() => {
@@ -694,7 +810,7 @@ export default function App() {
   const openFolderHit = useCallback(
     async (hit: SearchHit) => {
       try {
-        await loadDoc(hit.path)
+        await openInTab(hit.path)
         setSearchOpts((o) => ({ ...o, query: folderQuery }))
         setReplaceMode(false)
         setSearchOpen(true)
@@ -704,7 +820,7 @@ export default function App() {
         showError(e)
       }
     },
-    [loadDoc, folderQuery, mode, showError],
+    [openInTab, folderQuery, mode, showError],
   )
 
   const changeTheme = useCallback((id: ThemeId) => {
@@ -786,21 +902,41 @@ export default function App() {
   }, [freshMarkdown])
 
   /** 关闭窗口：干净则直接关，脏则弹确认。先 flush：去抖窗口里的输入必须算「未保存」 */
+  /** 关窗口：有脏 tab 就逐个切过去弹确认（保存/不保存继续下一个，取消中断关窗） */
   const requestClose = useCallback(() => {
     void (async () => {
       const win = getCurrentWindow()
       const md = await freshMarkdown()
-      if (md === savedRef.current) {
+      const dirtyIds = tabsRef.current
+        .filter((t) => (t.id === activeIdRef.current ? md !== savedRef.current : t.dirty))
+        .map((t) => t.id)
+      if (dirtyIds.length === 0) {
         void win.destroy().catch(showError)
         return
       }
-      setPendingAction(() => () => {
-        // 主动关闭：保存或不保存都是用户的选择，快照该清掉，下次启动不该再报恢复
-        void clearSnapshot().catch(showError)
-        void win.destroy().catch(showError)
-      })
+      const step = (remaining: number[]) => {
+        const [next, ...rest] = remaining
+        if (next == null) {
+          // 主动关闭：保存或不保存都是用户的选择，快照该清掉，下次启动不该再报恢复
+          void clearSnapshot().catch(showError)
+          void win.destroy().catch(showError)
+          return
+        }
+        void (async () => {
+          await switchTab(next)
+          setPendingAction(() => () => step(rest))
+        })()
+      }
+      step(dirtyIds)
     })()
-  }, [showError, freshMarkdown])
+  }, [showError, freshMarkdown, switchTab])
+
+  // 把 live 状态同步进 tab 条（路径/脏点）
+  useEffect(() => {
+    setTabs((ts) =>
+      ts.map((t) => (t.id === activeIdRef.current ? { ...t, path: doc.path, dirty } : t)),
+    )
+  }, [doc.path, dirty])
 
   // 脏状态同步给 Rust（系统关窗时由 Rust 拦截并回通知）
   useEffect(() => {
@@ -877,10 +1013,10 @@ export default function App() {
         void doSave()
       } else if (k === 'o') {
         e.preventDefault()
-        void withUnsavedGuard(openFlow)
+        void openFlow()
       } else if (k === 'n') {
         e.preventDefault()
-        withUnsavedGuard(newDoc)
+        newTab()
       } else if (k === '/') {
         e.preventDefault()
         toggleMode()
@@ -905,7 +1041,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
     // dialog/quickOpen/searchOpen 必须在依赖里：闭包拿的是注册时的值，
     // 少了它们 Esc 就关不掉后来才打开的弹窗（探针 ⑤f 抓出来的真 bug）
-  }, [doSave, saveAs, openFlow, newDoc, withUnsavedGuard, toggleMode, dialog, quickOpen, searchOpen])
+  }, [doSave, saveAs, openFlow, newDoc, toggleMode, dialog, quickOpen, searchOpen])
 
   // 关闭窗口前未保存确认：由 Rust 侧拦截系统关窗 + 标题栏关闭按钮走 requestClose()
   // （不用 JS 的 onCloseRequested：各平台 preventDefault 行为不一致）
@@ -915,13 +1051,13 @@ export default function App() {
     const p = listen<{ paths: string[] }>('tauri://drag-drop', (e) => {
       const path = e.payload.paths?.[0]
       if (path && /\.(md|markdown)$/i.test(path)) {
-        withUnsavedGuard(() => loadDoc(path))
+        void openInTab(path)
       }
     })
     return () => {
       void p.then((f) => f())
     }
-  }, [withUnsavedGuard, loadDoc])
+  }, [openInTab])
 
   // 焦点变化时比对 mtime
   useEffect(() => {
@@ -1094,16 +1230,16 @@ export default function App() {
     (id: string) => {
       if (id.startsWith('recent:')) {
         const path = id.slice('recent:'.length)
-        void withUnsavedGuard(() => loadDoc(path))
+        void openInTab(path)
         return
       }
       switch (id) {
         case 'new':
-          return withUnsavedGuard(newDoc)
+          return newTab()
         case 'open':
-          return void withUnsavedGuard(openFlow)
+          return void openFlow()
         case 'open-folder':
-          return void withUnsavedGuard(openFolderFlow)
+          return void openFolderFlow() // 打开文件夹不动文档，不需要未保存守卫
         case 'open-quickly':
           return void openQuickly()
         case 'save':
@@ -1123,7 +1259,7 @@ export default function App() {
         case 'about':
           return setDialog('about')
         case 'close':
-          return requestClose()
+          return closeTab(activeIdRef.current)
         case 'toggle-sidebar':
           return setSidebarVisible((v) => !v)
         case 'show-outline':
@@ -1179,7 +1315,6 @@ export default function App() {
       }
     },
     [
-      withUnsavedGuard,
       loadDoc,
       newDoc,
       openFlow,
@@ -1225,6 +1360,7 @@ export default function App() {
     typewriterMode && 'ty-on-typewriter-mode',
     `active-tab-${sidebarTab}`,
     sidebarVisible ? 'sidebar-open' : '',
+    tabs.length > 1 && 'has-tabs',
   ]
     .filter(Boolean)
     .join(' ')
@@ -1257,10 +1393,10 @@ export default function App() {
             tree={tree}
             expanded={expanded}
             onToggleDir={toggleDir}
-            onOpenFile={(p) => withUnsavedGuard(() => loadDoc(p))}
+            onOpenFile={(p) => void openInTab(p)}
             activePath={doc.path}
-            onNewFile={() => withUnsavedGuard(newDoc)}
-            onOpenFolder={() => void withUnsavedGuard(openFolderFlow)}
+            onNewFile={newTab}
+            onOpenFolder={() => void openFolderFlow()}
             onReveal={revealFolder}
             onRefresh={refreshTree}
             onRename={renameTreePath}
@@ -1275,6 +1411,15 @@ export default function App() {
             onOpenHit={(h) => void openFolderHit(h)}
           />
         )}
+      {tabs.length > 1 && (
+        <Tabbar
+          tabs={tabs}
+          activeId={activeId}
+          onSwitch={(id) => void switchTab(id)}
+          onClose={(id) => closeTab(id)}
+          onNew={newTab}
+        />
+      )}
       <div className="typora-content">
         {error && (
           <div className="errorbar" onClick={() => setError(null)}>
@@ -1382,7 +1527,7 @@ export default function App() {
           root={folder ?? (doc.path ? dirname(doc.path) : null)}
           onOpen={(p) => {
             setQuickOpen(false)
-            withUnsavedGuard(() => loadDoc(p))
+            void openInTab(p)
           }}
           onClose={() => setQuickOpen(false)}
         />

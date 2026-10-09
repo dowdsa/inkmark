@@ -77,6 +77,38 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('「全部替换」生效', (await page.evaluate(() => document.querySelector('#write').innerText.includes('ZZ'))))
     await page.keyboard.press('Escape')
 
+    // ④b 多标签页：打开第二个文档 → 标签条出现；切换；脏点；关闭脏标签要确认
+    c.ok('单标签时不显示标签条', !(await app.has('.tab-strip')))
+    await app.menu('open-quickly')
+    await page.waitForSelector('.quick-open-panel', { timeout: 3000 }).catch(() => {})
+    await page.keyboard.type('todo')
+    await page.waitForTimeout(300)
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(1000)
+    c.ok('打开第二个文档 → 标签条出现且有两个标签', (await app.count('.tab-item:not(.tab-new)')) === 2, String(await app.count('.tab-item')))
+    await page.click('#write .ProseMirror')
+    await page.keyboard.press('End')
+    await page.keyboard.type('标签脏')
+    await page.waitForTimeout(700)
+    const tabTitles = await page.evaluate(() =>
+      [...document.querySelectorAll('.tab-item-title')].map((t) => t.textContent ?? ''),
+    )
+    c.ok('脏标签带 ● 标记', tabTitles.some((t) => t.includes('●')), JSON.stringify(tabTitles))
+    await page.click('.tab-item:not(.tab-new):first-child')
+    await page.waitForTimeout(1000)
+    const switchTitle = await page.evaluate(() =>
+      (window.__calls.filter((c) => c[0] === 'plugin:window|set_title').map((c) => c[1]?.value ?? '').pop() ?? ''),
+    )
+    c.ok('点标签切换 → 标题换回第一个文档', switchTitle.includes('demo-'), switchTitle)
+    // 关掉脏的那个（悬停才会露出 ✕）
+    await page.hover('.tab-item:has-text("todo.md")')
+    await page.click('.tab-item:has-text("todo.md") .tab-item-close')
+    await page.waitForTimeout(700)
+    c.ok('关脏标签 → 弹未保存确认', await page.evaluate(() => document.body.textContent?.includes('是否保存') ?? false))
+    await page.click('.modal-overlay button:has-text("不保存")')
+    await page.waitForTimeout(700)
+    c.ok('关闭后回到单标签（标签条隐藏）', !(await app.has('.tab-strip')))
+
     // ⑤ 编辑器命令（选区 + 命令 → DOM 真的变了）
     await app.loadDemo()
     await page.click('#write p:has-text("普通段落")')

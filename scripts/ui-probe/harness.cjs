@@ -6,6 +6,8 @@
 const fs = require('fs')
 const path = require('path')
 
+let demoSeq = 0 // loadDemo 的唯一假路径用
+
 /** demo 文档：验排版/大纲/查找时用 */
 function demoDoc() {
   return fs.readFileSync(path.join(__dirname, 'demo.md'), 'utf8')
@@ -121,9 +123,11 @@ async function openApp({
         return el ? getComputedStyle(el)[p] : null
       }, [sel, prop]),
     calls: () => page.evaluate(() => window.__calls.map((c) => c[0])),
-    /** 载入 demo 文档（走「文件 → 最近使用的文件」这条路，等价于打开文件） */
+    /** 载入 demo 文档（走「文件 → 最近使用的文件」这条路，等价于打开文件）。
+        多标签页之后「打开已打开的文件」= 切过去不重载（Typora 行为），所以每次用唯一假路径拿全新文档 */
     loadDemo: async () => {
-      await page.evaluate(() => window.__menu('recent:/tmp/demo.md'))
+      demoSeq++
+      await page.evaluate((p) => window.__menu(`recent:${p}`), `/tmp/demo-${demoSeq}.md`)
       // 换文档会重挂 Milkdown，必须等编辑器真的就绪再做后续操作（否则点选 + 菜单命令会落空）
       await page.waitForSelector('#write .ProseMirror', { timeout: 5000 }).catch(() => {})
       await page.waitForTimeout(900)
