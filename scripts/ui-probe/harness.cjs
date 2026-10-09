@@ -21,7 +21,7 @@ function demoDoc() {
  *   effect 跑两遍会留下两个监听器，一个动作触发两次
  */
 function stubScript(opts = {}) {
-  const demo = JSON.stringify(demoDoc())
+  const demo = JSON.stringify(opts.docText ?? demoDoc())
   const recent = JSON.stringify(opts.recentFiles ?? ['/tmp/demo.md'])
   const hits = JSON.stringify(opts.searchHits ?? [])
   return `
@@ -61,12 +61,17 @@ window.__menu = (id) => {
 }
 
 /** 启动浏览器、打开页面、加载 demo 文档，返回一堆现成的断言/取值助手 */
-async function openApp({ chromium, url = 'http://localhost:1420/', viewport = { width: 1200, height: 800 } } = {}) {
+async function openApp({
+  chromium,
+  url = 'http://localhost:1420/',
+  viewport = { width: 1200, height: 800 },
+  docText, // 可选：换成自定义文档（性能基线用大文档）
+} = {}) {
   const browser = await chromium.launch()
   const page = await browser.newPage({ viewport })
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e.message).slice(0, 200)))
-  await page.addInitScript(stubScript())
+  await page.addInitScript(stubScript({ docText }))
   await page.goto(url, { waitUntil: 'networkidle' })
   await page.waitForTimeout(700)
 

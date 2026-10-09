@@ -85,6 +85,20 @@ const { openApp, checker } = require('./harness.cjs')
     await app.menu('strong')
     c.ok('「格式 → 粗体」作用到正文', (await app.count('#write strong')) > before)
 
+    // ⑤b 保存路径（数据安全）：打字 → Ctrl+S → 写出去的内容必须包含刚打的字
+    await app.loadDemo()
+    await page.evaluate(() => (window.__calls.length = 0))
+    await page.click('#write p:has-text("普通段落")')
+    await page.keyboard.press('End')
+    await page.keyboard.type('保存断言AB')
+    await page.waitForTimeout(400)
+    await page.keyboard.press('Control+s')
+    await page.waitForTimeout(1200)
+    const written = await page.evaluate(() =>
+      window.__calls.filter((c) => c[0] === 'write_file').map((c) => String(c[1].content)).join(''),
+    )
+    c.ok('打字后保存：写出的内容包含刚打的字', written.includes('保存断言AB'), `write_file 内容长度 ${written.length}`)
+
     // ⑥ 导出的三条路
     await app.loadDemo()
     await app.menu('export-html')
