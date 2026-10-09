@@ -51,12 +51,28 @@ export function PrefsPanel({
   themeId,
   themes,
   onSetTheme,
+  spellCheck,
+  onSetSpellCheck,
+  preferRelativeImage,
+  onSetPreferRelativeImage,
+  codeLineNumbers,
+  onSetCodeLineNumbers,
+  codeIndent,
+  onSetCodeIndent,
 }: {
   autosaveMs: number
   onSetAutosave: (ms: number) => void
   themeId: string
   themes: Theme[]
   onSetTheme: (id: string) => void
+  spellCheck: boolean
+  onSetSpellCheck: (v: boolean) => void
+  preferRelativeImage: boolean
+  onSetPreferRelativeImage: (v: boolean) => void
+  codeLineNumbers: boolean
+  onSetCodeLineNumbers: (v: boolean) => void
+  codeIndent: number
+  onSetCodeIndent: (v: number) => void
 }) {
   return (
     <div className="megamenu-menu-panel">
@@ -87,9 +103,63 @@ export function PrefsPanel({
       <p className="preference-item-hint">
         用户主题：菜单「主题 → 打开主题文件夹」，把 *.css 丢进去即可（重启后出现在上面的列表里）。
       </p>
+      <div className="pref-row">
+        <div className="pref-row-label">拼写检查</div>
+        <div className="pref-row-value">
+          <div className="menu-item-container">
+            <a
+              className={`menu-style-btn ${spellCheck ? 'active' : ''}`}
+              title="启用拼写检查（系统拼写检查，中文不受影响）"
+              onClick={() => onSetSpellCheck(!spellCheck)}
+            >
+              启用拼写检查
+            </a>
+          </div>
+        </div>
+      </div>
+      <div className="pref-row">
+        <div className="pref-row-label">图片插入</div>
+        <div className="pref-row-value">
+          <div className="menu-item-container">
+            <a
+              className={`menu-style-btn ${preferRelativeImage ? 'active' : ''}`}
+              title="图片本来就在文档目录树里时直接引用相对路径，不复制到 assets/"
+              onClick={() => onSetPreferRelativeImage(!preferRelativeImage)}
+            >
+              优先使用相对路径
+            </a>
+          </div>
+        </div>
+      </div>
+      <div className="pref-row">
+        <div className="pref-row-label">代码块</div>
+        <div className="pref-row-value">
+          <div className="menu-item-container">
+            <a
+              className={`menu-style-btn ${codeLineNumbers ? 'active' : ''}`}
+              title="显示行号（切换时重载编辑器，光标回到开头）"
+              onClick={() => onSetCodeLineNumbers(!codeLineNumbers)}
+            >
+              显示行号
+            </a>
+            {[2, 4].map((n) => (
+              <a
+                key={n}
+                className={`menu-style-btn ${codeIndent === n ? 'active' : ''}`}
+                title={`代码缩进：${n} 个空格（切换时重载编辑器）`}
+                onClick={() => onSetCodeIndent(n)}
+              >
+                {n} 个空格
+              </a>
+            ))}
+          </div>
+        </div>
+      </div>
       <p className="preference-item-hint">
-        未实现：编辑器（缩进／自动配对／实时渲染）、图像（优先使用相对路径）、拼写检查、Markdown
-        语法开关（行内公式／上下标／高亮／图表／显示行号）、安全。
+        源码模式与代码块已支持括号/引号自动配对（Typora 的「匹配括号和引号」）。
+      </p>
+      <p className="preference-item-hint">
+        未实现：所见即所得下的 Markdown 语法自动配对、Markdown 语法开关（行内公式／上下标／高亮／图表）、安全。
       </p>
     </div>
   )

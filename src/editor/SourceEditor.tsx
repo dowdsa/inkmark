@@ -38,6 +38,10 @@ interface SourceEditorProps {
   onChange: (value: string) => void
   /** 挂载后把光标放到这个 markdown 偏移处（从所见即所得切过来时用） */
   initialCaret?: number | null
+  /** 选区变化时上报选中文本（空选区上报 ''） */
+  onSelectionChange?: (text: string) => void
+  /** 拼写检查 */
+  spellCheck?: boolean
   ref?: Ref<SourceEditorHandle>
 }
 
@@ -46,12 +50,22 @@ export function SourceEditor({
   value,
   onChange,
   initialCaret,
+  onSelectionChange,
+  spellCheck,
   ref,
 }: SourceEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
+  const onSelRef = useRef(onSelectionChange)
+  onSelRef.current = onSelectionChange
+
+  // 拼写检查：直接改 contentDOM 的 spellcheck 属性，不用重建视图
+  useEffect(() => {
+    const view = viewRef.current
+    if (view) view.contentDOM.spellcheck = !!spellCheck
+  }, [spellCheck])
   // 序列化去抖：doc 一变只重置计时器，停下 250ms 才把整篇 toString() 出来
   // （大文档每键 O(n) 的卡顿就是这么来的）。等不了去抖的路径由 App 的 freshMarkdown() 兜底
   const changeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -83,13 +97,18 @@ export function SourceEditor({
           keymap.of([indentWithTab]),
           EditorView.lineWrapping,
           EditorView.updateListener.of((update) => {
-            if (!update.docChanged) return
-            if (changeTimerRef.current) clearTimeout(changeTimerRef.current)
-            changeTimerRef.current = setTimeout(() => {
-              changeTimerRef.current = null
-              const v = viewRef.current
-              if (v) onChangeRef.current(v.state.doc.toString())
-            }, 250)
+            if (update.docChanged) {
+              if (changeTimerRef.current) clearTimeout(changeTimerRef.current)
+              changeTimerRef.current = setTimeout(() => {
+                changeTimerRef.current = null
+                const v = viewRef.current
+                if (v) onChangeRef.current(v.state.doc.toString())
+              }, 250)
+            }
+            if (update.selectionSet || update.docChanged) {
+              const sel = update.state.selection.main
+              onSelRef.current?.(sel.empty ? '' : update.state.sliceDoc(sel.from, sel.to))
+            }
           }),
           // 快捷键（Ctrl+S 等）冒泡到 window 由 App 处理。
           // Mod-/ 必须用高优先级抢在 basicSetup 的 toggleComment 前面，

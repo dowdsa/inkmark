@@ -167,6 +167,54 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('点勾选框后 markdown 变 - [x]', /[*-] \[[xX]\]/.test(afterCheck), afterCheck.match(/[*-] \[.\][^\n]*/)?.[0] ?? '无')
     c.ok('勾选框不重复（增量映射没挂出双份）', (await app.count('#write .task-checkbox')) === boxCount)
 
+    // ⑤f 第四项第一批：选区字数 / 拼写检查 / 相对路径插图 / 偏好面板控件
+    await app.loadDemo()
+    await page.click('#write p:has-text("普通段落")')
+    await page.keyboard.press('Home')
+    // 选中前 4 个字符
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight')
+    await page.waitForTimeout(400)
+    const wcLabel = await page.evaluate(
+      () => document.querySelector('#footer-word-count-label')?.textContent ?? '',
+    )
+    c.ok('有选区时状态栏显示「选中 N 词」', /^选中 \d+ 词$/.test(wcLabel), wcLabel)
+    await page.keyboard.press('ArrowRight') // 取消选区
+    await page.waitForTimeout(400)
+    const wcLabel2 = await page.evaluate(
+      () => document.querySelector('#footer-word-count-label')?.textContent ?? '',
+    )
+    c.ok('取消选区后状态栏回到全文词数', !wcLabel2.includes('选中'), wcLabel2)
+
+    const spell = await page.evaluate(
+      () => document.querySelector('#write .ProseMirror')?.getAttribute('spellcheck'),
+    )
+    c.ok('拼写检查默认开（contenteditable spellcheck=true）', spell === 'true', String(spell))
+
+    // 优先使用相对路径（默认开）：插图不复制、直接用相对路径
+    await page.evaluate(() => (window.__calls.length = 0))
+    await app.menu('image')
+    await page.waitForTimeout(500)
+    const imgSrc = await page.evaluate(() => document.querySelector('#write img')?.getAttribute('src') ?? null)
+    const copied = await page.evaluate(() => window.__calls.some((c) => c[0] === 'copy_image'))
+    c.ok('优先相对路径：插图直接引用、不复制到 assets/', imgSrc === 'demo.md' && !copied, `src=${imgSrc} copied=${copied}`)
+
+    // 偏好设置面板出现新控件
+    await app.menu('preferences')
+    const prefText = await page.evaluate(() => document.body.textContent ?? '')
+    c.ok(
+      '偏好设置有拼写检查/相对路径/行号/缩进控件',
+      ['启用拼写检查', '优先使用相对路径', '显示行号', '2 个空格', '4 个空格'].every((t) => prefText.includes(t)),
+    )
+    // 关掉拼写检查 → 编辑器 DOM 跟着变
+    await page.click('.megamenu-menu-panel a:has-text("启用拼写检查")')
+    await page.waitForTimeout(300)
+    const spell2 = await page.evaluate(
+      () => document.querySelector('#write .ProseMirror')?.getAttribute('spellcheck'),
+    )
+    c.ok('关掉拼写检查 → 编辑器 DOM 即时生效', spell2 === 'false', String(spell2))
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(300)
+
     // ⑥ 导出的三条路
     await app.loadDemo()
     await app.menu('export-html')

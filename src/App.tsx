@@ -14,7 +14,7 @@ import { allThemes, refreshUserThemes, type Theme } from './theme'
 import { Sidebar } from './Sidebar'
 import type { SidebarTab } from './Sidebar'
 import { Statusbar } from './Statusbar'
-import { basename, dirname } from './paths'
+import { basename, dirname, relativePath } from './paths'
 import {
   clearSnapshot,
   copyImage,
@@ -107,6 +107,19 @@ export default function App() {
   const [matchIndex, setMatchIndex] = useState(0)
   // 视图菜单里的两个开关（勾选状态要推给原生菜单）
   const [focusMode, setFocusMode] = useState(() => localStorage.getItem('inkmark.focusMode') === '1')
+  // 偏好设置（默认全部对齐 Typora 的出厂行为）
+  const [spellCheck, setSpellCheck] = useState(() => localStorage.getItem('inkmark.spellcheck') !== '0')
+  const [preferRelativeImage, setPreferRelativeImage] = useState(
+    () => localStorage.getItem('inkmark.preferRelativeImage') !== '0',
+  )
+  const [codeLineNumbers, setCodeLineNumbers] = useState(
+    () => localStorage.getItem('inkmark.codeLineNumbers') === '1',
+  )
+  const [codeIndent, setCodeIndent] = useState<number>(() =>
+    localStorage.getItem('inkmark.codeIndent') === '2' ? 2 : 4,
+  )
+  /** 选区文本（状态栏「选中部分」统计用；空选区为 ''） */
+  const [selText, setSelText] = useState('')
   const [typewriterMode, setTypewriterMode] = useState(
     () => localStorage.getItem('inkmark.typewriterMode') === '1',
   )
@@ -156,10 +169,20 @@ export default function App() {
   // 状态栏统计
   const stats = useMemo(() => {
     const cjk = (deferredContent.match(/[\u4e00-\u9fff\u3040-\u30ff]/g) ?? []).length
-    const latin = (deferredContent.match(/[A-Za-z0-9]+(?:[''-][A-Za-z]+)*/g) ?? []).length
+    const latin = (deferredContent.match(/[A-Za-z0-9]+(?:['’-][A-Za-z]+)*/g) ?? []).length
     const lines = deferredContent ? deferredContent.split('\n').length : 0
     return { words: cjk + latin, chars: deferredContent.length, lines }
   }, [deferredContent])
+
+  // 选中部分的统计（同一套口径；选区通常很小，不用 defer）
+  const selStats = useMemo(() => {
+    if (!selText) return null
+    const cjk = (selText.match(/[\u4e00-\u9fff\u3040-\u30ff]/g) ?? []).length
+    const latin = (selText.match(/[A-Za-z0-9]+(?:['’-][A-Za-z]+)*/g) ?? []).length
+    return { words: cjk + latin, chars: selText.length }
+  }, [selText])
+
+  const handleSelection = useCallback((text: string) => setSelText(text), [])
 
   const handleChange = useCallback((markdown: string) => {
     contentRef.current = markdown
@@ -448,12 +471,20 @@ export default function App() {
         wysiwygRef.current?.insertImage(`assets/${name}`, name)
         return
       }
+      // 优先使用相对路径（Typora 默认开）：图片本来就在文档目录树里就直接引用，不复制
+      if (preferRelativeImage) {
+        const relPath = relativePath(dirname(path), src)
+        if (relPath) {
+          wysiwygRef.current?.insertImage(relPath, name)
+          return
+        }
+      }
       const rel = await copyImage(dirname(path), src)
       wysiwygRef.current?.insertImage(rel, name)
     } catch (e) {
       showError(e)
     }
-  }, [showError])
+  }, [showError, preferRelativeImage])
 
   /** 菜单「格式 → 链接…」确认 */
   const confirmLink = useCallback(() => {
@@ -610,6 +641,7 @@ export default function App() {
     void (async () => {
       // 先 flush：新编辑器拿 content 当初值，去抖窗口里的输入必须先进 content，否则丢字
       await freshMarkdown()
+      setSelText('') // 选区带不过去，清掉状态栏的「选中部分」
       setMode((m) => {
         if (m === 'wysiwyg') {
           // 先把当前位置换算成 markdown 偏移，新编辑器挂载时自己恢复
@@ -815,6 +847,29 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('inkmark.focusMode', focusMode ? '1' : '0')
   }, [focusMode])
+  useEffect(() => {
+    localStorage.setItem('inkmark.spellcheck', spellCheck ? '1' : '0')
+  }, [spellCheck])
+  useEffect(() => {
+    localStorage.setItem('inkmark.preferRelativeImage', preferRelativeImage ? '1' : '0')
+  }, [preferRelativeImage])
+  useEffect(() => {
+    localStorage.setItem('inkmark.codeLineNumbers', codeLineNumbers ? '1' : '0')
+  }, [codeLineNumbers])
+  useEffect(() => {
+    localStorage.setItem('inkmark.codeIndent', String(codeIndent))
+  }, [codeIndent])
+
+  // 代码块配置（行号/缩进）在编辑器创建时读，改了重挂编辑器才生效（同 Typora「重启后生效」）；
+  // 跳过首次挂载，免得和启动时的快照恢复抢
+  const codeCfgFirst = useRef(true)
+  useEffect(() => {
+    if (codeCfgFirst.current) {
+      codeCfgFirst.current = false
+      return
+    }
+    setEditorKey((v) => v + 1)
+  }, [codeLineNumbers, codeIndent])
   useEffect(() => {
     localStorage.setItem('inkmark.typewriterMode', typewriterMode ? '1' : '0')
   }, [typewriterMode])
@@ -1086,6 +1141,10 @@ export default function App() {
                 onImage={handleImage}
                 typewriter={typewriterMode}
                 focusMode={focusMode}
+                onSelectionChange={handleSelection}
+                spellCheck={spellCheck}
+                codeLineNumbers={codeLineNumbers}
+                codeIndent={codeIndent}
               />
             ) : (
               <SourceEditor
@@ -1093,6 +1152,8 @@ export default function App() {
                 value={content}
                 initialCaret={caretRef.current}
                 onChange={handleChange}
+                onSelectionChange={handleSelection}
+                spellCheck={spellCheck}
               />
             )}
       </div>
@@ -1102,10 +1163,12 @@ export default function App() {
         sourceMode={mode === 'source'}
         onExitSource={toggleMode}
         stats={stats}
+        selection={selStats}
       />
       {dialog && (
         <div className="modal-overlay" onMouseDown={() => setDialog(null)}>
-          <div className="modal panel-modal">
+          {/* 面板里的按钮要点得动：阻止 mousedown 冒泡到遮罩，否则任何点击都会先把弹窗关掉 */}
+          <div className="modal panel-modal" onMouseDown={(e) => e.stopPropagation()}>
             <span className="panel-modal-close" title="关闭" onClick={() => setDialog(null)}>
               ✕
             </span>
@@ -1116,6 +1179,14 @@ export default function App() {
                 themeId={themeId}
                 themes={themes}
                 onSetTheme={changeTheme}
+                spellCheck={spellCheck}
+                onSetSpellCheck={setSpellCheck}
+                preferRelativeImage={preferRelativeImage}
+                onSetPreferRelativeImage={setPreferRelativeImage}
+                codeLineNumbers={codeLineNumbers}
+                onSetCodeLineNumbers={setCodeLineNumbers}
+                codeIndent={codeIndent}
+                onSetCodeIndent={setCodeIndent}
               />
             )}
             {dialog === 'about' && <AboutPanel />}

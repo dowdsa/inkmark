@@ -12,6 +12,8 @@ interface StatusbarProps {
   sourceMode: boolean
   onExitSource: () => void
   stats: { words: number; chars: number; lines: number }
+  /** 有选区时给选中部分的统计（Typora：选中部分） */
+  selection: { words: number; chars: number } | null
 }
 
 /** Typora 的阅读时间：1 分钟起步，按每分钟约 200 词粗估（精确口径待对 frame.js） */
@@ -25,6 +27,7 @@ export function Statusbar({
   sourceMode,
   onExitSource,
   stats,
+  selection,
 }: StatusbarProps) {
   const [panelOpen, setPanelOpen] = useState(false)
 
@@ -73,7 +76,9 @@ export function Statusbar({
         title="字数统计"
         onClick={() => setPanelOpen((v) => !v)}
       >
-        <span id="footer-word-count-label">{stats.words} 词</span>
+        <span id="footer-word-count-label">
+          {selection ? `选中 ${selection.words} 词` : `${stats.words} 词`}
+        </span>
       </div>
       {panelOpen && (
         <ul id="footer-word-count-info" className="dropdown-menu">
@@ -103,7 +108,28 @@ export function Statusbar({
               </tbody>
             </table>
           </li>
-          {/* Typora 还有「选中部分」一段，等能拿到编辑器选区字数后再补 */}
+          {selection && (
+            <>
+              <li className="divider" />
+              <li>
+                <span className="footer-word-count-info-line">选中部分</span>
+              </li>
+              <li>
+                <table>
+                  <tbody>
+                    <tr>
+                      <td>{selection.words}</td>
+                      <td>词</td>
+                    </tr>
+                    <tr>
+                      <td>{selection.chars}</td>
+                      <td>字符</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </li>
+            </>
+          )}
         </ul>
       )}
     </footer>

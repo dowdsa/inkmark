@@ -42,7 +42,9 @@ import {
   codeBlockConfig,
 } from '@milkdown/kit/component/code-block'
 // 代码块内嵌的 CodeMirror 既不自带语言也不带高亮样式，两个都得显式给
-import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { defaultHighlightStyle, indentUnit, syntaxHighlighting } from '@codemirror/language'
+import { closeBrackets } from '@codemirror/autocomplete'
+import { lineNumbers } from '@codemirror/view'
 import { languages } from '@codemirror/language-data'
 import {
   Milkdown,
@@ -189,8 +191,9 @@ const focusPlugin = (focusOn: { current: boolean }) =>
     真正的全量序列化由 React 层去抖后按需做（原来的 listenerCtx.markdownUpdated 每键都全量序列化，
     是大文档卡顿的主因）。等不了去抖的路径由 App 的 freshMarkdown() 立即序列化兜底。
     注意必须用 view.update + doc.eq（和 Milkdown 原 listener 同一机制）：
-    用 appendTransaction 会多抓到挂载期的初始化事务（同步 heading id 之类），把刚打开的文档误报成脏 */
-const changeNotifyPlugin = (notify: { current: () => void }) =>
+    用 appendTransaction 会多抓到挂载期的初始化事务（同步 heading id 之类），把刚打开的文档误报成脏。
+    顺带上报选区文本（状态栏「选中部分」字数统计用）。 */
+const changeNotifyPlugin = (notify: { current: () => void }, onSel: { current: ((text: string) => void) | undefined }) =>
   $prose(
     () =>
       new Plugin({
@@ -198,6 +201,10 @@ const changeNotifyPlugin = (notify: { current: () => void }) =>
         view: () => ({
           update(view, prev) {
             if (!prev.doc.eq(view.state.doc)) notify.current()
+            if (!prev.selection.eq(view.state.selection)) {
+              const { from, to, empty } = view.state.selection
+              onSel.current?.(empty ? '' : view.state.doc.textBetween(from, to, '\n'))
+            }
           },
         }),
       }),
@@ -261,6 +268,14 @@ interface MarkdownEditorProps {
   typewriter?: boolean
   /** 专注模式：压暗非当前块（md-end-block 只在开着时才打） */
   focusMode?: boolean
+  /** 选区变化时上报选中文本（空选区上报 ''） */
+  onSelectionChange?: (text: string) => void
+  /** 拼写检查（contenteditable 的 spellcheck 属性） */
+  spellCheck?: boolean
+  /** 代码块显示行号（重启编辑器生效） */
+  codeLineNumbers?: boolean
+  /** 代码块缩进宽度（空格数） */
+  codeIndent?: number
   ref?: Ref<MarkdownEditorHandle>
 }
 
@@ -271,6 +286,10 @@ function EditorInner({
   initialCaret,
   typewriter,
   focusMode,
+  onSelectionChange,
+  spellCheck,
+  codeLineNumbers,
+  codeIndent,
   ref,
 }: MarkdownEditorProps) {
   // useEditor 工厂只跑一次，用 ref 拿最新的回调
@@ -282,6 +301,8 @@ function EditorInner({
   const serializeNow = useRef<() => void>(() => {})
   const onImageRef = useRef(onImage)
   onImageRef.current = onImage
+  const onSelRef = useRef(onSelectionChange)
+  onSelRef.current = onSelectionChange
 
   const [loading, getInstance] = useInstance()
   const getView = () => (loading ? null : getInstance()?.ctx.get(editorViewCtx))
@@ -487,6 +508,18 @@ function EditorInner({
     [loading],
   )
 
+  // 拼写检查：直接改 contenteditable 的 spellcheck 属性，不用重挂
+  useEffect(() => {
+    const view = getView()
+    if (view) view.dom.spellcheck = !!spellCheck
+  }, [spellCheck, loading]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 代码块配置只在编辑器创建时读（改了由 App 重挂编辑器生效）
+  const codeLineNumbersRef = useRef(!!codeLineNumbers)
+  codeLineNumbersRef.current = !!codeLineNumbers
+  const codeIndentRef = useRef(codeIndent ?? 4)
+  codeIndentRef.current = codeIndent ?? 4
+
   // 从源码模式切回来：拿光标前那个词在文档里找回大致位置
   useEffect(() => {
     if (loading || initialCaret == null) return
@@ -539,6 +572,10 @@ function EditorInner({
           extensions: [
             ...prev.extensions,
             syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+            // 括号自动配对（Typora 的「匹配括号和引号」对代码块生效）
+            closeBrackets(),
+            indentUnit.of(' '.repeat(codeIndentRef.current)),
+            ...(codeLineNumbersRef.current ? [lineNumbers()] : []),
           ],
         }))
         // 粘贴图片：落盘到 assets/ 并插入相对路径引用
@@ -563,7 +600,7 @@ function EditorInner({
       .use(taskCheckboxPlugin)
       .use(searchPlugin)
       .use(focusPlugin(focusModeRef))
-      .use(changeNotifyPlugin(notifyDocChanged))
+      .use(changeNotifyPlugin(notifyDocChanged, onSelRef))
       .use(typewriterPlugin(typewriterRef))
       .use(history)
       .use(codeBlockComponent)

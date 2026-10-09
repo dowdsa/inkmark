@@ -12,6 +12,7 @@
     "build:win": "tauri build --target x86_64-pc-windows-msvc --runner cargo-xwin --bundles nsis && cp -v src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe /mnt/d/临时文件/"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.3",
     "@codemirror/lang-markdown": "^6.5.2",
     "@codemirror/language": "^6.13.1",
     "@codemirror/language-data": "^6.5.2",
