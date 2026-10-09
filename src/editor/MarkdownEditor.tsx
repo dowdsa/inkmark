@@ -58,6 +58,7 @@ import { findMatchesInText, type SearchOpts } from '../search'
 import {
   highlightInputRule,
   highlightSchema,
+  mermaidPlugin,
   mathBlockSchema,
   mathBlockView,
   mathInlineSchema,
@@ -559,8 +560,8 @@ function EditorInner({
   const codeIndentRef = useRef(codeIndent ?? 4)
   codeIndentRef.current = codeIndent ?? 4
   // 语法开关只在编辑器创建时读（改了由 App 重挂编辑器生效）
-  const syntaxRef = useRef<SyntaxSwitches>({ highlight: false, subscript: false, superscript: false, math: false })
-  syntaxRef.current = syntax ?? { highlight: false, subscript: false, superscript: false, math: false }
+  const syntaxRef = useRef<SyntaxSwitches>({ highlight: false, subscript: false, superscript: false, math: false, diagram: false })
+  syntaxRef.current = syntax ?? { highlight: false, subscript: false, superscript: false, math: false, diagram: false }
 
   // 从源码模式切回来：拿光标前那个词在文档里找回大致位置
   useEffect(() => {
@@ -658,6 +659,7 @@ function EditorInner({
     if (sw.math) {
       builder = builder.use(mathInlineSchema).use(mathInlineView).use(mathBlockSchema).use(mathBlockView)
     }
+    if (sw.diagram) builder = builder.use(mermaidPlugin)
     return builder
       .use(taskCheckboxPlugin)
       .use(searchPlugin)

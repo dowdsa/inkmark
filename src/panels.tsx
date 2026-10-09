@@ -170,6 +170,7 @@ export function PrefsPanel({
                 ['subscript', '下标 ~x~', '下标（例：H~2~O）'],
                 ['superscript', '上标 ^x^', '上标（例：X^2^）'],
                 ['math', '内联公式 $x$', '内联公式（例：$E=mc^2$，KaTeX 渲染）'],
+                ['diagram', '图表 mermaid', '图表（```mermaid 代码块渲染为图，代码保留可编辑）'],
               ] as [keyof SyntaxSwitches, string, string][]
             ).map(([k, label, title]) => (
               <a
@@ -188,7 +189,7 @@ export function PrefsPanel({
         源码模式与代码块已支持括号/引号自动配对（Typora 的「匹配括号和引号」）。
       </p>
       <p className="preference-item-hint">
-        未实现：图表（mermaid）、所见即所得下的 Markdown 语法自动配对、安全。
+        未实现：所见即所得下的 Markdown 语法自动配对、安全。
       </p>
     </div>
   )

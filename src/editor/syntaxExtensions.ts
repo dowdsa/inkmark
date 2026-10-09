@@ -12,14 +12,18 @@
  * - 行内公式：remark-math + KaTeX node view。$$块级$$ 也一并注册了 math_block，
  *   不然文档里碰到 $$ 会因为 schema 没有对应节点而解析失败。
  */
-import { $inputRule, $markSchema, $nodeSchema, $remark, $view } from '@milkdown/kit/utils'
+import { $inputRule, $markSchema, $nodeSchema, $prose, $remark, $view } from '@milkdown/kit/utils'
 import { markRule } from '@milkdown/kit/prose'
+import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
+import type { Node as PMNode } from '@milkdown/kit/prose/model'
+import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import { pandocMark } from 'micromark-extension-mark'
 import { pandocMarkFromMarkdown, pandocMarkToMarkdown } from 'mdast-util-mark'
 import { gfmStrikethrough } from 'micromark-extension-gfm-strikethrough'
 import type { Processor } from 'unified'
 import remarkMath from 'remark-math'
 import katex from 'katex'
+import mermaid from 'mermaid'
 import 'katex/dist/katex.min.css'
 
 // 单波浪线删除线的关闭版：Typora 的删除线只有 ~~x~~，GFM 默认连 ~x~ 也算，
@@ -31,6 +35,7 @@ export interface SyntaxSwitches {
   subscript: boolean
   superscript: boolean
   math: boolean
+  diagram: boolean
 }
 
 type MdastNode = {
@@ -321,3 +326,124 @@ function katexView(displayMode: boolean) {
 
 export const mathInlineView = $view(mathInlineSchema.node, () => katexView(false))
 export const mathBlockView = $view(mathBlockSchema.node, () => katexView(true))
+
+/* ── mermaid 图表 ───────────────────────────────────────────────────────────
+   ```mermaid 代码块下方渲染一张图（widget 装饰器）。代码块本体不动（还是 CodeMirror），
+   图按内容哈希做 widget key：内容没变装饰对象就不变、SVG DOM 复用；变了一个块只重渲一张图。
+   装饰集是 state field 增量映射（同 taskCheckbox 的性能教训：全量重建会拖死大文档）。 */
+
+let mermaidSeq = 0
+let mermaidReady = false
+
+function ensureMermaid() {
+  if (!mermaidReady) {
+    mermaidReady = true
+    mermaid.initialize({ startOnLoad: false })
+  }
+}
+
+function simpleHash(s: string): string {
+  let h = 0
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0
+  return h.toString(36)
+}
+
+function mermaidDeco(pos: number, code: string): Decoration {
+  return Decoration.widget(
+    pos,
+    () => {
+      ensureMermaid()
+      const div = document.createElement('div')
+      div.className = 'mermaid-diagram'
+      const id = `inkmark-mermaid-${++mermaidSeq}`
+      mermaid
+        .render(id, code)
+        .then(({ svg }: { svg: string }) => {
+          // SVG 来自用户自己文档里的 mermaid 代码（本地自用，无远程内容）；
+          // 用 DOMParser 解析而不是 innerHTML，解析失败就显示源码
+          const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml')
+          if (parsed.querySelector('parsererror')) {
+            div.textContent = code
+            return
+          }
+          // documentElement 就是 <svg> 本身（append 时浏览器自动 adoptNode）
+          div.replaceChildren(parsed.documentElement)
+        })
+        .catch((e: unknown) => {
+          // mermaid 渲染失败时会往 body 塞一个错误元素，清掉
+          document.getElementById(id)?.remove()
+          document.getElementById(`d${id}`)?.remove()
+          div.classList.add('mermaid-error')
+          div.textContent = `图表渲染失败：${String(e).slice(0, 120)}`
+        })
+      return div
+    },
+    { key: `mermaid-${simpleHash(code)}`, side: 1 },
+  )
+}
+
+function scanMermaid(doc: PMNode): DecorationSet {
+  const decos: Decoration[] = []
+  doc.descendants((node, pos) => {
+    if (node.type.name === 'code_block' && node.attrs.language === 'mermaid') {
+      decos.push(mermaidDeco(pos + node.nodeSize, node.textContent))
+      return false
+    }
+    return true
+  })
+  return DecorationSet.create(doc, decos)
+}
+
+const mermaidKey = new PluginKey<DecorationSet>('inkmarkMermaid')
+
+export const mermaidPlugin = $prose(
+  () =>
+    new Plugin({
+      key: mermaidKey,
+      state: {
+        init: (_, { doc }) => scanMermaid(doc),
+        apply(tr, set, _old, newState) {
+          if (!tr.docChanged) return set
+          let decos = set.map(tr.mapping, tr.doc)
+          // 多步事务（replaceAll/undo）直接全量重扫，坐标换算容易错（同 taskCheckbox）
+          if (tr.mapping.maps.length > 8) return scanMermaid(newState.doc)
+          const maps = tr.mapping.maps
+          const ranges: Array<[number, number]> = []
+          for (let i = 0; i < maps.length; i++) {
+            maps[i].forEach((_oS, _oE, nS, nE) => {
+              let from = nS
+              let to = nE
+              for (let j = i + 1; j < maps.length; j++) {
+                from = maps[j].map(from, -1)
+                to = maps[j].map(to, 1)
+              }
+              ranges.push([from, to])
+            })
+          }
+          for (const [from, to] of ranges) {
+            const stale = decos.find(from, to)
+            if (stale.length) decos = decos.remove(stale)
+            const add: Decoration[] = []
+            newState.doc.nodesBetween(from, to, (node, pos) => {
+              if (node.type.name === 'code_block') {
+                if (node.attrs.language === 'mermaid') {
+                  const olds = decos.find(pos, pos + node.nodeSize)
+                  if (olds.length) decos = decos.remove(olds)
+                  add.push(mermaidDeco(pos + node.nodeSize, node.textContent))
+                }
+                return false
+              }
+              return true
+            })
+            if (add.length) decos = decos.add(newState.doc, add)
+          }
+          return decos
+        },
+      },
+      props: {
+        decorations(state) {
+          return mermaidKey.getState(state)
+        },
+      },
+    }),
+)

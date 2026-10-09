@@ -286,7 +286,8 @@ const { openApp, checker } = require('./harness.cjs')
     await app.loadDemo()
     c.ok('默认关：==x== 是字面文本，没有 <mark>', !(await app.has('#write mark')))
     await app.menu('preferences')
-    for (const label of ['高亮 ==x==', '下标 ~x~', '上标 ^x^', '内联公式 $x$']) {
+    c.ok('图表默认关：mermaid 代码块下方没有渲染图', !(await app.has('.mermaid-diagram')))
+    for (const label of ['高亮 ==x==', '下标 ~x~', '上标 ^x^', '内联公式 $x$', '图表 mermaid']) {
       await page.click(`.megamenu-menu-panel a:has-text("${label}")`)
       await page.waitForTimeout(200)
     }
@@ -298,6 +299,11 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('下标开：H~2~O → <sub>', await app.has('#write sub'))
     c.ok('上标开：X^2^ → <sup>', await app.has('#write sup'))
     c.ok('内联公式开：$E=mc^2$ → KaTeX 渲染', await app.has('#write .math-inline .katex'))
+    // mermaid 渲染是异步的，多等一会
+    await page.waitForSelector('.mermaid-diagram svg', { timeout: 8000 }).catch(() => {})
+    c.ok('图表开：```mermaid 代码块渲染出 SVG（代码块本体还在）',
+      (await app.has('.mermaid-diagram svg')) && (await app.has('#write pre')),
+      )
     c.ok('GFM 双波浪线删除线没被下标抢', await app.has('#write del'))
     // 即时渲染：打上闭合符号那段文字立刻变格式（Typora 的 live rendering）
     await page.click('#write p:has-text("普通段落")')

@@ -49,6 +49,23 @@ button {
   cursor: pointer;
 }
 
+/* mermaid 图表（```mermaid 代码块下方渲染） */
+.mermaid-diagram {
+  text-align: center;
+  margin: 0.5em 0;
+}
+
+.mermaid-diagram svg {
+  max-width: 100%;
+}
+
+.mermaid-error {
+  color: #c00;
+  font-size: 0.85em;
+  text-align: left;
+  white-space: pre-wrap;
+}
+
 /* 侧栏右键菜单 + 行内重命名 */
 .context-menu-overlay {
   position: fixed;
