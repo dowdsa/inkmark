@@ -99,8 +99,12 @@ read_dir_tree(root) -> FileNode[]        // 二期文件树
 
 ### 3.2 大文档性能
 
-- MVP 阶段不做虚拟化，先实测 1MB 文档的基线表现。
-- 若卡顿：优先方案是按块（block）做渲染懒加载的 ProseMirror 方案，而非引入 CodeMirror 双模式（那是 MarkText 的老路）。
+- ~~MVP 阶段不做虚拟化，先实测 1MB 文档的基线表现。~~ 已实测并修掉三个每键 O(n) 热点（2026-10-10）：
+  1. **每键全量序列化**：`listenerCtx.markdownUpdated` 每键全量序列化 markdown → 改为 `changeNotifyPlugin`（O(1) docChanged 通知）+ 去抖序列化（>200KB 文档 800ms、否则 250ms）。等不了去抖的路径（保存/关窗/切模式/未保存守卫/外部变更检查）一律先 `freshMarkdown()` 立即序列化 flush 再判断，否则去抖窗口内的输入会被漏判（丢数据）。
+  2. **focusPlugin 全量 node decoration**：给每个顶层块挂 `md-end-block` 让 ProseMirror 每键重建整棵 ViewDesc → 专注模式关着时只给当前块挂 `md-focus`（1 个 decoration，标题 H1~H6 角标不受影响）。
+  3. **taskCheckbox 全量重建装饰集**：widget key 带位置导致文档前部打字时后面所有 checkbox DOM 全毁重建 → 改为 state field + `DecorationSet.map` 增量映射，只重扫变更区间。
+  实测（746KB 文档、同机同探针 `node scripts/ui-probe/perf.cjs 30`）：3922ms/键 → ~220ms/键（~17 倍）。
+- 剩余开销是 ProseMirror 核心每键 O(顶层块数) 的 ViewDesc 更新 + 大 DOM 布局。若还要再快：按块（block）做渲染懒加载的 ProseMirror 方案，而非引入 CodeMirror 双模式（那是 MarkText 的老路）。
 
 ### 3.3 粘贴图片
 

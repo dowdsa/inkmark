@@ -114,6 +114,59 @@ const { openApp, checker } = require('./harness.cjs')
     await page.waitForTimeout(1200)
     c.ok('保存后回到干净（标题无 *）', !(await lastTitle()).includes('*'), await lastTitle())
 
+    // ⑤d 去抖 flush（数据安全）：序列化改成 250ms 去抖后，
+    // 「不等去抖窗口结束就 保存/切模式/关窗」三条路都必须拿到最后的输入，否则就是丢字
+    await app.loadDemo()
+    await page.evaluate(() => (window.__calls.length = 0))
+    await page.click('#write p:has-text("普通段落")')
+    await page.keyboard.press('End')
+    await page.keyboard.type('去抖甲')
+    await page.keyboard.press('Control+s') // 立刻存，不等 250ms
+    await page.waitForTimeout(900)
+    const flushSaved = await page.evaluate(() =>
+      window.__calls.filter((c) => c[0] === 'write_file').map((c) => String(c[1].content)).join(''),
+    )
+    c.ok('去抖：不等去抖就保存，写出的内容仍包含刚打的字', flushSaved.includes('去抖甲'), `长度 ${flushSaved.length}`)
+
+    await page.keyboard.type('去抖乙')
+    await app.menu('toggle-source') // 立刻切源码模式，不等去抖
+    await page.waitForSelector('.cm-content', { timeout: 5000 }).catch(() => {})
+    await page.waitForTimeout(400)
+    const cmText = await page.evaluate(() => document.querySelector('.cm-content')?.textContent ?? '')
+    c.ok('去抖：立刻切源码模式，最后的输入不丢', cmText.includes('去抖乙'), cmText.slice(-40))
+    await page.keyboard.type('去抖丙')
+    await app.menu('toggle-source') // 源码模式同样去抖，立刻切回
+    await page.waitForSelector('#write .ProseMirror', { timeout: 5000 }).catch(() => {})
+    await page.waitForTimeout(700)
+    const wysText = await page.evaluate(() => document.querySelector('#write')?.textContent ?? '')
+    c.ok('去抖：源码立刻切回所见即所得，最后的输入不丢', wysText.includes('去抖丙'), wysText.slice(-40))
+
+    await page.evaluate(() => (window.__calls.length = 0))
+    await page.click('#write .ProseMirror')
+    await page.keyboard.type('去抖丁')
+    await app.emit('inkmark://close-requested') // 立刻关窗，不等去抖
+    await page.waitForTimeout(400)
+    const destroyed = await page.evaluate(() => window.__calls.some((c) => c[0] === 'plugin:window|destroy'))
+    const asked = await page.evaluate(() => document.body.textContent?.includes('不保存') ?? false)
+    c.ok('去抖：立刻关窗时最后的输入算「未保存」（弹确认，不静默 destroy）', !destroyed && asked)
+    await page.click('.modal-overlay button:has-text("取消")')
+    await page.waitForTimeout(300)
+
+    // ⑤e 任务列表勾选框（taskCheckbox 改成增量映射后锁住行为）：
+    // 渲染出 checkbox、点一下 markdown 变 - [x]、并且不能挂出重复勾选框
+    await app.loadDemo()
+    const boxCount = await app.count('#write .task-checkbox')
+    c.ok('任务列表渲染出勾选框', boxCount > 0, `${boxCount} 个`)
+    await page.click('#write .task-checkbox')
+    await page.waitForTimeout(1200) // 等去抖序列化
+    await page.keyboard.press('Control+s')
+    await page.waitForTimeout(1200)
+    const afterCheck = await page.evaluate(() =>
+      window.__calls.filter((c) => c[0] === 'write_file').map((c) => String(c[1].content)).pop() ?? '',
+    )
+    c.ok('点勾选框后 markdown 变 - [x]', /[*-] \[[xX]\]/.test(afterCheck), afterCheck.match(/[*-] \[.\][^\n]*/)?.[0] ?? '无')
+    c.ok('勾选框不重复（增量映射没挂出双份）', (await app.count('#write .task-checkbox')) === boxCount)
+
     // ⑥ 导出的三条路
     await app.loadDemo()
     await app.menu('export-html')

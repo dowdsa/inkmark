@@ -189,7 +189,13 @@ export default function App() {
       mode === 'source'
         ? sourceRef.current?.getMarkdown()
         : await wysiwygRef.current?.getMarkdown()
-    return md ?? contentRef.current
+    const out = md ?? contentRef.current
+    // flush：序列化是去抖的，content/contentRef 可能落后最后几百毫秒的输入。
+    // 凡是等不了去抖的路径（保存/关窗/未保存守卫/切模式/外部变更检查）都先过这里，
+    // 顺手把 content 状态也补上，免得后面接着渲染的编辑器拿到旧初值
+    contentRef.current = out
+    setContent(out)
+    return out
   }, [mode])
 
   const doSave = useCallback(async (): Promise<boolean> => {
@@ -255,14 +261,20 @@ export default function App() {
     setEditorKey((v) => v + 1)
   }, [])
 
-  /** 有未保存修改时先弹确认，再执行 action */
-  const withUnsavedGuard = useCallback((action: () => void | Promise<void>) => {
-    if (contentRef.current === savedRef.current) {
-      void action()
-      return
-    }
-    setPendingAction(() => action)
-  }, [])
+  /** 有未保存修改时先弹确认，再执行 action。先 flush：去抖窗口里的输入必须算数 */
+  const withUnsavedGuard = useCallback(
+    (action: () => void | Promise<void>) => {
+      void (async () => {
+        const md = await freshMarkdown()
+        if (md === savedRef.current) {
+          void action()
+          return
+        }
+        setPendingAction(() => action)
+      })()
+    },
+    [freshMarkdown],
+  )
 
   /** 读一层目录进树；打开文件/文件夹时调用（懒加载，一次一层） */
   const loadTree = useCallback(async (dir: string) => {
@@ -334,7 +346,9 @@ export default function App() {
       const current = await statMtime(path)
       // 文件被删/读不到：不在这处理，保存时自然重建
       if (current == null || current === mtimeRef.current) return
-      if (contentRef.current === savedRef.current) {
+      // 先 flush：去抖窗口里的输入必须算「本地有改动」，否则会被外部内容直接盖掉
+      const md = await freshMarkdown()
+      if (md === savedRef.current) {
         // 本地没改动，直接跟进外部内容，不用问
         await loadDoc(path)
       } else {
@@ -343,7 +357,7 @@ export default function App() {
     } catch (e) {
       showError(e)
     }
-  }, [loadDoc, showError])
+  }, [loadDoc, showError, freshMarkdown])
 
   /** 冲突：重新加载外部版本 */
   const reloadFromDisk = useCallback(async () => {
@@ -593,32 +607,39 @@ export default function App() {
   }, [showError, flushPendingImages, freshMarkdown])
 
   const toggleMode = useCallback(() => {
-    setMode((m) => {
-      if (m === 'wysiwyg') {
-        // 先把当前位置换算成 markdown 偏移，新编辑器挂载时自己恢复
-        caretRef.current =
-          wysiwygRef.current?.caretOffset(contentRef.current) ?? null
-        return 'source'
-      }
-      caretRef.current = sourceRef.current?.caretOffset() ?? null
-      setEditorKey((v) => v + 1) // 切回时用最新内容重挂 Milkdown
-      return 'wysiwyg'
-    })
-  }, [])
+    void (async () => {
+      // 先 flush：新编辑器拿 content 当初值，去抖窗口里的输入必须先进 content，否则丢字
+      await freshMarkdown()
+      setMode((m) => {
+        if (m === 'wysiwyg') {
+          // 先把当前位置换算成 markdown 偏移，新编辑器挂载时自己恢复
+          caretRef.current =
+            wysiwygRef.current?.caretOffset(contentRef.current) ?? null
+          return 'source'
+        }
+        caretRef.current = sourceRef.current?.caretOffset() ?? null
+        setEditorKey((v) => v + 1) // 切回时用最新内容重挂 Milkdown
+        return 'wysiwyg'
+      })
+    })()
+  }, [freshMarkdown])
 
-  /** 关闭窗口：干净则直接关，脏则弹确认 */
+  /** 关闭窗口：干净则直接关，脏则弹确认。先 flush：去抖窗口里的输入必须算「未保存」 */
   const requestClose = useCallback(() => {
-    const win = getCurrentWindow()
-    if (contentRef.current === savedRef.current) {
-      void win.destroy().catch(showError)
-      return
-    }
-    setPendingAction(() => () => {
-      // 主动关闭：保存或不保存都是用户的选择，快照该清掉，下次启动不该再报恢复
-      void clearSnapshot().catch(showError)
-      void win.destroy().catch(showError)
-    })
-  }, [showError])
+    void (async () => {
+      const win = getCurrentWindow()
+      const md = await freshMarkdown()
+      if (md === savedRef.current) {
+        void win.destroy().catch(showError)
+        return
+      }
+      setPendingAction(() => () => {
+        // 主动关闭：保存或不保存都是用户的选择，快照该清掉，下次启动不该再报恢复
+        void clearSnapshot().catch(showError)
+        void win.destroy().catch(showError)
+      })
+    })()
+  }, [showError, freshMarkdown])
 
   // 脏状态同步给 Rust（系统关窗时由 Rust 拦截并回通知）
   useEffect(() => {
@@ -1064,6 +1085,7 @@ export default function App() {
                 onChange={handleChange}
                 onImage={handleImage}
                 typewriter={typewriterMode}
+                focusMode={focusMode}
               />
             ) : (
               <SourceEditor

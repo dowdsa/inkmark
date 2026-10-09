@@ -35,7 +35,6 @@ import type { EditorView } from '@milkdown/kit/prose/view'
 import type { Node as PMNode } from '@milkdown/kit/prose/model'
 import { DOMSerializer } from '@milkdown/kit/prose/model'
 import { $prose } from '@milkdown/kit/utils'
-import { listener, listenerCtx } from '@milkdown/kit/plugin/listener'
 import { history } from '@milkdown/kit/plugin/history'
 import { upload, uploadConfig } from '@milkdown/kit/plugin/upload'
 import {
@@ -147,29 +146,62 @@ const searchPlugin = $prose(
     }),
 )
 
-/** 把当前块打上 md-focus / md-focus-container、所有顶层块打上 md-end-block（专注模式用 Typora 的 CSS） */
-const focusPlugin = $prose(
-  () =>
-    new Plugin({
-      key: new PluginKey('inkmarkFocus'),
-      props: {
-        decorations(state) {
-          const $from = state.selection.$from
-          if ($from.depth < 1) return null
-          const blockPos = $from.before(1)
-          const decos: Decoration[] = []
-          state.doc.forEach((node, offset) => {
-            const cls =
-              offset === blockPos
-                ? 'md-end-block md-focus md-focus-container'
-                : 'md-end-block'
-            decos.push(Decoration.node(offset, offset + node.nodeSize, { class: cls }))
-          })
-          return decos.length ? DecorationSet.create(state.doc, decos) : null
+const focusKey = new PluginKey('inkmarkFocus')
+
+/** 当前块打上 md-focus / md-focus-container（标题 H1~H6 角标依赖它，所以一直要）；
+    md-end-block 只有专注模式开着才给所有顶层块打（.on-focus-mode 的压暗规则要用）。
+    关键性能约束：专注模式关着时只能给 1 个块挂 node decoration ——
+    给每个顶层块都挂会让 ProseMirror 每键重建整棵 ViewDesc（746KB 文档实测 3.4s/键的元凶）。 */
+const focusPlugin = (focusOn: { current: boolean }) =>
+  $prose(
+    () =>
+      new Plugin({
+        key: focusKey,
+        props: {
+          decorations(state) {
+            const $from = state.selection.$from
+            if ($from.depth < 1) return null
+            const blockPos = $from.before(1)
+            if (!focusOn.current) {
+              const node = state.doc.nodeAt(blockPos)
+              if (!node) return null
+              return DecorationSet.create(state.doc, [
+                Decoration.node(blockPos, blockPos + node.nodeSize, {
+                  class: 'md-focus md-focus-container',
+                }),
+              ])
+            }
+            const decos: Decoration[] = []
+            state.doc.forEach((node, offset) => {
+              const cls =
+                offset === blockPos
+                  ? 'md-end-block md-focus md-focus-container'
+                  : 'md-end-block'
+              decos.push(Decoration.node(offset, offset + node.nodeSize, { class: cls }))
+            })
+            return decos.length ? DecorationSet.create(state.doc, decos) : null
+          },
         },
-      },
-    }),
-)
+      }),
+  )
+
+/** 文档变化通知（O(1)）：只看 doc 引用是否变了，不做序列化。
+    真正的全量序列化由 React 层去抖后按需做（原来的 listenerCtx.markdownUpdated 每键都全量序列化，
+    是大文档卡顿的主因）。等不了去抖的路径由 App 的 freshMarkdown() 立即序列化兜底。
+    注意必须用 view.update + doc.eq（和 Milkdown 原 listener 同一机制）：
+    用 appendTransaction 会多抓到挂载期的初始化事务（同步 heading id 之类），把刚打开的文档误报成脏 */
+const changeNotifyPlugin = (notify: { current: () => void }) =>
+  $prose(
+    () =>
+      new Plugin({
+        key: new PluginKey('inkmarkChangeNotify'),
+        view: () => ({
+          update(view, prev) {
+            if (!prev.doc.eq(view.state.doc)) notify.current()
+          },
+        }),
+      }),
+  )
 
 /** 打字机模式：光标始终保持在可视区中间偏上。enabled 用 ref 传，插件只建一次 */
 const typewriterPlugin = (enabled: { current: boolean }) =>
@@ -227,6 +259,8 @@ interface MarkdownEditorProps {
   initialCaret?: number | null
   /** 打字机模式：光标始终保持在视口中间偏上 */
   typewriter?: boolean
+  /** 专注模式：压暗非当前块（md-end-block 只在开着时才打） */
+  focusMode?: boolean
   ref?: Ref<MarkdownEditorHandle>
 }
 
@@ -236,16 +270,56 @@ function EditorInner({
   onImage,
   initialCaret,
   typewriter,
+  focusMode,
   ref,
 }: MarkdownEditorProps) {
   // useEditor 工厂只跑一次，用 ref 拿最新的回调
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
+  // 序列化去抖：文档一变只重置计时器（O(1)），停下 250ms 才序列化一次
+  const serializeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const notifyDocChanged = useRef<() => void>(() => {})
+  const serializeNow = useRef<() => void>(() => {})
   const onImageRef = useRef(onImage)
   onImageRef.current = onImage
 
   const [loading, getInstance] = useInstance()
   const getView = () => (loading ? null : getInstance()?.ctx.get(editorViewCtx))
+
+  serializeNow.current = () => {
+    const view = getView()
+    const instance = getInstance()
+    if (!view || !instance) return
+    try {
+      const out = instance.ctx.get(serializerCtx)(view.state.doc)
+      void Promise.resolve(out).then((md) => onChangeRef.current(md))
+    } catch {
+      // 序列化失败不致命：下一次输入还会再触发
+    }
+  }
+  notifyDocChanged.current = () => {
+    if (serializeTimerRef.current) clearTimeout(serializeTimerRef.current)
+    // 大文档全量序列化本身就是几百毫秒的活，250ms 去抖在慢打字时每次都触发、白干。
+    // 按文档大小分两档：小文档保手感，大文档宁可让大纲/字数多落后一点
+    const big = (getView()?.state.doc.nodeSize ?? 0) > 200_000
+    serializeTimerRef.current = setTimeout(() => {
+      serializeTimerRef.current = null
+      serializeNow.current()
+    }, big ? 800 : 250)
+  }
+
+  // 卸载（切源码模式/换文档）时补发还在去抖窗口里的那次序列化，
+  // 否则 App 的 content 带着落后的内容去喂下一个编辑器 = 丢字
+  useEffect(
+    () => () => {
+      if (serializeTimerRef.current) {
+        clearTimeout(serializeTimerRef.current)
+        serializeTimerRef.current = null
+        serializeNow.current()
+      }
+    },
+    [],
+  )
 
   useImperativeHandle(
     ref,
@@ -444,15 +518,20 @@ function EditorInner({
   // 打字机模式：开关状态用 ref 给插件读（插件只在挂载时建一次）
   const typewriterRef = useRef(false)
   typewriterRef.current = !!typewriter
+  const focusModeRef = useRef(false)
+  focusModeRef.current = !!focusMode
+
+  // 专注模式开关变化时强制重算装饰（decorations 只在事务后重算）
+  useEffect(() => {
+    const view = getView()
+    if (view) view.dispatch(view.state.tr.setMeta(focusKey, true))
+  }, [focusMode, loading]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEditor((root) =>
     Editor.make()
       .config((ctx) => {
         ctx.set(rootCtx, root)
         ctx.set(defaultValueCtx, defaultValue)
-        ctx.get(listenerCtx).markdownUpdated((_, markdown) =>
-          onChangeRef.current(markdown),
-        )
         // 代码块：CodeMirror 内编辑 + 语法高亮（语言懒加载，用到才进包）
         ctx.update(codeBlockConfig.key, (prev) => ({
           ...prev,
@@ -483,9 +562,9 @@ function EditorInner({
       .use(gfm)
       .use(taskCheckboxPlugin)
       .use(searchPlugin)
-      .use(focusPlugin)
+      .use(focusPlugin(focusModeRef))
+      .use(changeNotifyPlugin(notifyDocChanged))
       .use(typewriterPlugin(typewriterRef))
-      .use(listener)
       .use(history)
       .use(codeBlockComponent)
       .use(upload),

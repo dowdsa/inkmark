@@ -76,8 +76,15 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
 ## 6. 必须注意的坑
 
 1. **中文 IME 只能人工测**（PRD 最高优先级）：`docs/REGRESSION.md` 第 1 节的 500 字连续输入清单，Agent 代不了。
-2. **大文档卡顿是结构问题**：1MB 文档输入延迟实测 650ms。根因是每个按键都在做全量 O(n)：Milkdown 全序列化 markdown +
-   App 重算大纲 + 重算字数。修法见 TECH_STACK 3.2（先节流/防抖消费方，再评估 block 级懒加载），**未动**。
+2. **大文档性能：已从 3922ms/键 降到 ~220ms/键（746KB 实测）**。三个根因都修了：
+   ① 每键全量序列化 → `changeNotifyPlugin`（view.update + doc.eq，O(1) 通知）+ 去抖序列化（大文档 800ms/小文档 250ms）；
+   ② focusPlugin 给每个顶层块挂 node decoration → 专注模式关着时只标当前块（`md-focus` 角标不受影响）；
+   ③ taskCheckbox 全量重建装饰集 → state field 增量映射（`DecorationSet.map` + 只重扫变更区间）。
+   剩下的 ~200ms 是 ProseMirror 核心每键 O(顶层块数) 的 ViewDesc 更新 + 浏览器大 DOM 布局，结构性解法是 block 级懒加载（TECH_STACK 3.2），未动。
+   **教训（别再犯）**：
+   - 不要在 `props.decorations` 里每键全量扫文档/重建 DecorationSet（widget key 带位置=文档前部打一字、后面 widget DOM 全毁重建）；
+   - 序列化去抖后，**保存/关窗/切模式/未保存守卫/外部变更检查必须先 `freshMarkdown()` flush 再判断**，否则去抖窗口内的输入会被漏判（丢数据）；
+   - 文档变化通知要用 `view.update + doc.eq`（Milkdown listener 同机制），用 `appendTransaction` 会多抓挂载期的初始化事务（syncHeadingId 给标题加 id），把刚打开的文档误报成脏。
 3. **原生菜单的加速键与编辑器快捷键不会重复触发**：Tauri 会调 `TranslateAcceleratorW`（`tauri-2.12.1/src/app.rs:2471`），
    按键被系统截走、不会传到 webview；截不到的（Linux 下）由 `src/shortcuts.ts` 的前端表兜底。
 4. **查找的两点差异**：正则只写一半时会静默不匹配（不报错，这是故意的）；点侧栏全局搜索结果时，

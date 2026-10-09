@@ -57,6 +57,12 @@ window.__menu = (id) => {
     if (window.__evt[k] === 'inkmark://menu') window.__cbs[k]({ event: 'inkmark://menu', id: Number(k), payload: id })
   }
 };
+// 通用事件注入（关窗请求 inkmark://close-requested 等非菜单事件用）
+window.__emit = (event, payload) => {
+  for (const k of Object.keys(window.__cbs)) {
+    if (window.__evt[k] === event) window.__cbs[k]({ event, id: Number(k), payload })
+  }
+};
 `
 }
 
@@ -84,6 +90,11 @@ async function openApp({
     /** 注入一个原生菜单 id（清单见 src-tauri/src/menu.rs 的 mod id） */
     menu: async (id) => {
       await page.evaluate((i) => window.__menu(i), id)
+      await page.waitForTimeout(400)
+    },
+    /** 注入一个原生事件（如 inkmark://close-requested） */
+    emit: async (event, payload = null) => {
+      await page.evaluate(([e, p]) => window.__emit(e, p), [event, payload])
       await page.waitForTimeout(400)
     },
     has: (sel) => page.evaluate((s) => !!document.querySelector(s), sel),

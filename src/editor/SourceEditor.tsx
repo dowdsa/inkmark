@@ -52,6 +52,9 @@ export function SourceEditor({
   const viewRef = useRef<EditorView | null>(null)
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
+  // 序列化去抖：doc 一变只重置计时器，停下 250ms 才把整篇 toString() 出来
+  // （大文档每键 O(n) 的卡顿就是这么来的）。等不了去抖的路径由 App 的 freshMarkdown() 兜底
+  const changeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** 最后一次的查找条件：CodeMirror 的替换命令从 query 里取替换文本，所以每次都要先写回去 */
   const searchRef = useRef<SearchOpts | null>(null)
   const applyQuery = (view: EditorView, opts: SearchOpts, replacement: string) => {
@@ -80,7 +83,13 @@ export function SourceEditor({
           keymap.of([indentWithTab]),
           EditorView.lineWrapping,
           EditorView.updateListener.of((update) => {
-            if (update.docChanged) onChangeRef.current(update.state.doc.toString())
+            if (!update.docChanged) return
+            if (changeTimerRef.current) clearTimeout(changeTimerRef.current)
+            changeTimerRef.current = setTimeout(() => {
+              changeTimerRef.current = null
+              const v = viewRef.current
+              if (v) onChangeRef.current(v.state.doc.toString())
+            }, 250)
           }),
           // 快捷键（Ctrl+S 等）冒泡到 window 由 App 处理。
           // Mod-/ 必须用高优先级抢在 basicSetup 的 toggleComment 前面，
@@ -106,6 +115,12 @@ export function SourceEditor({
     }
     view.focus()
     return () => {
+      // 卸载前补发还在去抖窗口里的改动（切回所见即所得时 App 拿 content 才是新的）
+      if (changeTimerRef.current) {
+        clearTimeout(changeTimerRef.current)
+        changeTimerRef.current = null
+        onChangeRef.current(view.state.doc.toString())
+      }
       view.destroy()
       viewRef.current = null
     }
