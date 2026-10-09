@@ -22,6 +22,8 @@ export interface SourceEditorHandle {
   caretOffset: () => number | null
   /** 菜单里的编辑命令在源码模式下的对应实现（格式化类在源码模式不可用，菜单里也是禁用的） */
   exec: (id: string) => void
+  /** 源码模式下 markdown 就是文档本身，直接取 */
+  getMarkdown: () => string | null
   /** 跳到指定行（侧栏全局搜索点结果时用） */
   jumpToLine: (line: number) => void
   /** 查找/替换：源码模式直接用 CodeMirror 自带的那套（@codemirror/search） */
@@ -130,6 +132,7 @@ export function SourceEditor({
           view.focus()
         }
       },
+      getMarkdown: () => viewRef.current?.state.doc.toString() ?? null,
       jumpToLine(line) {
         const view = viewRef.current
         if (!view) return

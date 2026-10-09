@@ -179,6 +179,19 @@ export default function App() {
     pendingImages.current = []
   }, [])
 
+  /**
+   * 保存前按需序列化。
+   * 为什么不直接用 contentRef：它以后会变成「去抖后的最后一次序列化」（为了不每键全量序列化），
+   * 可能落后最后几百毫秒的打字。保存是数据安全路径，宁可多花一次全量序列化。
+   */
+  const freshMarkdown = useCallback(async (): Promise<string> => {
+    const md =
+      mode === 'source'
+        ? sourceRef.current?.getMarkdown()
+        : await wysiwygRef.current?.getMarkdown()
+    return md ?? contentRef.current
+  }, [mode])
+
   const doSave = useCallback(async (): Promise<boolean> => {
     try {
       let path = pathRef.current
@@ -187,9 +200,10 @@ export default function App() {
         if (!path) return false
         pathRef.current = path
       }
-      mtimeRef.current = await writeFile(path, contentRef.current)
-      savedRef.current = contentRef.current
-      setDoc({ path, savedContent: contentRef.current })
+      const md = await freshMarkdown()
+      mtimeRef.current = await writeFile(path, md)
+      savedRef.current = md
+      setDoc({ path, savedContent: md })
       // 文档已写入，图片失败只报错，不能把「已保存」说成失败
       try {
         await flushPendingImages(dirname(path))
@@ -202,7 +216,7 @@ export default function App() {
       showError(e)
       return false
     }
-  }, [showError, flushPendingImages])
+  }, [showError, flushPendingImages, freshMarkdown])
 
   const loadDoc = useCallback(
     async (path: string) => {
@@ -563,9 +577,10 @@ export default function App() {
       const path = await saveFileDialog()
       if (!path) return
       pathRef.current = path
-      mtimeRef.current = await writeFile(path, contentRef.current)
-      savedRef.current = contentRef.current
-      setDoc({ path, savedContent: contentRef.current })
+      const md = await freshMarkdown()
+      mtimeRef.current = await writeFile(path, md)
+      savedRef.current = md
+      setDoc({ path, savedContent: md })
       try {
         await flushPendingImages(dirname(path))
       } catch (e) {
@@ -575,7 +590,7 @@ export default function App() {
     } catch (e) {
       showError(e)
     }
-  }, [showError, flushPendingImages])
+  }, [showError, flushPendingImages, freshMarkdown])
 
   const toggleMode = useCallback(() => {
     setMode((m) => {

@@ -7,6 +7,7 @@ import {
   defaultValueCtx,
   editorViewCtx,
   rootCtx,
+  serializerCtx,
 } from '@milkdown/kit/core'
 import { commonmark } from '@milkdown/kit/preset/commonmark'
 import { gfm } from '@milkdown/kit/preset/gfm'
@@ -202,6 +203,10 @@ export interface MarkdownEditorHandle {
   toHTML: () => string | null
   /** 菜单里的编辑/格式化命令，id 见 src-tauri/src/menu.rs 的 mod id */
   exec: (id: string) => void
+  /** 按需把当前文档序列化成 markdown。
+      不做每键全量序列化（那是大文档卡顿的主因），只在保存/导出这类时刻调它。
+      不同 Milkdown 版本的 serializer 可能是同步或 Promise，这里统一成 Promise。 */
+  getMarkdown: () => Promise<string | null>
   /** 插入链接（选区为空时用 url 当文字） */
   insertLink: (url: string) => void
   /** 插入图片（src 为文档内相对路径） */
@@ -262,6 +267,17 @@ function EditorInner({
         const box = document.createElement('div')
         box.appendChild(frag)
         return box.innerHTML
+      },
+      getMarkdown: async () => {
+        const view = getView()
+        const instance = getInstance()
+        if (!view || !instance) return null
+        try {
+          const out = instance.ctx.get(serializerCtx)(view.state.doc)
+          return await (out as string | Promise<string>)
+        } catch {
+          return null
+        }
       },
       exec(id) {
         const view = getView()
