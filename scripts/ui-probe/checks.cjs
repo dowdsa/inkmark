@@ -282,6 +282,17 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('确认删除 → delete_path（回收站）', await page.evaluate(() =>
       window.__calls.some((c) => c[0] === 'delete_path' && c[1]?.path === '/tmp/folder/todo.md')))
 
+    // 拖拽移动：todo.md 拖进 notes 目录 → rename_path(移动)
+    await page.evaluate(() => (window.__calls.length = 0))
+    await page.dragAndDrop(
+      '.file-tree-node[data-path="/tmp/folder/todo.md"] .file-node-content',
+      '.file-tree-node[data-path="/tmp/folder/notes"] .file-node-content',
+    )
+    await page.waitForTimeout(500)
+    c.ok('拖拽移动 → rename_path(移动进目录)', await page.evaluate(() =>
+      window.__calls.some((c) => c[0] === 'rename_path' && c[1]?.old === '/tmp/folder/todo.md' && c[1]?.new === '/tmp/folder/notes/todo.md')))
+
+
     // ⑤i Markdown 扩展语法开关（默认全关，偏好设置里打开后重挂编辑器生效）
     await app.loadDemo()
     c.ok('默认关：==x== 是字面文本，没有 <mark>', !(await app.has('#write mark')))

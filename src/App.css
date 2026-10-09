@@ -91,6 +91,11 @@ button {
   background: var(--select-text-bg-color, #b5d6fc);
 }
 
+.file-tree-node.drag-over > .file-node-content {
+  background: var(--select-text-bg-color, #b5d6fc);
+  outline: 1px dashed var(--text-dim);
+}
+
 .file-node-rename-input {
   flex: 1;
   min-width: 0;

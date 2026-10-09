@@ -416,6 +416,27 @@ export default function App() {
     [loadTree, showError],
   )
 
+  /** 侧栏「拖拽移动」：跨目录移动（rename 的广义形式）+ 刷新两侧目录 */
+  const moveTreePath = useCallback(
+    async (path: string, targetDir: string) => {
+      const newPath = `${targetDir}/${basename(path)}`
+      try {
+        await renamePath(path, newPath)
+      } catch (e) {
+        showError(e)
+        throw e
+      }
+      if (pathRef.current === path) {
+        pathRef.current = newPath
+        setDoc((d) => ({ ...d, path: newPath }))
+        await pushRecentFile(newPath)
+      }
+      await loadTree(dirname(path))
+      if (dirname(path) !== targetDir) await loadTree(targetDir)
+    },
+    [loadTree, showError],
+  )
+
   /** 侧栏「删除」：移到回收站 + 刷新父目录。删的是当前打开的文件：内容保留，路径不动（保存会重建） */
   const deleteTreePath = useCallback(
     async (path: string) => {
@@ -1214,6 +1235,7 @@ export default function App() {
             onReveal={revealFolder}
             onRefresh={refreshTree}
             onRename={renameTreePath}
+            onMove={moveTreePath}
             onDelete={deleteTreePath}
             sidebarWidth={sidebarWidth}
             onResizeWidth={setSidebarWidth}

@@ -47,6 +47,8 @@ interface SidebarProps {
   onRefresh: () => void
   /** 重命名（同目录改名）；抛错时 Sidebar 留住编辑态让用户改 */
   onRename: (path: string, newName: string) => Promise<void>
+  /** 拖拽移动：把 path 移进 targetDir 目录（同目录原地放 = 无操作） */
+  onMove: (path: string, targetDir: string) => Promise<void>
   /** 删除（移到回收站） */
   onDelete: (path: string) => Promise<void>
   sidebarWidth: number
@@ -97,10 +99,10 @@ function TreeNode({
   activePath: string | null
 }) {
   const open = expanded.has(node.path)
-  const { renaming, commitRename, cancelRename } = useTree()
+  const { renaming, commitRename, cancelRename, dragging, dragOver, setDragging, setDragOver, dropInto } = useTree()
   return (
     <div
-      className={`file-library-node file-tree-node ${activePath === node.path ? 'active' : ''}`}
+      className={`file-library-node file-tree-node ${activePath === node.path ? 'active' : ''} ${dragOver === node.path ? 'drag-over' : ''}`}
       data-path={node.path}
       data-has-sub={node.has_sub}
       tabIndex={-1}
@@ -108,7 +110,31 @@ function TreeNode({
       <div
         className="file-node-content"
         style={{ paddingLeft: depth * 16 + 8 }}
-        draggable={false}
+        draggable={renaming !== node.path}
+        onDragStart={(e) => {
+          e.dataTransfer.setData('text/inkmark-tree-path', node.path)
+          e.dataTransfer.effectAllowed = 'move'
+          setDragging(node.path)
+        }}
+        onDragEnd={() => {
+          setDragging(null)
+          setDragOver(null)
+        }}
+        onDragOver={(e) => {
+          // 目录：拖进去；文件：落到它旁边（所在目录）。目录不能拖进自己/后代
+          if (!dragging || dragging === node.path) return
+          if (node.is_dir && node.path.startsWith(dragging + '/')) return
+          e.preventDefault()
+          e.stopPropagation()
+          e.dataTransfer.dropEffect = 'move'
+          setDragOver(node.is_dir ? node.path : dirname(node.path))
+        }}
+        onDragLeave={() => setDragOver(null)}
+        onDrop={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          dropInto(node.is_dir ? node.path : dirname(node.path))
+        }}
         {...btn(() => (node.is_dir ? onToggleDir(node.path) : onOpenFile(node.path)), 'treeitem')}
       >
         <span className="file-node-open-state">
@@ -195,6 +221,12 @@ interface TreeCtxValue {
   startRename: (path: string) => void
   commitRename: (path: string, newName: string) => void
   cancelRename: () => void
+  /** 拖拽移动：正在拖的路径 + 当前悬停的目标目录（高亮用） */
+  dragging: string | null
+  dragOver: string | null
+  setDragging: (path: string | null) => void
+  setDragOver: (path: string | null) => void
+  dropInto: (targetDir: string) => void
 }
 const TreeCtx = createContext<TreeCtxValue>({
   childrenOf: () => [],
@@ -202,6 +234,11 @@ const TreeCtx = createContext<TreeCtxValue>({
   startRename: () => {},
   commitRename: () => {},
   cancelRename: () => {},
+  dragging: null,
+  dragOver: null,
+  setDragging: () => {},
+  setDragOver: () => {},
+  dropInto: () => {},
 })
 const useTree = () => useContext(TreeCtx)
 
@@ -221,6 +258,7 @@ export function Sidebar({
   onReveal,
   onRefresh,
   onRename,
+  onMove,
   onDelete,
   sidebarWidth,
   onResizeWidth,
@@ -237,6 +275,18 @@ export function Sidebar({
   const [ctxMenu, setCtxMenu] = useState<{ path: string; x: number; y: number } | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
+  // 拖拽移动
+  const [dragging, setDragging] = useState<string | null>(null)
+  const [dragOver, setDragOver] = useState<string | null>(null)
+
+  const dropInto = (targetDir: string) => {
+    const src = dragging
+    setDragging(null)
+    setDragOver(null)
+    if (!src || dirname(src) === targetDir) return
+    if (targetDir.startsWith(src + '/')) return // 目录不能拖进自己/后代
+    void onMove(src, targetDir).catch(() => {}) // 错误条由 App 弹
+  }
 
   const commitRename = (path: string, newName: string) => {
     void (async () => {
@@ -294,6 +344,11 @@ export function Sidebar({
         startRename: setRenaming,
         commitRename,
         cancelRename: () => setRenaming(null),
+        dragging,
+        dragOver,
+        setDragging,
+        setDragOver,
+        dropInto,
       }}
     >
       {/* use-file-tree-style：Typora 加在 #typora-sidebar 上。没有它
