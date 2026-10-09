@@ -75,6 +75,9 @@ mod id {
     pub const OPEN_THEME_FOLDER: &str = "open-theme-folder";
     pub const EXPORT_PDF: &str = "export-pdf";
     pub const EXPORT_IMAGE: &str = "export-image";
+    pub const EXPORT_WORD: &str = "export-word";
+    pub const EXPORT_EPUB: &str = "export-epub";
+    pub const EXPORT_LATEX: &str = "export-latex";
     /// 最近文件的前缀：`recent:<绝对路径>`
     pub const RECENT_PREFIX: &str = "recent:";
 }
@@ -113,6 +116,11 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
             lk(sep()),
             lk(item(EXPORT_PDF, "PDF…", None)?),
             lk(item(EXPORT_IMAGE, "图片（PNG）…", None)?),
+            lk(sep()),
+            // 这三个走系统 Pandoc（Typora 的 Word/EPUB/LaTeX 也是 Pandoc）
+            lk(item(EXPORT_WORD, "Word (.docx)…", None)?),
+            lk(item(EXPORT_EPUB, "EPUB…", None)?),
+            lk(item(EXPORT_LATEX, "LaTeX (.tex)…", None)?),
         ],
     )?;
     let file = Submenu::with_items(

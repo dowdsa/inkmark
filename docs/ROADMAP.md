@@ -121,7 +121,8 @@ sudo apt update && sudo apt install -y \
    图表（mermaid）也已做（2026-10-10）：```mermaid 代码块下方渲染 SVG（代码块本体保留可编辑）。
    剩：安全设置
 4. 用户主题进入「主题」菜单（需要重建原生子菜单）
-5. 其它格式导出（Word/LaTeX 等，需要 Pandoc）
+5. ~~其它格式导出~~：Word (.docx) / EPUB / LaTeX 已做（2026-10-10，走系统 Pandoc；
+   没装 pandoc 时弹 Typora 的安装指引文案）。Pandoc 的更多格式要加只需在 menu.rs 加菜单项
 
 ## 3. 测试策略
 

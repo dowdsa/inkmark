@@ -35,6 +35,8 @@ import {
   readFileBase64,
   readSnapshot,
   saveFileDialog,
+  exportPandoc,
+  PANDOC_FILTERS,
   saveImage,
   saveImageDialog,
   savePdfDialog,
@@ -630,6 +632,27 @@ export default function App() {
   }, [])
 
   /** 菜单「文件 → 导出 → 图片…」：把正文渲染成 PNG（html2canvas，按需加载不进主包） */
+  /** 导出 Word/EPUB/LaTeX：走系统 Pandoc；没装就弹 Typora 的安装指引 */
+  const exportViaPandoc = useCallback(
+    async (format: 'docx' | 'epub' | 'latex') => {
+      try {
+        const path = await saveFileDialog([...PANDOC_FILTERS[format]])
+        if (!path) return
+        const md = await freshMarkdown()
+        await exportPandoc(format, path, md)
+      } catch (e) {
+        const msg = String(e)
+        // 文案取自 Typora zh-Hans locale（Panel.json）
+        showError(
+          msg.includes('PANDOC_MISSING')
+            ? '需要安装 Pandoc 以继续…（导入和部分导出功能需要安装 Pandoc ≥ v2.0，装完重启 inkmark）'
+            : msg,
+        )
+      }
+    },
+    [showError, freshMarkdown],
+  )
+
   const exportImage = useCallback(async () => {
     const el = document.querySelector('#write .milkdown') as HTMLElement | null
     if (!el) {
@@ -1142,6 +1165,12 @@ export default function App() {
           return void exportPdf()
         case 'export-image':
           return void exportImage()
+        case 'export-word':
+          return void exportViaPandoc('docx')
+        case 'export-epub':
+          return void exportViaPandoc('epub')
+        case 'export-latex':
+          return void exportViaPandoc('latex')
         case 'license':
           return setDialog('license')
         default:

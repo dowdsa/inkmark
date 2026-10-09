@@ -352,6 +352,11 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('「导出 PDF」→ 调用原生 export_pdf（不是 window.print）', (await app.calls()).includes('export_pdf') && (await page.evaluate(() => window.__printed)) === 0)
     await app.menu('print')
     c.ok('「打印」仍走系统打印对话框', (await page.evaluate(() => window.__printed)) === 1)
+    // Pandoc 导出：调用 export_pandoc（stub 返回 null = 成功）
+    await app.menu('export-word')
+    await page.waitForTimeout(500)
+    c.ok('「导出 Word」→ 调用 export_pandoc(docx)', await page.evaluate(() =>
+      window.__calls.some((c) => c[0] === 'export_pandoc' && c[1]?.format === 'docx')))
 
     // ⑦ 没有未预期的运行时报错
     c.ok('无 pageerror', app.realErrors().length === 0, app.realErrors().slice(0, 2).join(' | '))

@@ -144,6 +144,42 @@ fn read_dir_tree(path: String) -> Result<Vec<FileNode>, String> {
     Ok(out)
 }
 
+/// 导出 Word/EPUB/LaTeX 等：调系统 Pandoc（Typora 的这些格式也是 Pandoc）。
+/// markdown 走 stdin（不写临时文件）；pandoc 不在 PATH 返回 PANDOC_MISSING（前端据此弹安装指引）。
+#[tauri::command]
+fn export_pandoc(format: String, target: String, markdown: String) -> Result<(), String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("pandoc")
+        .args(["-f", "markdown", "-t", &format, "-o", &target])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                "PANDOC_MISSING".to_string()
+            } else {
+                format!("启动 Pandoc 失败: {e}")
+            }
+        })?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(markdown.as_bytes())
+            .map_err(|e| format!("写入 Pandoc 失败: {e}"))?;
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("等待 Pandoc 失败: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "Pandoc 导出失败: {}",
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+    Ok(())
+}
+
 /// 侧栏「重命名」：同目录改名。目标已存在就拒绝，不静默覆盖
 #[tauri::command]
 fn rename_path(old: String, new: String) -> Result<(), String> {
@@ -369,7 +405,6 @@ mod tests {
         assert_eq!(natural_cmp("abc", "abd"), std::cmp::Ordering::Less);
     }
 
-    #[test]
     #[test]
     fn rename_path_renames_and_refuses_overwrite() {
         let dir = std::env::temp_dir().join(format!("inkmark-rename-{}", std::process::id()));
@@ -781,7 +816,8 @@ pub fn run() {
             export_pdf,
             list_markdown_files,
             rename_path,
-            delete_path
+            delete_path,
+            export_pandoc
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
