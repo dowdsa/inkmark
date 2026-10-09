@@ -7,7 +7,7 @@
 ## 1. 项目是什么
 
 对标 Typora 的自用桌面 Markdown 编辑器（WYSIWYG）。目标：编辑体验与 Typora 一致，中文 IME 与大文档性能超过 Typora。
-个人自用、无云端、无协作。**当前处于「功能补齐完成、待人工验收」状态**（2026-10-09）。
+个人自用、无云端、无协作。**当前处于「功能补齐完成（含多标签页/快速打开/扩展语法/Pandoc 导出），待人工验收」状态**（2026-10-10）。
 
 - 版本 0.1.1；窗口 1200×800；identifier `com.lianhaoxiong.inkmark`
 - **仓库里没有 LICENSE 文件**（自用项目；要开源自己挑一个）
@@ -26,24 +26,30 @@
 Tauri 2（Rust 壳）+ React 19 + TS + Vite 8 + Milkdown 7（ProseMirror）+ CodeMirror 6（源码模式）+ html2canvas（导出图片）。
 
 ```text
-src/App.tsx                 唯一状态中枢：文档/模式/侧栏/树/对话框 + 原生菜单事件分发（onMenu）
+src/App.tsx                 唯一状态中枢：多标签文档/模式/侧栏/树/对话框 + 原生菜单事件分发（onMenu）
 src/Menubar.tsx             ← 已删除（HTML 菜单栏是过渡方案，现在用系统原生菜单）
 src/panels.tsx              偏好设置 / 关于 / 快捷键 / 许可 四个弹窗面板
 src/SearchPanel.tsx         #md-searchpanel（照抄 Typora 的 id/class）
+src/QuickOpen.tsx           Ctrl+P 快速打开（模糊匹配 + 键盘导航）
+src/Tabbar.tsx              多标签条（多于一个标签才显示，同 Typora）
 src/search.ts               查找匹配规则（纯文本层，两种模式共用）
 src/theme.ts                主题：5 套内置（?inline 注入唯一的 <style id="inkmark-theme">）+ 用户主题
 src/zoom.ts                 webview setZoom 缩放
 src/shortcuts.ts            编辑器快捷键表（和原菜单加速键同一批 id）
 src/editor/MarkdownEditor.tsx  Milkdown 装配 + 查找装饰器 + 专注/打字机插件 + 命令分发 exec()
 src/editor/SourceEditor.tsx    CodeMirror 源码模式（含 @codemirror/search）
+src/editor/syntaxExtensions.ts  Markdown 扩展语法（高亮/上下标/公式 KaTeX/mermaid）+ GFM 单波浪线补丁
 src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要同步这里
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
-src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 + 9 个单测
+src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导出 + 10 个单测
 src/typora/                 Typora 的 CSS 与资源（勿公开）
 ```
 
-**数据流**：`content`（markdown 字符串）是唯一真相。Milkdown 通过 `listenerCtx.markdownUpdated` 回吐；
+**数据流**：`content`（markdown 字符串）是唯一真相，但它现在是**去抖后的**（大文档性能，见坑 2）。
+Milkdown 变化 → `changeNotifyPlugin`（O(1) 通知）→ 去抖序列化 → `content`；**等不了去抖的路径
+（保存/关窗/切模式/未保存守卫/外部变更检查）一律先 `freshMarkdown()` 立即序列化 flush 再判断**。
 任何程序性换文档必须 `setEditorKey(v=>v+1)` 重挂编辑器。跨端调用一律走 `src/ipc/`。
+多标签：live 状态永远是「当前 tab」，非当前 tab 收在 `stashRef`（见 App.tsx「多标签页的操作」一节）。
 
 ## 4. 开发环境与命令
 

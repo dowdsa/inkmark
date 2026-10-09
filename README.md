@@ -1,0 +1,60 @@
+# inkmark
+
+对标 Typora 的自用桌面 Markdown 编辑器（WYSIWYG）。目标：编辑体验与 Typora 一致，中文 IME 与大文档性能超过 Typora。
+
+个人自用项目，无云端、无协作。**仓库不可公开分发**：`src/typora/` 里是 Typora 的专有 CSS/字体资源（见下「许可」）。
+
+## 功能
+
+- 所见即所得编辑 + 源码模式（Ctrl+/ 切换，光标位置互相同步）
+- 系统原生标题栏 + 原生菜单栏（文件/编辑/段落/格式/视图/主题/帮助，加速键归 OS）
+- 多标签页（新建/打开/快速打开都在新标签，脏标签 ● 标记，关闭逐个确认）
+- 快速打开 Ctrl+P（模糊匹配当前文件夹的 Markdown 文件）
+- 侧栏：文件树（懒加载/自然排序/右键重命名/删除到回收站/拖拽移动）、大纲、文件夹全文搜索
+- 查找替换（文档内面板 + 正则/大小写/整词）
+- 主题：GitHub / Night / Newsprint / Pixyll / Whitey + 用户主题（菜单「主题 → 打开主题文件夹」丢 .css 进去）
+- 专注模式（F8）、打字机模式（F9）、缩放（Ctrl+=/-/0）
+- Markdown 扩展语法开关（偏好设置）：高亮 `==x==`、下标 `~x~`、上标 `^x^`、内联公式（KaTeX）、mermaid 图表
+- 导出：HTML（含/不含样式）、PDF（原生打印引擎）、图片 PNG、Word/EPUB/LaTeX（走系统 Pandoc）
+- 粘贴图片落盘 `./assets/` 并插相对路径；「优先使用相对路径」偏好
+- 崩溃恢复（快照）、外部修改检测、自动保存（可配间隔）
+- 状态栏字数统计（含「选中部分」）、拼写检查开关、代码块行号/缩进/自动配对
+
+## 性能
+
+大文档实测（746KB、同机同探针 `node scripts/ui-probe/perf.cjs`）：输入延迟从 3922ms/键 降到 ~220ms/键（17 倍）。
+修法见 `docs/TECH_STACK.md` 3.2（去抖序列化 + 两个全量装饰插件改增量）。
+
+## 技术栈
+
+Tauri 2（Rust 壳）+ React 19 + TypeScript + Vite 8 + Milkdown 7（ProseMirror）+ CodeMirror 6（源码模式）+ KaTeX + mermaid。
+
+## 开发
+
+```bash
+npm install                # 装依赖
+npm run dev                # 只跑 Vite（改 UI 够用；这台机器 file watcher 不生效，改完要重启）
+npm run tauri dev          # 完整桌面端（需要 cargo 在 PATH：source ~/.cargo/env）
+npm run probe              # 无头 Chromium 62 条行为断言（另开终端先跑 npm run dev）
+npx tsc --noEmit           # 前端类型检查
+cd src-tauri && cargo test # 10 个 Rust 单测
+npm run build:win          # 交叉编译 Windows 安装包 → 自动投递到 D:\临时文件
+```
+
+## 文档
+
+| 文件 | 内容 |
+|---|---|
+| `AGENTS.md` | 项目记忆（约定/坑/当前状态）——编码智能体每次会话先读它 |
+| `docs/PRD.md` | 产品需求 |
+| `docs/ROADMAP.md` | 开发计划与进度勾选 |
+| `docs/TECH_STACK.md` | 技术选型与关键实现（IME、大文档性能、图片、源码模式） |
+| `docs/TYPORA_PARITY.md` | 界面对照表（界面的唯一权威） |
+| `docs/REGRESSION.md` | 回归清单（升级依赖后按它跑） |
+| `docs/BUILD.md` | 构建/交叉编译细节 |
+| `scripts/ui-probe/` | 无头 Chromium 界面自查（README 在里面） |
+
+## 许可
+
+仓库**没有 LICENSE 文件**（自用项目）。`src/typora/` 下是 Typora 35.6.0 的专有资源（CSS/字体/图案，字体本身是 OFL），
+**此仓库不可公开分发**；要公开需把这批文件换成自写或 OFL 授权的。
