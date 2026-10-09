@@ -12,6 +12,9 @@
   --font-ui: 'Helvetica Neue', Helvetica, Arial, 'Segoe UI Emoji', 'SF Pro',
     'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: var(--monospace, Consolas, 'Noto Sans Mono CJK SC', monospace);
+  /* Typora 的 base-control.css 里这条是自引用（--side-bar-menu-active-tint:var(--side-bar-menu-active-tint)），
+     等于没定义 —— 主题预览格的选中边框色在 Typora 那边也失效。这里补一个真实回退 */
+  --side-bar-menu-active-tint: var(--primary-color, #0366d6);
 }
 
 * {
@@ -288,7 +291,15 @@ button {
   background: #f6f8fa;
 }
 
-/* ── 把 Typora 的 content 元素选择器（window.css 里 content { ... }）搬到我们的 class 上 ── */
+/* ── 把 Typora 的 content 元素选择器（window.css 里 content { ... }）搬到我们的 class 上 ──
+   Typora:
+     window.css      content{ top:28px; bottom:25px; left:0; right:0 }
+     base-control.css .pin-outline content{ left:var(--sidebar-width) }
+     window.css      @media(min-width:1000px){ content{bottom:0} .pin-outline content{bottom:25px} }
+                     @media(min-width:1270px){ .pin-outline content{bottom:0} }
+   我们是 <div class="typora-content">，那几条元素选择器一个都不生效，必须在这里补齐——
+   否则正文永远 left:0，会压在 270px 宽的侧栏底下，每行开头几个字被吃掉。
+   这里只写变量，不写像素值。 */
 .typora-content {
   position: absolute;
   top: 0;
@@ -301,8 +312,241 @@ button {
   background-color: inherit;
 }
 
-.ty-header {
-  position: absolute;
-  inset: 0;
-  z-index: 10;
+.pin-outline .typora-content {
+  left: var(--sidebar-width);
 }
+
+@media (min-width: 1000px) {
+  .typora-content {
+    bottom: 0;
+  }
+  .pin-outline .typora-content {
+    bottom: 25px;
+  }
+}
+
+@media (min-width: 1270px) {
+  .pin-outline .typora-content {
+    bottom: 0;
+  }
+}
+
+/* ── 布局：菜单栏是原生菜单（OS 画在非客户区），所以 webview 视口已经在它下面，
+   正文和侧边栏都从 top:0 开始，不需要任何内页菜单栏偏移。
+   （之前那版 HTML 菜单栏 + .menubar-* 样式已整体删除）── */
+
+/* 弹窗形式的面板（偏好设置 / 关于 / 快捷键）*/
+.panel-modal {
+  position: relative;
+  max-width: 820px;
+  max-height: 86vh;
+  overflow-y: auto;
+}
+
+.panel-modal-close {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  cursor: pointer;
+  opacity: 0.6;
+}
+
+.panel-modal-close:hover {
+  opacity: 1;
+}
+
+/* 面板原本是给 ☰ 内容区用的，标题 40px 在弹窗里太大 */
+.panel-modal .megamenu-menu-panel h1 {
+  margin: 0 0 16px;
+  font-size: 24px;
+  line-height: 1.3;
+}
+
+/* ── 偏好设置面板的排版 ──
+   这个面板的样式必须我们自己定：Typora 的偏好设置是独立 webview（.uni-preference-panel），
+   它的样式表不在 resources/style/ 里；而能借用的 `.megamenu-menu-panel table td` 是
+   nowrap + overflow:hidden（为纯文本列表设计的），拿它装分段控件和主题预览格的结果是：
+   主题格 5 个挤一行、第 5 个被裁掉，分段按钮被拉到 186px 宽。所以这里用 flex 行，不用 table。 */
+.pref-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  max-width: 760px;
+  padding: 12px 0;
+  border-top: 1px solid var(--window-border-color, #e5e5e5);
+}
+
+.pref-row-label {
+  flex: 0 0 96px;
+  padding-top: 3px; /* 跟右侧控件第一行的文字对齐 */
+  font-size: 14px;
+  color: var(--text-color);
+  opacity: 0.8;
+}
+
+.pref-row-value {
+  flex: 1;
+  min-width: 0; /* 不加这句，子元素的 intrinsic 宽度会把行撑破 */
+}
+
+/* Typora 的 .menu-style-btn 是 width:calc(25% - 2px)（占满容器），容器不封顶就成了一排巨型按钮 */
+.pref-row-value .menu-item-container {
+  max-width: 400px;
+}
+
+/* 说明文字：不限宽的话一行能拉到 900px 以上 */
+.megamenu-menu-panel .preference-item-hint {
+  display: block;
+  max-width: 760px;
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  opacity: 0.6;
+}
+
+/* ── 关于面板 ──
+   ① h1 写死左对齐 + 满宽：用户截图里两个 h1（关于/帮助）莫名居中（本机 Chromium 复现不出来，
+      翻遍 src/typora/ 也没有任何规则会给 h1 设 text-align），与其猜环境差异，不如把它钉死；
+   ② 帮助表：.table 让它摊到 908px，两列变成 532/376，快捷键和说明之间空出 500px，看起来断成两块 */
+#about-content h1 {
+  width: 100%;
+  margin-left: 0;
+  margin-right: 0;
+  text-align: start;
+}
+
+.about-help-table {
+  width: auto;
+  max-width: 620px;
+}
+
+/* ── 查找/替换面板 ──
+   #md-searchpanel 的容器/行样式来自 window.css（照抄了 Typora 的 id/class），
+   这里只补它在这份子集里没有的那几条我们自己要的（定位、选项按钮、计数） */
+/* Typora 的 CSS 里 #md-searchpanel 默认 display:none（由 JS 切换），这里是显式开关；
+   替换模式需要更高的 max-height，否则第二行被 39px 截掉 */
+.on-search-panel-open #md-searchpanel {
+  display: block;
+}
+
+.on-search-panel-open.on-replace-panel-open #md-searchpanel {
+  max-height: 64px;
+}
+
+#md-searchpanel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+}
+
+.on-search-panel-open .typora-content {
+  top: 48px;
+}
+
+.on-search-panel-open.on-replace-panel-open .typora-content {
+  top: 64px;
+}
+
+.searchpanel-search-option-btn {
+  padding: 0 6px;
+  cursor: pointer;
+  opacity: 0.6;
+}
+
+.searchpanel-search-option-btn:hover,
+.searchpanel-search-option-btn.select {
+  opacity: 1;
+}
+
+.searchpanel-search-option-btn.select {
+  color: var(--primary-color, #0366d6);
+}
+
+.search-panel-count {
+  padding: 0 8px;
+  font-size: 12px;
+  opacity: 0.6;
+}
+
+/* ── 侧栏「查找」tab 的全局搜索结果 ── */
+#file-library-search {
+  height: 100%;
+  overflow: hidden;
+}
+
+#file-library-search-input {
+  width: 100%;
+  margin-bottom: 6px;
+}
+
+#file-library-search-result {
+  overflow-y: auto;
+  max-height: calc(100% - 40px);
+}
+
+#file-library-search-result .ty-search-item {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--window-border-color, #eee);
+  cursor: pointer;
+}
+
+#file-library-search-result .ty-search-item:hover {
+  background: var(--item-hover-bg-color, #f0f1f3);
+}
+
+.ty-search-item-line {
+  overflow: hidden;
+  font-size: 12px;
+  opacity: 0.75;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-list-item-parent-loc {
+  display: block;
+  font-size: 11px;
+  opacity: 0.5;
+}
+
+/* ── 专注 / 打字机模式 ──
+   Typora 的 base-control.css 已按 .on-focus-mode / .ty-on-typewriter-mode 写好规则，
+   需要的 .md-end-block / .md-focus / .md-focus-container 类由 MarkdownEditor 的 focusPlugin 打上；
+   这里只补一条：没聚焦的块变淡后，光标所在块要恢复成正文色 */
+.on-focus-mode .md-focus,
+.on-focus-mode .md-focus * {
+  color: var(--text-color) !important;
+}
+
+/* ── 打印 / 导出 PDF：把外壳藏掉，只留正文 ── */
+.printing #typora-sidebar,
+.printing .ty-footer,
+.printing #md-searchpanel,
+.printing .modal-overlay {
+  display: none !important;
+}
+
+.printing .typora-content {
+  position: static !important;
+  overflow: visible !important;
+}
+
+@media print {
+  #typora-sidebar,
+  .ty-footer,
+  #md-searchpanel,
+  .modal-overlay {
+    display: none !important;
+  }
+
+  .typora-content {
+    position: static !important;
+    top: 0 !important;
+    bottom: auto !important;
+    left: 0 !important;
+    overflow: visible !important;
+  }
+}
+
+/* 自绘标题栏已经删掉（改用系统原生标题栏），.ty-header 这个包裹层不再存在 */

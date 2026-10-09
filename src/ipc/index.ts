@@ -3,6 +3,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
 
 const MD_FILTERS = [{ name: 'Markdown', extensions: ['md', 'markdown'] }]
+/** 导出 HTML 用；saveFileDialog 默认还是 Markdown 过滤器 */
+export const HTML_FILTERS = [{ name: 'HTML', extensions: ['html', 'htm'] }]
 
 export interface FileContent {
   content: string
@@ -63,7 +65,6 @@ export function readDirTree(path: string): Promise<FileNode[]> {
 export function getRecentFiles(): Promise<string[]> {
   return invoke<string[]>('get_recent_files')
 }
-
 export function pushRecentFile(path: string): Promise<void> {
   return invoke('push_recent_file', { path })
 }
@@ -75,19 +76,92 @@ export function openFileDialog(): Promise<string | null> {
   >
 }
 
+const IMAGE_FILTERS = [
+  { name: '图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'] },
+]
+
+/** 菜单「格式 → 图片…」选图片用 */
+export function openImageDialog(): Promise<string | null> {
+  return openDialog({ multiple: false, directory: false, filters: IMAGE_FILTERS }) as Promise<
+    string | null
+  >
+}
+
+/** 返回导出的保存路径（图片导出用），取消返回 null */
+export function saveImageDialog(): Promise<string | null> {
+  return saveDialog({ filters: [{ name: 'PNG 图片', extensions: ['png'] }] })
+}
+
 /** 返回选中的文件夹路径，取消返回 null */
 export function openFolderDialog(): Promise<string | null> {
   return openDialog({ multiple: false, directory: true }) as Promise<string | null>
 }
 
-/** 返回保存路径，取消返回 null */
-export function saveFileDialog(): Promise<string | null> {
-  return saveDialog({ filters: MD_FILTERS })
+/** 返回保存路径，取消返回 null；导出 HTML 时传 HTML_FILTERS */
+export function saveFileDialog(
+  filters = MD_FILTERS,
+): Promise<string | null> {
+  return saveDialog({ filters })
 }
 
 /** 同步未保存状态给 Rust，用于关窗拦截 */
 export function setDirty(dirty: boolean): Promise<void> {
   return invoke('set_dirty', { dirty })
+}
+
+/** 同步原生菜单的勾选 / 可用 / 最近使用的文件（Rust 侧 src-tauri/src/menu.rs 的 update_menu） */
+export function updateMenu(state: {
+  canEdit: boolean
+  themeId: string
+  sidebarVisible: boolean
+  sidebarTab: string
+  sourceMode: boolean
+  focusMode: boolean
+  typewriterMode: boolean
+  recentFiles: string[]
+}): Promise<void> {
+  return invoke('update_menu', state)
+}
+
+// ── 用户主题（「打开主题文件夹」相关）──
+
+export interface UserTheme {
+  /** user: 前缀区分内置主题 */
+  id: string
+  label: string
+  css: string
+}
+
+/** 用户主题目录（不存在会创建），返回绝对路径 */
+export function themesDir(): Promise<string> {
+  return invoke<string>('themes_dir')
+}
+
+/** 读用户主题目录里的 *.css */
+export function listUserThemes(): Promise<UserTheme[]> {
+  return invoke<UserTheme[]>('list_user_themes')
+}
+
+/** 插入图片：把外部文件复制到 文档目录/assets/，返回相对路径 */
+export function copyImage(dir: string, src: string): Promise<string> {
+  return invoke<string>('copy_image', { dir, src })
+}
+
+/** 导出图片用：base64 → 文件 */
+export function writeBase64File(path: string, data: string): Promise<void> {
+  return invoke('write_base64_file', { path, data })
+}
+
+// ── 侧栏「查找」tab 的全局搜索 ──
+
+export interface SearchHit {
+  path: string
+  line: number
+  text: string
+}
+
+export function searchInFolder(root: string, query: string): Promise<SearchHit[]> {
+  return invoke<SearchHit[]>('search_in_folder', { root, query })
 }
 
 /** 粘贴图片落盘到 doc目录/assets/，返回相对路径 */

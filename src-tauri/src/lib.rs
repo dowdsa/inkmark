@@ -5,6 +5,9 @@ use std::sync::Mutex;
 use base64::Engine;
 use tauri::{Emitter, Manager};
 
+mod menu;
+use menu::{build_menu, update_menu};
+
 /// 前端同步过来的未保存状态：供关窗拦截使用
 struct DirtyState(Mutex<bool>);
 
@@ -397,12 +400,169 @@ fn save_image(dir: String, name: String, data: String) -> Result<String, String>
     Ok(format!("assets/{name}"))
 }
 
+// ── 菜单里需要后端配合的功能 ────────────────────────────────────────────────
+
+/// 用户主题目录：app_config_dir/themes（Typora 的「打开主题文件夹」一个意思）。
+/// 内置 5 套主题是打包在前端 bundle 里的，这个目录只放用户自己丢进来的 *.css。
+fn user_theme_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("无法定位配置目录: {e}"))?
+        .join("themes");
+    fs::create_dir_all(&dir).map_err(|e| format!("创建主题目录失败: {e}"))?;
+    Ok(dir)
+}
+
+#[derive(serde::Serialize)]
+struct UserTheme {
+    /// 前缀 user: 区分内置主题
+    id: String,
+    label: String,
+    css: String,
+}
+
+#[tauri::command]
+fn themes_dir(app: tauri::AppHandle) -> Result<String, String> {
+    Ok(user_theme_dir(&app)?.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn list_user_themes(app: tauri::AppHandle) -> Vec<UserTheme> {
+    let Ok(dir) = user_theme_dir(&app) else {
+        return Vec::new();
+    };
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let is_css = p
+            .extension()
+            .and_then(|x| x.to_str())
+            .is_some_and(|x| x.eq_ignore_ascii_case("css"));
+        if !is_css {
+            continue;
+        }
+        let Some(stem) = p.file_stem().and_then(|x| x.to_str()) else {
+            continue;
+        };
+        if let Ok(css) = fs::read_to_string(&p) {
+            out.push(UserTheme {
+                id: format!("user:{stem}"),
+                label: stem.to_string(),
+                css,
+            });
+        }
+    }
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out
+}
+
+/// 插入图片：把外部文件复制到 文档目录/assets/，返回文档内的相对路径
+#[tauri::command]
+fn copy_image(dir: String, src: String) -> Result<String, String> {
+    let src_path = PathBuf::from(&src);
+    let name = src_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .ok_or_else(|| format!("无法从路径取文件名: {src}"))?;
+    let assets = PathBuf::from(&dir).join("assets");
+    fs::create_dir_all(&assets).map_err(|e| format!("创建 assets 目录失败: {e}"))?;
+    fs::copy(&src_path, assets.join(&name)).map_err(|e| format!("复制图片失败 {src}: {e}"))?;
+    Ok(format!("assets/{name}"))
+}
+
+/// 导出图片用：把 base64 写到指定路径
+#[tauri::command]
+fn write_base64_file(path: String, data: String) -> Result<(), String> {
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .map_err(|e| format!("图片数据解码失败: {e}"))?;
+    fs::write(&path, bytes).map_err(|e| format!("写入失败 {path}: {e}"))
+}
+
+#[derive(serde::Serialize)]
+struct SearchHit {
+    path: String,
+    line: u32,
+    text: String,
+}
+
+/// 文件夹内全文搜索（侧栏「查找」tab）。有硬上限：最多扫 500 个文件 / 返回 200 条命中，
+/// 免得在巨型目录上把界面卡死（无上限的版本等真需要时再说）。
+#[tauri::command]
+fn search_in_folder(root: String, query: String) -> Vec<SearchHit> {
+    let mut out = Vec::new();
+    if query.trim().is_empty() {
+        return out;
+    }
+    let needle = query.to_lowercase();
+    let mut files = 0usize;
+    let mut stack = vec![PathBuf::from(&root)];
+    while let Some(dir) = stack.pop() {
+        if out.len() >= 200 || files >= 500 {
+            break;
+        }
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            if p.is_dir() {
+                stack.push(p);
+                continue;
+            }
+            let ext = p
+                .extension()
+                .and_then(|x| x.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if !matches!(ext.as_str(), "md" | "markdown" | "mkd" | "txt") {
+                continue;
+            }
+            files += 1;
+            let Ok(text) = fs::read_to_string(&p) else {
+                continue;
+            };
+            for (i, line) in text.lines().enumerate() {
+                if line.to_lowercase().contains(&needle) {
+                    out.push(SearchHit {
+                        path: p.to_string_lossy().into_owned(),
+                        line: (i + 1) as u32,
+                        text: line.trim().chars().take(200).collect(),
+                    });
+                    if out.len() >= 200 {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(DirtyState(Mutex::new(false)))
+        // 原生菜单：建好挂到窗口上，句柄存进 state 供 update_menu 改状态
+        .setup(|app| {
+            let (menu, state) = build_menu(app.handle())?;
+            app.set_menu(menu)?;
+            app.manage(state);
+            Ok(())
+        })
+        // 菜单项 id 原样抛给前端，动作分发在 src/App.tsx 的 onMenu()
+        .on_menu_event(|app, event| {
+            let _ = app.emit("inkmark://menu", event.id().as_ref());
+        })
         // 有未保存修改时拦下关闭（系统关闭按钮/Alt+F4 等），改由前端弹确认
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -429,7 +589,13 @@ pub fn run() {
             write_snapshot,
             read_snapshot,
             clear_snapshot,
-            set_dirty
+            set_dirty,
+            update_menu,
+            themes_dir,
+            list_user_themes,
+            copy_image,
+            write_base64_file,
+            search_in_folder
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,5 +1,27 @@
 # Typora 1:1 复刻对照表
 
+> ## ⚠️ 方向变更：改对标「经典模式」（2026-10-09）
+>
+> 用户给了本机 Typora 的实际截图（`D:\临时文件\images\typora.png`）：**系统原生窗口标题栏 + 菜单栏**
+> （文件(F) 编辑(E) 段落(P) 格式(O) 视图(V) 主题(T) 帮助(H)）—— 这是 Typora 偏好设置里的
+> **「经典」窗口样式**，不是本文档下面第 1、3 节描述的「无缝」样式。现在以经典模式为准，已落地：
+>
+> | 项 | 做法 |
+> |---|---|
+> | 窗口标题栏 | `tauri.conf.json` 改回 `decorations: true`。自绘标题栏 + `#w-traffic-lights` 那套按钮样式**已删**——反复折腾的「按钮太靠上」随原生标题栏一并消失 |
+> | 菜单栏 | `src-tauri/src/menu.rs`：**系统原生菜单**，7 个菜单，条目文案取自 `Menu.json`，未实现的项 `set_enabled(false)` 置灰；状态（勾选/可用/最近文件）由前端 `update_menu` 命令同步。菜单项 id 与 `src/App.tsx` 的 `onMenu()` 必须一致，改一边记得改另一边 |
+> | ☰ 菜单 | `Megamenu.tsx`、`Titlebar.tsx` **已删**。面板改挂菜单：主题 → 「主题」菜单（单选打勾）、关于／快捷键 → 弹窗（`src/panels.tsx`）、导出／打开／最近使用的文件／打印／偏好设置 → 「文件」菜单 |
+> | 布局 | `.typora-content` 与 `#typora-sidebar` 的 top 改成 `var(--inkmark-menubar-h)`（24px），都从菜单栏下面开始 |
+>
+> 两点说明：
+> 1. 第 1、3 节描述的 `#top-titlebar` / `#megamenu-menu-sidebar` 结构**已不再使用**；相关 Typora CSS
+>    仍留在 `src/typora/`（切回无缝模式时还能用）。下面第 2 节的尺寸表、第 6 节的字体度量仍然有效。
+> 2. 菜单栏用的是**系统原生菜单**（`src-tauri/src/menu.rs`，`Menu::with_items` + `app.set_menu`），
+>    不是 HTML 模拟。Windows 上由 OS 画在非客户区，下拉位置/悬停/键盘导航/加速键全归系统管，
+>    和 Typora 一致。**因此窗口必须 `decorations: true`** —— 无边框窗口在 Windows 上不显示菜单栏。
+>    （中间曾用 HTML 菜单栏过渡过一版，已删；那版的下拉会因为 `.menubar-item` 缺 `position:relative`
+>    而锚到菜单栏最左边，这也是当时用户截图里报的 bug。）
+
 > **参照物**：本机 `/mnt/d/Typora/`（Windows 版 **Typora 35.6.0**，Electron，UI 全是明文）。
 > 这是唯一的权威参照，不是截图、不是文档、不是印象。改动 UI 前先来这里对照。
 >

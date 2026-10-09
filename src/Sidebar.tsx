@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Outline } from './Outline'
-import { dirname } from './paths'
-import type { FileNode } from './ipc'
+import { basename, dirname } from './paths'
+import type { FileNode, SearchHit } from './ipc'
 
 /**
  * 侧边栏（参照 resources/window.html 的 #typora-sidebar）：
@@ -9,6 +9,11 @@ import type { FileNode } from './ipc'
  * 文件 tab 是文件树（file-library-node 模板的结构：open-state + icon + title + children），
  * 文件夹懒加载，点击展开/折叠再读一层；空态文案取自 Front.json。
  */
+
+// shortcut: 可点子项都用 <div onClick>（照抄 Typora 的 DOM）。pi-lens 会报无障碍
+// （缺 role/键盘事件），但补 tabIndex={0} 会让 Typora 自己的
+// `.file-library-node:focus>.file-node-content{outline: dashed 1px}` 在鼠标点击时显形，
+// 破坏像素对齐。要做的话得整层重构成 <button> 并单独调样式，等真有键盘操作需求时再动。
 export type SidebarTab = 'files' | 'outline' | 'search'
 
 interface SidebarProps {
@@ -30,13 +35,33 @@ interface SidebarProps {
   sidebarWidth: number
   onResizeWidth: (px: number) => void
   busy: boolean
+  /** 侧栏「查找」tab 的全局搜索（文件夹内全文搜索） */
+  searchQuery: string
+  searchHits: SearchHit[]
+  onSearch: (q: string) => void
+  onOpenHit: (hit: SearchHit) => void
 }
 
-const TABS: [SidebarTab, string][] = [
-  ['files', '文件'],
-  ['outline', '大纲'],
-  ['search', '查找'],
-]
+/* 空占位（Typora window.html 的 <div style="flex:1">）：让「文件」靠左、「大纲/查找」靠右，
+   两个 tab 组之间留空白。全挤在一起、或者只用一个占位，tab 位置就和 Typora 对不上 */
+const FlexSpacer = () => <div style={{ flex: 1 }} />
+
+function Tab({
+  id,
+  label,
+  onTab,
+}: {
+  id: string
+  label: string
+  onTab: () => void
+}) {
+  return (
+    <div className="info-panel-tab" id={id} onClick={onTab}>
+      <div className="info-panel-tab-title">{label}</div>
+      <div className="info-panel-tab-border" />
+    </div>
+  )
+}
 
 /** Typora 的文件树节点（file-library-node 模板） */
 function TreeNode({
@@ -117,7 +142,7 @@ function TreeChildren({
   const kids = childrenOf(parentPath)
   return (
     <>
-      {kids.length === 0 && <div className="sidebar-empty-hint">加载中…</div>}
+      {kids.length === 0 && <div className="empty-file-placehoder">加载中…</div>}
       {kids.map((n) => (
         <TreeNode key={n.path} node={n} depth={depth} expanded={expanded} onToggleDir={onToggleDir} onOpenFile={onOpenFile} activePath={activePath} />
       ))}
@@ -147,6 +172,10 @@ export function Sidebar({
   sidebarWidth,
   onResizeWidth,
   busy,
+  searchQuery,
+  searchHits,
+  onSearch,
+  onOpenHit,
 }: SidebarProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -185,32 +214,36 @@ export function Sidebar({
 
   return (
     <TreeCtx.Provider value={{ childrenOf }}>
-      <div className="typora-sidebar stopselect" id="typora-sidebar" style={{ width: sidebarWidth }}>
-        <div className="info-panel-tab-wrapper">
-          <div style={{ flex: 1 }} />
-          {TABS.map(([key, label]) => (
-            <div
-              key={key}
-              className={`info-panel-tab ${tab === key ? 'active' : ''}`}
-              id={`info-panel-tab-${key}`}
-              onClick={() => onTab(key)}
-            >
-              <div className="info-panel-tab-title">{label}</div>
-              <div className="info-panel-tab-border" />
-            </div>
-          ))}
+      {/* use-file-tree-style：Typora 加在 #typora-sidebar 上。没有它
+          .active-tab-files.use-file-tree-style .sidebar-content{bottom:30px} 不生效，
+          底部 footer（新建文件／打开文件夹）也一直是 display:none */}
+      <div
+        className="typora-sidebar use-file-tree-style stopselect"
+        id="typora-sidebar"
+        style={{ width: sidebarWidth }}
+      >
+        {/* tab 结构照 window.html：占位 + 左「文件」 / 右「大纲」「查找」+ 尾占位。
+            id 必须是 info-panel-tab-file（单数）——window.css 的
+            .active-tab-files #info-panel-tab-file{font-weight:700} 与那条 4px 下划线只认它 */}
+        <div className="info-panel-tab-wrapper ty-tab-wrapper">
+          <FlexSpacer />
+          <Tab id="info-panel-tab-file" label="文件" onTab={() => onTab('files')} />
+          <FlexSpacer />
+          <Tab id="info-panel-tab-outline" label="大纲" onTab={() => onTab('outline')} />
+          <Tab id="info-panel-tab-search" label="查找" onTab={() => onTab('search')} />
+          <FlexSpacer />
         </div>
         <div className="sidebar-content" id="sidebar-content">
           {tab === 'files' && (
             <div id="file-library" className="sidebar-content-content">
               {!folder ? (
-                <div className="sidebar-empty-hint">没有打开的文件夹</div>
+                <div className="empty-file-placehoder">没有打开的文件夹</div>
               ) : busy ? (
-                <div className="sidebar-empty-hint">加载中</div>
+                <div className="empty-file-placehoder">加载中</div>
               ) : (
                 <>
                   {tree.filter((n) => dirname(n.path) === folder).length === 0 && (
-                    <div className="sidebar-empty-hint">没有文件</div>
+                    <div className="empty-file-placehoder">没有文件</div>
                   )}
                   {tree
                     .filter((n) => dirname(n.path) === folder)
@@ -234,13 +267,44 @@ export function Sidebar({
               {content.trim() ? (
                 <Outline content={content} onJump={onJump} />
               ) : (
-                <div className="sidebar-empty-hint">大纲内容为空</div>
+                <div className="empty-file-placehoder">大纲内容为空</div>
               )}
             </div>
           )}
           {tab === 'search' && (
-            <div className="sidebar-content-content">
-              <div className="sidebar-empty-hint">全局搜索未实现</div>
+            <div id="file-library-search" className="sidebar-content-content ty-sidebar-search-panel">
+              <input
+                id="file-library-search-input"
+                className="form-control"
+                placeholder="在文件夹内搜索"
+                spellCheck={false}
+                disabled={!folder}
+                value={searchQuery}
+                onChange={(e) => onSearch(e.target.value)}
+              />
+              <div id="file-library-search-result">
+                {!folder ? (
+                  <div className="empty-file-placehoder">先打开一个文件夹</div>
+                ) : !searchQuery.trim() ? (
+                  <div className="empty-file-placehoder">输入关键字搜索当前文件夹</div>
+                ) : searchHits.length === 0 ? (
+                  <div className="empty-file-placehoder">没有匹配的文件</div>
+                ) : (
+                  searchHits.map((h, i) => (
+                    <div
+                      key={`${h.path}:${h.line}:${i}`}
+                      className="ty-search-item"
+                      onClick={() => onOpenHit(h)}
+                    >
+                      <div className="ty-search-item-summary">
+                        <span className="file-list-item-file-name">{basename(h.path)}</span>
+                        <span className="file-list-item-parent-loc">{dirname(h.path)}</span>
+                      </div>
+                      <div className="ty-search-item-line">{h.text}</div>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           )}
         </div>

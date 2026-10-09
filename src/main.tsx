@@ -3,10 +3,10 @@ import './typora/base-control.css'
 import './typora/codemirror.css'
 import './typora/window.css'
 import './typora/megamenu.css'
-import './typora/themes/github.css'
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { applyTheme, currentThemeId } from './theme'
 
 /** 编辑器崩溃时显示错误而不是白屏，便于定位问题 */
 class ErrorBoundary extends React.Component<
@@ -32,6 +32,10 @@ class ErrorBoundary extends React.Component<
     return this.props.children;
   }
 }
+
+// 必须在 import App 之后调：base.css / App.css 是 Vite 在模块求值时注入的，
+// 主题 <style> 要排在它们后面才能覆盖 base.css 的默认值
+applyTheme(currentThemeId())
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

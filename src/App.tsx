@@ -2,18 +2,26 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { listen } from '@tauri-apps/api/event'
-import { revealItemInDir } from '@tauri-apps/plugin-opener'
+import { openPath, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { MarkdownEditor, type MarkdownEditorHandle } from './editor/MarkdownEditor'
 import { SourceEditor, type SourceEditorHandle } from './editor/SourceEditor'
-import { Megamenu } from './Megamenu'
+import { EDITOR_KEYS, eventKey } from './shortcuts'
+import { AboutPanel, LicensePanel, PrefsPanel, ShortcutsPanel } from './panels'
+import { SearchPanel } from './SearchPanel'
+import { EMPTY_SEARCH, type SearchOpts } from './search'
+import { initZoom, zoomIn, zoomOut, zoomReset } from './zoom'
+import { allThemes, refreshUserThemes, type Theme } from './theme'
 import { Sidebar } from './Sidebar'
 import type { SidebarTab } from './Sidebar'
 import { Statusbar } from './Statusbar'
-import { Titlebar } from './Titlebar'
 import { basename, dirname } from './paths'
 import {
   clearSnapshot,
+  copyImage,
+  getRecentFiles,
+  HTML_FILTERS,
   openFolderDialog,
+  openImageDialog,
   readDirTree,
   openFileDialog,
   pushRecentFile,
@@ -21,12 +29,19 @@ import {
   readSnapshot,
   saveFileDialog,
   saveImage,
+  saveImageDialog,
+  searchInFolder,
   setDirty,
   statMtime,
+  themesDir,
+  updateMenu,
+  writeBase64File,
   writeFile,
   writeSnapshot,
 } from './ipc'
-import type { FileNode, Snapshot } from './ipc'
+import type { FileNode, SearchHit, Snapshot } from './ipc'
+import { applyTheme, currentThemeId, themeCss } from './theme'
+import type { ThemeId } from './theme'
 
 // 自动保存间隔（毫秒），0 = 关闭；间隔从 ☰ 菜单设置，持久化在 localStorage
 const AUTOSAVE_KEY = 'inkmark.autosaveMs'
@@ -42,6 +57,15 @@ async function toBase64(file: File): Promise<string> {
     bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
   }
   return btoa(bin)
+}
+
+/** 导出 HTML 时把文件名放进 <title>，顺手转义 */
+function htmlEscape(s: string): string {
+  return s.replace(
+    /[&<>"]/g,
+    (c) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string,
+  )
 }
 
 const IMG_EXT: Record<string, string> = {
@@ -65,8 +89,29 @@ export default function App() {
   const [editorKey, setEditorKey] = useState(0) // 打开/新建/切回所见即所得时重挂编辑器
   const [mode, setMode] = useState<Mode>('wysiwyg')
   const [sidebarVisible, setSidebarVisible] = useState(true)
-  const [sidebarTab, setSidebarTab] = useState<SidebarTab>('outline')
-  const [menuOpen, setMenuOpen] = useState(false)
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>('files')
+  // 菜单栏里弹出的面板；null = 没开
+  const [dialog, setDialog] = useState<
+    null | 'prefs' | 'about' | 'shortcuts' | 'license' | 'link'
+  >(null)
+  const [linkUrl, setLinkUrl] = useState('')
+  // 查找/替换面板
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [replaceMode, setReplaceMode] = useState(false)
+  const [searchOpts, setSearchOpts] = useState<SearchOpts>(EMPTY_SEARCH)
+  const [replacement, setReplacement] = useState('')
+  const [matchCount, setMatchCount] = useState(0)
+  const [matchIndex, setMatchIndex] = useState(0)
+  // 视图菜单里的两个开关（勾选状态要推给原生菜单）
+  const [focusMode, setFocusMode] = useState(() => localStorage.getItem('inkmark.focusMode') === '1')
+  const [typewriterMode, setTypewriterMode] = useState(
+    () => localStorage.getItem('inkmark.typewriterMode') === '1',
+  )
+  const [printing, setPrinting] = useState(false)
+  // 内置 + 用户主题（用户主题从「打开主题文件夹」的目录里读）
+  const [themes, setThemes] = useState<Theme[]>(() => allThemes())
+  const [folderHits, setFolderHits] = useState<SearchHit[]>([]) // 侧栏全局搜索
+  const [folderQuery, setFolderQuery] = useState('')
   // 文件树：当前文件夹 + 已加载的层（懒加载）+ 展开集合
   const [folder, setFolder] = useState<string | null>(null)
   const [tree, setTree] = useState<FileNode[]>([])
@@ -82,6 +127,8 @@ export default function App() {
   )
   const [conflict, setConflict] = useState(false) // 文件被外部改过
   const [recovered, setRecovered] = useState<Snapshot | null>(null) // 崩溃快照待确认
+  const [themeId, setThemeId] = useState<ThemeId>(() => currentThemeId())
+  const [recentFiles, setRecentFiles] = useState<string[]>([])
 
   // 可变状态走 ref，保证一次性注册的监听器（快捷键/关窗/拖拽）拿到最新值
   const contentRef = useRef('')
@@ -298,6 +345,199 @@ export default function App() {
     if (path) await loadDoc(path)
   }, [loadDoc])
 
+  /** 同步原生菜单的勾选/可用/最近文件 */
+  useEffect(() => {
+    void updateMenu({
+      canEdit: mode === 'wysiwyg',
+      themeId,
+      sidebarVisible,
+      sidebarTab,
+      sourceMode: mode === 'source',
+      focusMode,
+      typewriterMode,
+      recentFiles,
+    }).catch(() => {})
+  }, [mode, themeId, sidebarVisible, sidebarTab, focusMode, typewriterMode, recentFiles])
+
+
+  // ── 查找 / 替换 ──
+  /** 让当前编辑器重算匹配；WYSIWYG 不需要替换文本参数，源码模式（CodeMirror）需要 */
+  const applySearch = useCallback(() => {
+    const n =
+      mode === 'source'
+        ? (sourceRef.current?.setSearch(searchOpts, replacement) ?? 0)
+        : (wysiwygRef.current?.setSearch(searchOpts) ?? 0)
+    setMatchCount(n)
+    setMatchIndex(0)
+    return n
+  }, [mode, searchOpts, replacement])
+
+  // 面板开着时，条件/文档变化就重算（边打字边看到计数）
+  useEffect(() => {
+    if (!searchOpen) return
+    applySearch()
+  }, [searchOpen, applySearch, content, editorKey])
+
+  const findStep = useCallback(
+    (backwards: boolean) => {
+      if (!matchCount) return
+      setMatchIndex((i) => (backwards ? (i - 1 + matchCount) % matchCount : (i + 1) % matchCount))
+      if (mode === 'source') sourceRef.current?.findNext(backwards)
+      else wysiwygRef.current?.findNext(backwards)
+    },
+    [matchCount, mode],
+  )
+
+  const replaceCurrent = useCallback(() => {
+    if (mode === 'source') sourceRef.current?.replaceCurrent(replacement)
+    else wysiwygRef.current?.replaceCurrent(replacement)
+  }, [mode, replacement])
+
+  const replaceAllMatches = useCallback(() => {
+    if (mode === 'source') sourceRef.current?.replaceAllMatches(replacement)
+    else wysiwygRef.current?.replaceAllMatches(replacement)
+  }, [mode, replacement])
+
+  /** 菜单「格式 → 图片…」：选文件 → 复制到文档目录 assets/ → 插入相对路径 */
+  const insertImageFromDialog = useCallback(async () => {
+    try {
+      const src = await openImageDialog()
+      if (!src) return
+      const path = pathRef.current
+      if (!path) {
+        showError('请先保存文档再插入图片：图片会被复制到文档目录的 assets/')
+        return
+      }
+      const rel = await copyImage(dirname(path), src)
+      wysiwygRef.current?.insertImage(rel, basename(src))
+    } catch (e) {
+      showError(e)
+    }
+  }, [showError])
+
+  /** 菜单「格式 → 链接…」确认 */
+  const confirmLink = useCallback(() => {
+    const url = linkUrl.trim()
+    setDialog(null)
+    if (url) wysiwygRef.current?.insertLink(url)
+  }, [linkUrl])
+
+  /** 菜单「主题 → 打开主题文件夹」：建目录 + 打开 + 重读里面的 *.css */
+  const openThemeFolder = useCallback(async () => {
+    try {
+      const dir = await themesDir()
+      await openPath(dir)
+      await refreshUserThemes()
+      setThemes(allThemes())
+    } catch (e) {
+      showError(e)
+    }
+  }, [showError])
+
+  /** 菜单「文件 → 导出 → PDF…」：走系统打印对话框，选「Microsoft Print to PDF」即是 PDF */
+  const printDoc = useCallback(() => {
+    // printing class 把侧边栏/状态栏/搜索面板藏掉，只留正文（见 App.css 的 @media print 段）
+    setPrinting(true)
+    window.setTimeout(() => {
+      window.print()
+      setPrinting(false)
+    }, 60)
+  }, [])
+
+  /** 菜单「文件 → 导出 → 图片…」：把正文渲染成 PNG（html2canvas，按需加载不进主包） */
+  const exportImage = useCallback(async () => {
+    const el = document.querySelector('#write .milkdown') as HTMLElement | null
+    if (!el) {
+      showError('导出图片需要先退出源代码模式（Ctrl+/）')
+      return
+    }
+    try {
+      const path = await saveImageDialog()
+      if (!path) return
+      const { default: html2canvas } = await import('html2canvas')
+      const canvas = await html2canvas(el, { scale: 2, backgroundColor: null })
+      const data = canvas.toDataURL('image/png').split(',')[1]
+      await writeBase64File(path, data)
+    } catch (e) {
+      showError(e)
+    }
+  }, [showError])
+
+  /** 侧栏「查找」tab 的全局搜索 */
+  const runFolderSearch = useCallback(
+    async (query: string) => {
+      setFolderQuery(query)
+      if (!query.trim() || !folder) {
+        setFolderHits([])
+        return
+      }
+      try {
+        setFolderHits(await searchInFolder(folder, query))
+      } catch (e) {
+        showError(e)
+      }
+    },
+    [folder, showError],
+  )
+
+  /** 侧栏全局搜索点结果：打开文件 + 打开查找面板定位到那一行。
+      源码模式跳到准确行（CodeMirror 有行号）；所见即所得下选中第一个匹配、
+      后续按 Enter 在面板里往下走（这一点与 Typora 略图不同，已在 docs 里注明）。 */
+  const openFolderHit = useCallback(
+    async (hit: SearchHit) => {
+      try {
+        await loadDoc(hit.path)
+        setSearchOpts((o) => ({ ...o, query: folderQuery }))
+        setReplaceMode(false)
+        setSearchOpen(true)
+        if (mode === 'source') sourceRef.current?.jumpToLine(hit.line)
+        else wysiwygRef.current?.findNext(false)
+      } catch (e) {
+        showError(e)
+      }
+    },
+    [loadDoc, folderQuery, mode, showError],
+  )
+
+  const changeTheme = useCallback((id: ThemeId) => {
+    applyTheme(id)
+    setThemeId(id)
+  }, [])
+
+  /** 菜单里的编辑/格式化命令：源码模式走 CodeMirror，所见即所得走 Milkdown */
+  const runEditorCommand = useCallback(
+    (id: string) => {
+      if (mode === 'source') sourceRef.current?.exec(id)
+      else wysiwygRef.current?.exec(id)
+    },
+    [mode],
+  )
+
+  /**
+   * 导出 HTML：正文来自 ProseMirror 序列化（干净的语义 HTML），带样式时内联 base.css + 当前主题。
+   * 源码模式下编辑器没挂载，拿不到文档，所以那时禁用导出。
+   */
+  const doExport = useCallback(
+    async (withStyles: boolean) => {
+      const body = wysiwygRef.current?.toHTML()
+      if (body == null) {
+        showError('导出需要先退出源代码模式（Ctrl+/）')
+        return
+      }
+      try {
+        const path = await saveFileDialog(HTML_FILTERS)
+        if (!path) return
+        const html = withStyles
+          ? `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<title>${htmlEscape(fileName)}</title>\n<style>\n${themeCss(themeId)}\n</style>\n</head>\n<body>\n<div id="write">\n${body}\n</div>\n</body>\n</html>\n`
+          : body
+        await writeFile(path, html)
+      } catch (e) {
+        showError(e)
+      }
+    },
+    [showError, fileName, themeId],
+  )
+
   const saveAs = useCallback(async () => {
     try {
       const path = await saveFileDialog()
@@ -386,9 +626,32 @@ export default function App() {
   // 快捷键：Ctrl+O 打开 / Ctrl+S 保存 / Ctrl+Shift+S 另存为 / Ctrl+N 新建 / Ctrl+/ 源码模式
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Esc：先关弹窗，再关查找面板（原生菜单自己的 Esc 由系统处理）
+      if (e.key === 'Escape') {
+        if (dialog) setDialog(null)
+        else if (searchOpen) setSearchOpen(false)
+        return
+      }
+      // 编辑器快捷键：和原生菜单的加速键同一张表（src/shortcuts.ts）。
+      // 被系统加速键截走的按键不会到这里，不会重复触发；截不到的（如 Linux 下）靠它兜底
+      const cmd = EDITOR_KEYS[eventKey(e)]
+      if (cmd) {
+        e.preventDefault()
+        runEditorCommand(cmd)
+        return
+      }
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return
       const k = e.key.toLowerCase()
-      if (k === 's' && e.shiftKey) {
+      if (k === 'p') {
+        e.preventDefault()
+        window.print()
+      } else if (k === ',') {
+        e.preventDefault()
+        setDialog('prefs')
+      } else if (k === 'w') {
+        e.preventDefault()
+        requestClose()
+      } else if (k === 's' && e.shiftKey) {
         e.preventDefault()
         void saveAs()
       } else if (k === 's') {
@@ -486,6 +749,28 @@ export default function App() {
     localStorage.setItem(AUTOSAVE_KEY, String(autosaveMs))
   }, [autosaveMs])
 
+  // 启动：应用上次的缩放；读一次用户主题目录
+  useEffect(() => {
+    initZoom()
+    void refreshUserThemes().then(() => setThemes(allThemes()))
+  }, [])
+
+  // 专注/打字机开关持久化
+  useEffect(() => {
+    localStorage.setItem('inkmark.focusMode', focusMode ? '1' : '0')
+  }, [focusMode])
+  useEffect(() => {
+    localStorage.setItem('inkmark.typewriterMode', typewriterMode ? '1' : '0')
+  }, [typewriterMode])
+
+  // 菜单「文件 → 最近使用的文件」用；打开／保存后（doc.path 变）也刷新一次
+  useEffect(() => {
+    // IPC 返回值当作边界数据校一下：形状不对就当空，别让菜单渲染时炸
+    void getRecentFiles()
+      .then((list) => setRecentFiles(Array.isArray(list) ? list : []))
+      .catch(() => setRecentFiles([]))
+  }, [doc.path])
+
   // 原生窗口标题
   useEffect(() => {
     void getCurrentWindow().setTitle(`${fileName}${dirty ? ' *' : ''} — inkmark`)
@@ -552,14 +837,134 @@ export default function App() {
   }, [showError])
 
   // 状态类照 Typora 的 body class 模型：native-window / megamenu-opened / typora-sourceview-on / active-tab-*
+  // ── 原生菜单 ──
+  // 动作分发：菜单项 id → App 的动作。id 清单见 src-tauri/src/menu.rs 的 mod id（两边要一致）。
+  // 未实现的项在 Rust 侧就是 disabled，不会发事件过来。
+  const onMenu = useCallback(
+    (id: string) => {
+      if (id.startsWith('recent:')) {
+        const path = id.slice('recent:'.length)
+        void withUnsavedGuard(() => loadDoc(path))
+        return
+      }
+      switch (id) {
+        case 'new':
+          return withUnsavedGuard(newDoc)
+        case 'open':
+          return void withUnsavedGuard(openFlow)
+        case 'open-folder':
+          return void withUnsavedGuard(openFolderFlow)
+        case 'save':
+          return void doSave()
+        case 'save-as':
+          return void saveAs()
+        case 'export-html':
+          return void doExport(true)
+        case 'export-html-plain':
+          return void doExport(false)
+        case 'print':
+          return window.print()
+        case 'preferences':
+          return setDialog('prefs')
+        case 'shortcuts':
+          return setDialog('shortcuts')
+        case 'about':
+          return setDialog('about')
+        case 'close':
+          return requestClose()
+        case 'toggle-sidebar':
+          return setSidebarVisible((v) => !v)
+        case 'show-outline':
+          setSidebarVisible(true)
+          return setSidebarTab('outline')
+        case 'show-files':
+          setSidebarVisible(true)
+          return setSidebarTab('files')
+        case 'toggle-source':
+          return toggleMode()
+        case 'find':
+          setDialog(null)
+          setReplaceMode(false)
+          setSearchOpen(true)
+          return
+        case 'find-replace':
+          setDialog(null)
+          setReplaceMode(true)
+          setSearchOpen(true)
+          return
+        case 'link':
+          setLinkUrl('')
+          return setDialog('link')
+        case 'image':
+          return void insertImageFromDialog()
+        case 'focus-mode':
+          return setFocusMode((v) => !v)
+        case 'typewriter-mode':
+          return setTypewriterMode((v) => !v)
+        case 'zoom-in':
+          return zoomIn()
+        case 'zoom-out':
+          return zoomOut()
+        case 'zoom-reset':
+          return zoomReset()
+        case 'open-theme-folder':
+          return void openThemeFolder()
+        case 'export-pdf':
+          return printDoc()
+        case 'export-image':
+          return void exportImage()
+        case 'license':
+          return setDialog('license')
+        default:
+          // 其余都是编辑器命令（撤销/重做/全选/标题/引用/粗体…），id 与命令 id 同名
+          return runEditorCommand(id)
+      }
+    },
+    [
+      withUnsavedGuard,
+      loadDoc,
+      newDoc,
+      openFlow,
+      openFolderFlow,
+      doSave,
+      saveAs,
+      doExport,
+      requestClose,
+      toggleMode,
+      runEditorCommand,
+      insertImageFromDialog,
+      openThemeFolder,
+      printDoc,
+      exportImage,
+    ],
+  )
+
+  // 原生菜单事件（Rust 侧 on_menu_event 把 id 抛上来）。
+  // 用 ref 拿最新的 onMenu、只注册一次：onMenu 的依赖会随文档/主题变化，
+  // 写进依赖数组会反复重新 listen，而旧 listener 的注销是异步的 ——
+  // 中间那段时间一个菜单事件会触发两次（toggle 类动作互相抵消，实测过）。
+  const onMenuRef = useRef(onMenu)
+  onMenuRef.current = onMenu
+  useEffect(() => {
+    const p = listen<string>('inkmark://menu', (e) => onMenuRef.current(e.payload))
+    return () => {
+      void p.then((f) => f())
+    }
+  }, [])
+
   const rootClass = [
     'app',
     'typora-node',
     'no-collapse-outline',
     'pin-outline',
     'show-footer',
-    menuOpen && 'megamenu-opened',
+    'allow-file-tree-scroll', // Typora 的 body class：文件名超长时横向滚动而不是折行
     mode === 'source' && 'typora-sourceview-on',
+    searchOpen && 'on-search-panel-open',
+    searchOpen && replaceMode && 'on-replace-panel-open',
+    focusMode && 'on-focus-mode',
+    typewriterMode && 'ty-on-typewriter-mode',
+    printing && 'printing',
     `active-tab-${sidebarTab}`,
     sidebarVisible ? 'sidebar-open' : '',
   ]
@@ -568,8 +973,23 @@ export default function App() {
 
   return (
     <div className={rootClass}>
-      <header className="ty-header">
-        {sidebarVisible && (
+      {searchOpen && (
+        <SearchPanel
+          replaceMode={replaceMode}
+          opts={searchOpts}
+          replacement={replacement}
+          count={matchCount}
+          index={matchIndex}
+          onOpts={(patch) => setSearchOpts((o) => ({ ...o, ...patch }))}
+          onReplacement={setReplacement}
+          onNext={() => findStep(false)}
+          onPrev={() => findStep(true)}
+          onReplace={replaceCurrent}
+          onReplaceAll={replaceAllMatches}
+          onClose={() => setSearchOpen(false)}
+        />
+      )}
+      {sidebarVisible && (
           <Sidebar
             tab={sidebarTab}
             onTab={setSidebarTab}
@@ -588,44 +1008,13 @@ export default function App() {
             sidebarWidth={sidebarWidth}
             onResizeWidth={setSidebarWidth}
             busy={treeBusy}
+            searchQuery={folderQuery}
+            searchHits={folderHits}
+            onSearch={(q) => void runFolderSearch(q)}
+            onOpenHit={(h) => void openFolderHit(h)}
           />
         )}
-        <Titlebar
-          filePath={doc.path}
-          dirty={dirty}
-          menuOpen={menuOpen}
-          onToggleMenu={() => setMenuOpen((v) => !v)}
-          onError={showError}
-          onClose={requestClose}
-        />
-        <Megamenu
-          open={menuOpen}
-          dirty={dirty}
-          autosaveMs={autosaveMs}
-          onSetAutosave={setAutosaveMs}
-          onNew={() => {
-            setMenuOpen(false)
-            withUnsavedGuard(newDoc)
-          }}
-          onOpen={() => {
-            setMenuOpen(false)
-            void withUnsavedGuard(openFlow)
-          }}
-          onSave={() => {
-            setMenuOpen(false)
-            void doSave()
-          }}
-          onSaveAs={() => {
-            setMenuOpen(false)
-            void saveAs()
-          }}
-          onCloseWindow={() => {
-            setMenuOpen(false)
-            requestClose()
-          }}
-        />
-      </header>
-      <div className="typora-content" onMouseDown={() => setMenuOpen(false)}>
+      <div className="typora-content">
         {error && (
           <div className="errorbar" onClick={() => setError(null)}>
             {error}（点击关闭）
@@ -639,6 +1028,7 @@ export default function App() {
                 initialCaret={caretRef.current}
                 onChange={handleChange}
                 onImage={handleImage}
+                typewriter={typewriterMode}
               />
             ) : (
               <SourceEditor
@@ -656,6 +1046,54 @@ export default function App() {
         onExitSource={toggleMode}
         stats={stats}
       />
+      {dialog && (
+        <div className="modal-overlay" onMouseDown={() => setDialog(null)}>
+          <div className="modal panel-modal">
+            <span className="panel-modal-close" title="关闭" onClick={() => setDialog(null)}>
+              ✕
+            </span>
+            {dialog === 'prefs' && (
+              <PrefsPanel
+                autosaveMs={autosaveMs}
+                onSetAutosave={setAutosaveMs}
+                themeId={themeId}
+                themes={themes}
+                onSetTheme={changeTheme}
+              />
+            )}
+            {dialog === 'about' && <AboutPanel />}
+            {dialog === 'shortcuts' && <ShortcutsPanel />}
+            {dialog === 'license' && <LicensePanel />}
+            {dialog === 'link' && (
+              <div className="megamenu-menu-panel">
+                <h1>链接</h1>
+                <div className="pref-row">
+                  <div className="pref-row-label">地址</div>
+                  <div className="pref-row-value">
+                    {/* biome-ignore lint/a11y/noAutofocus: 弹窗就是为输入地址而开 */}
+                    <input
+                      className="form-control"
+                      autoFocus
+                      placeholder="https://…"
+                      value={linkUrl}
+                      onChange={(e) => setLinkUrl(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          confirmLink()
+                        }
+                      }}
+                    />
+                  </div>
+                </div>
+                <p className="preference-item-hint">
+                  选中文字后确认：把选中的文字变成链接；没有选中：插入一个文字就是地址的链接。
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
       {pendingAction && (
         <div className="modal-overlay">
           <div className="modal">

@@ -4,13 +4,31 @@ import { basicSetup } from 'codemirror'
 import { EditorView, keymap } from '@codemirror/view'
 import { EditorState, Prec } from '@codemirror/state'
 import { markdown } from '@codemirror/lang-markdown'
-import { indentWithTab } from '@codemirror/commands'
+import { indentWithTab, redo, undo } from '@codemirror/commands'
+import {
+  SearchQuery,
+  findNext,
+  findPrevious,
+  replaceAll,
+  replaceNext,
+  setSearchQuery,
+} from '@codemirror/search'
 import { parseHeadings } from '../Outline'
+import { findMatchesInText, type SearchOpts } from '../search'
 
 export interface SourceEditorHandle {
   jumpToHeading: (index: number) => void
   /** 当前光标在 markdown 文本里的偏移 */
   caretOffset: () => number | null
+  /** 菜单里的编辑命令在源码模式下的对应实现（格式化类在源码模式不可用，菜单里也是禁用的） */
+  exec: (id: string) => void
+  /** 跳到指定行（侧栏全局搜索点结果时用） */
+  jumpToLine: (line: number) => void
+  /** 查找/替换：源码模式直接用 CodeMirror 自带的那套（@codemirror/search） */
+  setSearch: (opts: SearchOpts, replacement: string) => number
+  findNext: (backwards: boolean) => void
+  replaceCurrent: (replacement: string) => void
+  replaceAllMatches: (replacement: string) => void
 }
 
 interface SourceEditorProps {
@@ -32,6 +50,22 @@ export function SourceEditor({
   const viewRef = useRef<EditorView | null>(null)
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
+  /** 最后一次的查找条件：CodeMirror 的替换命令从 query 里取替换文本，所以每次都要先写回去 */
+  const searchRef = useRef<SearchOpts | null>(null)
+  const applyQuery = (view: EditorView, opts: SearchOpts, replacement: string) => {
+    searchRef.current = opts
+    view.dispatch({
+      effects: setSearchQuery.of(
+        new SearchQuery({
+          search: opts.query,
+          replace: replacement,
+          caseSensitive: opts.caseSensitive,
+          wholeWord: opts.wholeWord,
+          regexp: opts.regex,
+        }),
+      ),
+    })
+  }
 
   useEffect(() => {
     const view = new EditorView({
@@ -82,6 +116,53 @@ export function SourceEditor({
     ref,
     () => ({
       caretOffset: () => viewRef.current?.state.selection.main.head ?? null,
+      exec(id) {
+        const view = viewRef.current
+        if (!view) return
+        if (id === 'undo' || id === 'redo') {
+          ;(id === 'undo' ? undo : redo)({
+            state: view.state,
+            dispatch: view.dispatch,
+          })
+          view.focus()
+        } else if (id === 'select-all') {
+          view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } })
+          view.focus()
+        }
+      },
+      jumpToLine(line) {
+        const view = viewRef.current
+        if (!view) return
+        const l = view.state.doc.line(Math.min(Math.max(1, line), view.state.doc.lines))
+        view.dispatch({ selection: { anchor: l.from }, scrollIntoView: true })
+        view.focus()
+      },
+      setSearch(opts, replacement) {
+        const view = viewRef.current
+        if (!view) return 0
+        applyQuery(view, opts, replacement)
+        return findMatchesInText(view.state.doc.toString(), opts).length
+      },
+      findNext(backwards) {
+        const view = viewRef.current
+        if (!view) return
+        ;(backwards ? findPrevious : findNext)(view)
+        view.focus()
+      },
+      replaceCurrent(replacement) {
+        const view = viewRef.current
+        if (!view || !searchRef.current) return
+        applyQuery(view, searchRef.current, replacement)
+        replaceNext(view)
+        view.focus()
+      },
+      replaceAllMatches(replacement) {
+        const view = viewRef.current
+        if (!view || !searchRef.current) return
+        applyQuery(view, searchRef.current, replacement)
+        replaceAll(view)
+        view.focus()
+      },
       jumpToHeading(index) {
         const view = viewRef.current
         if (!view) return

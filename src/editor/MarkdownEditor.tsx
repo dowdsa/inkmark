@@ -3,16 +3,39 @@ import type { Ref } from 'react'
 import 'prosemirror-view/style/prosemirror.css'
 import {
   Editor,
+  commandsCtx,
   defaultValueCtx,
   editorViewCtx,
   rootCtx,
 } from '@milkdown/kit/core'
 import { commonmark } from '@milkdown/kit/preset/commonmark'
-// 表格 / 任务列表 / 删除线在 gfm preset 里，commonmark 不含（PRD P0 要求）
 import { gfm } from '@milkdown/kit/preset/gfm'
+// 菜单「段落 / 格式」用的命令（都是 commonmark / gfm 自带，不自己写 schema）
+import {
+  createCodeBlockCommand,
+  insertHrCommand,
+  toggleEmphasisCommand,
+  toggleInlineCodeCommand,
+  insertImageCommand,
+  turnIntoTextCommand,
+  toggleStrongCommand,
+  wrapInBlockquoteCommand,
+  wrapInBulletListCommand,
+  wrapInHeadingCommand,
+  wrapInOrderedListCommand,
+} from '@milkdown/kit/preset/commonmark'
+import { insertTableCommand, toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm'
+import { redoCommand, undoCommand } from '@milkdown/kit/plugin/history'
+import { selectAll as selectAllCommand } from '@milkdown/kit/prose/commands'
+import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state'
+import type { EditorState } from '@milkdown/kit/prose/state'
+import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
+import type { EditorView } from '@milkdown/kit/prose/view'
+import type { Node as PMNode } from '@milkdown/kit/prose/model'
+import { DOMSerializer } from '@milkdown/kit/prose/model'
+import { $prose } from '@milkdown/kit/utils'
 import { listener, listenerCtx } from '@milkdown/kit/plugin/listener'
 import { history } from '@milkdown/kit/plugin/history'
-import { TextSelection } from '@milkdown/kit/prose/state'
 import { upload, uploadConfig } from '@milkdown/kit/plugin/upload'
 import {
   codeBlockComponent,
@@ -29,10 +52,165 @@ import {
 } from '@milkdown/react'
 import { findOffset, wordAt } from '../caret'
 import { taskCheckboxPlugin } from './taskCheckbox'
+import { findMatchesInText, type SearchOpts } from '../search'
+
+// ── 查找：装饰器高亮 + 定位/替换 ──────────────────────────────────────────
+// 匹配在**文本块内**做（跨段落不匹配，和 Typora 的手感一致），位置换成 doc 位置。
+// 用 Typora 自己的 class 名（.md-search-hit / .md-search-select），高亮样式白拿它的 CSS。
+
+export interface Match {
+  from: number
+  to: number
+}
+
+interface SearchState {
+  opts: SearchOpts | null
+  current: number
+}
+
+const searchKey = new PluginKey<SearchState>('inkmarkSearch')
+
+/** 把一个文本块摊平成纯文本 + 每个字符对应的 doc 位置 */
+function blockText(node: PMNode, pos: number): { text: string; map: number[] } {
+  let text = ''
+  const map: number[] = []
+  node.forEach((child, offset) => {
+    const childPos = pos + 1 + offset
+    if (child.isText && child.text) {
+      for (let i = 0; i < child.text.length; i++) {
+        text += child.text[i]
+        map.push(childPos + i)
+      }
+    } else {
+      // 行内原子（图片等）占一个字符位，免得后面的匹配位置整体偏掉
+      text += '\uFFFC'
+      map.push(childPos)
+    }
+  })
+  return { text, map }
+}
+
+function findInDoc(doc: PMNode, opts: SearchOpts): Match[] {
+  const out: Match[] = []
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return true
+    const { text, map } = blockText(node, pos)
+    for (const m of findMatchesInText(text, opts)) {
+      out.push({ from: map[m.start], to: map[m.end - 1] + 1 })
+    }
+    return false
+  })
+  return out
+}
+
+function searchState(state: EditorState): SearchState {
+  return searchKey.getState(state) ?? { opts: null, current: 0 }
+}
+
+/** 把查找条件写进插件状态（触发重算高亮），返回匹配数 */
+function applySearch(view: EditorView, opts: SearchOpts): number {
+  const matches = opts.query ? findInDoc(view.state.doc, opts) : []
+  view.dispatch(
+    view.state.tr.setMeta(searchKey, {
+      opts,
+      current: matches.length ? 0 : -1,
+    } as SearchState),
+  )
+  return matches.length
+}
+
+const searchPlugin = $prose(
+  () =>
+    new Plugin<SearchState>({
+      key: searchKey,
+      state: {
+        init: () => ({ opts: null, current: 0 }),
+        apply: (tr, prev) => {
+          const meta = tr.getMeta(searchKey) as SearchState | undefined
+          return meta ?? prev
+        },
+      },
+      props: {
+        decorations(state) {
+          const { opts, current } = searchState(state)
+          if (!opts?.query) return null
+          const matches = findInDoc(state.doc, opts)
+          const decos = matches.map((m, i) =>
+            Decoration.inline(m.from, m.to, {
+              class: i === current ? 'md-search-hit md-search-select' : 'md-search-hit',
+            }),
+          )
+          return decos.length ? DecorationSet.create(state.doc, decos) : null
+        },
+      },
+    }),
+)
+
+/** 把当前块打上 md-focus / md-focus-container、所有顶层块打上 md-end-block（专注模式用 Typora 的 CSS） */
+const focusPlugin = $prose(
+  () =>
+    new Plugin({
+      key: new PluginKey('inkmarkFocus'),
+      props: {
+        decorations(state) {
+          const $from = state.selection.$from
+          if ($from.depth < 1) return null
+          const blockPos = $from.before(1)
+          const decos: Decoration[] = []
+          state.doc.forEach((node, offset) => {
+            const cls =
+              offset === blockPos
+                ? 'md-end-block md-focus md-focus-container'
+                : 'md-end-block'
+            decos.push(Decoration.node(offset, offset + node.nodeSize, { class: cls }))
+          })
+          return decos.length ? DecorationSet.create(state.doc, decos) : null
+        },
+      },
+    }),
+)
+
+/** 打字机模式：光标始终保持在可视区中间偏上。enabled 用 ref 传，插件只建一次 */
+const typewriterPlugin = (enabled: { current: boolean }) =>
+  $prose(
+    () =>
+      new Plugin({
+        key: new PluginKey('inkmarkTypewriter'),
+        view: () => ({
+          update(view, prev) {
+            if (!enabled.current) return
+            if (prev.selection.eq(view.state.selection) && !prev.doc.eq(view.state.doc)) {
+              // 文档变了也要重新定位
+            } else if (prev.selection.eq(view.state.selection)) {
+              return
+            }
+            const scroller = view.dom.closest('.typora-content') as HTMLElement | null
+            if (!scroller) return
+            const caret = view.coordsAtPos(view.state.selection.head)
+            if (!caret) return
+            const box = scroller.getBoundingClientRect()
+            scroller.scrollTop += caret.top - (box.top + box.height / 2)
+          },
+        }),
+      }),
+  )
 
 export interface MarkdownEditorHandle {
   /** 当前光标对应的 markdown 偏移，映射不出来返回 null */
   caretOffset: (markdown: string) => number | null
+  /** 导出用：把 ProseMirror 文档序列化成干净 HTML（代码块是 <pre><code>，不含 CodeMirror 内部 DOM）。未挂载返回 null */
+  toHTML: () => string | null
+  /** 菜单里的编辑/格式化命令，id 见 src-tauri/src/menu.rs 的 mod id */
+  exec: (id: string) => void
+  /** 插入链接（选区为空时用 url 当文字） */
+  insertLink: (url: string) => void
+  /** 插入图片（src 为文档内相对路径） */
+  insertImage: (src: string, alt: string) => void
+  /** 设置查找条件，返回匹配数 */
+  setSearch: (opts: SearchOpts) => number
+  findNext: (backwards: boolean) => void
+  replaceCurrent: (replacement: string) => void
+  replaceAllMatches: (replacement: string) => void
 }
 
 interface MarkdownEditorProps {
@@ -42,6 +220,8 @@ interface MarkdownEditorProps {
   onImage?: (file: File) => Promise<string | null>
   /** 挂载后把光标放到这个 markdown 偏移处（从源码模式切回来时用） */
   initialCaret?: number | null
+  /** 打字机模式：光标始终保持在视口中间偏上 */
+  typewriter?: boolean
   ref?: Ref<MarkdownEditorHandle>
 }
 
@@ -50,6 +230,7 @@ function EditorInner({
   onChange,
   onImage,
   initialCaret,
+  typewriter,
   ref,
 }: MarkdownEditorProps) {
   // useEditor 工厂只跑一次，用 ref 拿最新的回调
@@ -59,7 +240,7 @@ function EditorInner({
   onImageRef.current = onImage
 
   const [loading, getInstance] = useInstance()
-  const getView = () => (loading ? null : getInstance().ctx.get(editorViewCtx))
+  const getView = () => (loading ? null : getInstance()?.ctx.get(editorViewCtx))
 
   useImperativeHandle(
     ref,
@@ -68,13 +249,149 @@ function EditorInner({
         const view = getView()
         if (!view) return null
         // 不 trim 行尾换行：块之间的 \n 本来就在 markdown 里，留着能定位得更准
-        const before = view.state.doc.textBetween(
-          0,
-          view.state.selection.from,
-          '\n',
-        )
+        const before = view.state.doc.textBetween(0, view.state.selection.from, '\n')
         // 光标在文档开头时没有可匹配的片段，直接给 0
         return before ? findOffset(markdown, before) : 0
+      },
+      toHTML() {
+        const view = getView()
+        if (!view) return null
+        const frag = DOMSerializer.fromSchema(
+          view.state.schema,
+        ).serializeFragment(view.state.doc.content)
+        const box = document.createElement('div')
+        box.appendChild(frag)
+        return box.innerHTML
+      },
+      exec(id) {
+        const view = getView()
+        if (!view) return
+        const instance = getInstance()
+        if (!instance) return
+        const commands = instance.ctx.get(commandsCtx)
+        // cmd 的类型是泛型 Command，逐个显式写类型不划算；这里的 id 来自菜单，是封闭集合
+        const run = (cmd: { key: unknown }, payload?: unknown) => {
+          commands.call(cmd.key as never, payload as never)
+          view.focus()
+        }
+        if (id.startsWith('heading-')) {
+          run(wrapInHeadingCommand, Number(id.slice('heading-'.length)))
+        } else if (id === 'paragraph') {
+          run(wrapInHeadingCommand, 0) // 0 = 退成正文
+        } else if (id === 'strong') {
+          run(toggleStrongCommand)
+        } else if (id === 'emphasis') {
+          run(toggleEmphasisCommand)
+        } else if (id === 'strikethrough') {
+          run(toggleStrikethroughCommand)
+        } else if (id === 'inline-code') {
+          run(toggleInlineCodeCommand)
+        } else if (id === 'blockquote') {
+          run(wrapInBlockquoteCommand)
+        } else if (id === 'code-block') {
+          run(createCodeBlockCommand)
+        } else if (id === 'bullet-list') {
+          run(wrapInBulletListCommand)
+        } else if (id === 'ordered-list') {
+          run(wrapInOrderedListCommand)
+        } else if (id === 'table') {
+          run(insertTableCommand, { row: 3, col: 3 })
+        } else if (id === 'hr') {
+          run(insertHrCommand)
+        } else if (id === 'undo') {
+          run(undoCommand)
+        } else if (id === 'redo') {
+          run(redoCommand)
+        } else if (id === 'select-all') {
+          // ProseMirror 的 selectAll 是裸 Command（没有 .key），不能走 commandsCtx.call
+          selectAllCommand(view.state, view.dispatch)
+          view.focus()
+        } else if (id === 'clear-format') {
+          // Typora 的「清除格式」= 去掉行内标记 + 块级类型退回正文；Milkdown 没有现成命令，自己拼事务
+          const { from, to } = view.state.selection
+          const tr = view.state.tr
+          for (const mark of Object.values(view.state.schema.marks)) {
+            tr.removeMark(from, to, mark)
+          }
+          view.dispatch(tr)
+          run(turnIntoTextCommand)
+        }
+      },
+      insertLink(url) {
+        const view = getView()
+        if (!view) return
+        const { empty, from, to } = view.state.selection
+        if (empty) {
+          // 没有选中文字：把 URL 自身当链接文字插进去（同 Typora 的行为）
+          const mark = view.state.schema.marks.link
+          if (!mark) return
+          view.dispatch(
+            view.state.tr
+              .insertText(url, from, to)
+              .addMark(from, from + url.length, mark.create({ href: url })),
+          )
+        } else {
+          view.dispatch(view.state.tr.addMark(from, to, view.state.schema.marks.link.create({ href: url })))
+        }
+        view.focus()
+      },
+      insertImage(src, alt) {
+        const view = getView()
+        if (!view) return
+        const commands = getInstance()?.ctx.get(commandsCtx)
+        if (!commands) return
+        commands.call(insertImageCommand.key, { src, alt })
+        view.focus()
+      },
+      setSearch(opts) {
+        const view = getView()
+        if (!view) return 0
+        return applySearch(view, opts)
+      },
+      findNext(backwards) {
+        const view = getView()
+        if (!view) return
+        const { opts } = searchState(view.state)
+        if (!opts?.query) return
+        const matches = findInDoc(view.state.doc, opts)
+        if (!matches.length) return
+        const head = view.state.selection.from
+        let idx = backwards
+          ? matches.map((m) => m.from).filter((p) => p < head).pop() ?? matches[matches.length - 1].from
+          : matches.find((m) => m.from > head)?.from ?? matches[0].from
+        const i = matches.findIndex((m) => m.from === idx)
+        const m = matches[i < 0 ? 0 : i]
+        view.dispatch(
+          view.state.tr
+            .setMeta(searchKey, { opts, current: i < 0 ? 0 : i } as SearchState)
+            .setSelection(TextSelection.create(view.state.doc, m.from, m.to))
+            .scrollIntoView(),
+        )
+        view.focus()
+      },
+      replaceCurrent(replacement) {
+        const view = getView()
+        if (!view) return
+        const { opts } = searchState(view.state)
+        if (!opts?.query) return
+        const matches = findInDoc(view.state.doc, opts)
+        const { from, to } = view.state.selection
+        const hit = matches.find((m) => m.from === from && m.to === to) ?? matches[0]
+        if (!hit) return
+        view.dispatch(view.state.tr.insertText(replacement, hit.from, hit.to))
+        applySearch(view, opts)
+      },
+      replaceAllMatches(replacement) {
+        const view = getView()
+        if (!view) return
+        const { opts } = searchState(view.state)
+        if (!opts?.query) return
+        const matches = findInDoc(view.state.doc, opts)
+        // 从后往前替换，前面的位置才不会被顶掉
+        const tr = view.state.tr
+        for (const m of [...matches].reverse()) tr.insertText(replacement, m.from, m.to)
+        view.dispatch(tr)
+        applySearch(view, opts)
       },
     }),
     [loading],
@@ -107,6 +424,10 @@ function EditorInner({
     // 定位失败（光标前没有可匹配的词，比如空文档或行首）也要给焦点，否则切过来打不了字
     view.focus()
   }, [loading, initialCaret, defaultValue])
+
+  // 打字机模式：开关状态用 ref 给插件读（插件只在挂载时建一次）
+  const typewriterRef = useRef(false)
+  typewriterRef.current = !!typewriter
 
   useEditor((root) =>
     Editor.make()
@@ -145,6 +466,9 @@ function EditorInner({
       .use(commonmark)
       .use(gfm)
       .use(taskCheckboxPlugin)
+      .use(searchPlugin)
+      .use(focusPlugin)
+      .use(typewriterPlugin(typewriterRef))
       .use(listener)
       .use(history)
       .use(codeBlockComponent)
