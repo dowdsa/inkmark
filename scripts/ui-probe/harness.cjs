@@ -1,0 +1,136 @@
+// UI 探针的公共部分：在无头 Chromium 里加载 Vite 页面，给 Tauri IPC 打桩，
+// 这样不启动窗口也能截图、量 computed style、注入原生菜单事件。
+//
+// 为什么需要它：Tauri 窗口跑在 WSLg 上，x11grab 截不到（截出来全黑），
+// 而 UI 改动必须能看见才算验过。详见 README。
+const fs = require('fs')
+const path = require('path')
+
+/** demo 文档：验排版/大纲/查找时用 */
+function demoDoc() {
+  return fs.readFileSync(path.join(__dirname, 'demo.md'), 'utf8')
+}
+
+/**
+ * 打桩脚本。要点（踩过的坑都在这）：
+ * - invoke 必须按命令返回**形状正确**的值：read_dir_tree 返回 [] 而不是 null（否则浅拷贝会抛）、
+ *   get_recent_files 返回数组（否则菜单渲染会炸）
+ * - 回调要按**事件名**分发：所有 listen() 的回调都存在一起，若统一触发，
+ *   关窗/拖拽的监听器也会被菜单事件打到（toggle 类动作会互相抵消，看着像功能坏了）
+ * - 必须实现 __TAURI_EVENT_PLUGIN_INTERNALS__.unregisterListener，否则 StrictMode 下
+ *   effect 跑两遍会留下两个监听器，一个动作触发两次
+ */
+function stubScript(opts = {}) {
+  const demo = JSON.stringify(demoDoc())
+  const recent = JSON.stringify(opts.recentFiles ?? ['/tmp/demo.md'])
+  const hits = JSON.stringify(opts.searchHits ?? [])
+  return `
+window.__cbs = {}; window.__evt = {}; window.__evtId = {}; window.__evtN = 0; window.__cbN = 0;
+window.__calls = []; window.__printed = 0;
+window.print = () => { window.__printed++ };
+window.__TAURI_INTERNALS__ = {
+  metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+  convertFileSrc: (p) => p,
+  transformCallback: (cb) => { const id = ++window.__cbN; window.__cbs[id] = cb; return id },
+  unregisterCallback: () => {},
+  invoke: async (cmd, args) => {
+    window.__calls.push([cmd, args]);
+    if (cmd === 'plugin:event|listen') { const eid = ++window.__evtN; window.__evt[args.handler] = args.event; window.__evtId[eid] = args.handler; return eid; }
+    if (cmd === 'plugin:dialog|open') return '/tmp/demo.md';
+    if (cmd === 'plugin:dialog|save') return '/tmp/out';
+    if (cmd === 'read_file') return { content: ${demo}, mtime: 1 };
+    if (cmd === 'read_dir_tree') return [];
+    if (cmd === 'get_recent_files') return ${recent};
+    if (cmd === 'themes_dir') return '/tmp/inkmark-themes';
+    if (cmd === 'list_user_themes') return [];
+    if (cmd === 'search_in_folder') return ${hits};
+    if (cmd === 'copy_image') return 'assets/img.png';
+    return null;
+  },
+}
+window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+  unregisterListener: (_event, eventId) => { const h = window.__evtId[eventId]; if (h) { delete window.__cbs[h] } },
+};
+// 模拟 Rust 侧 on_menu_event → emit：只触发 inkmark://menu 的监听器
+window.__menu = (id) => {
+  for (const k of Object.keys(window.__cbs)) {
+    if (window.__evt[k] === 'inkmark://menu') window.__cbs[k]({ event: 'inkmark://menu', id: Number(k), payload: id })
+  }
+};
+`
+}
+
+/** 启动浏览器、打开页面、加载 demo 文档，返回一堆现成的断言/取值助手 */
+async function openApp({ chromium, url = 'http://localhost:1420/', viewport = { width: 1200, height: 800 } } = {}) {
+  const browser = await chromium.launch()
+  const page = await browser.newPage({ viewport })
+  const errors = []
+  page.on('pageerror', (e) => errors.push(String(e.message).slice(0, 200)))
+  await page.addInitScript(stubScript())
+  await page.goto(url, { waitUntil: 'networkidle' })
+  await page.waitForTimeout(700)
+
+  const api = {
+    browser,
+    page,
+    errors,
+    /** 只报非桩噪声的错误（我们的桩缺 unregisterListener 之类不算） */
+    realErrors: () => errors.filter((e) => !e.includes('unregisterListener')),
+    /** 注入一个原生菜单 id（清单见 src-tauri/src/menu.rs 的 mod id） */
+    menu: async (id) => {
+      await page.evaluate((i) => window.__menu(i), id)
+      await page.waitForTimeout(400)
+    },
+    has: (sel) => page.evaluate((s) => !!document.querySelector(s), sel),
+    count: (sel) => page.evaluate((s) => document.querySelectorAll(s).length, sel),
+    text: (sel) => page.evaluate((s) => document.querySelector(s)?.textContent ?? null, sel),
+    box: (sel) =>
+      page.evaluate((s) => {
+        const el = document.querySelector(s)
+        if (!el) return null
+        const r = el.getBoundingClientRect()
+        return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]
+      }, sel),
+    style: (sel, prop) =>
+      page.evaluate(([s, p]) => {
+        const el = document.querySelector(s)
+        return el ? getComputedStyle(el)[p] : null
+      }, [sel, prop]),
+    calls: () => page.evaluate(() => window.__calls.map((c) => c[0])),
+    /** 载入 demo 文档（走「文件 → 最近使用的文件」这条路，等价于打开文件） */
+    loadDemo: async () => {
+      await page.evaluate(() => window.__menu('recent:/tmp/demo.md'))
+      // 换文档会重挂 Milkdown，必须等编辑器真的就绪再做后续操作（否则点选 + 菜单命令会落空）
+      await page.waitForSelector('#write .ProseMirror', { timeout: 5000 }).catch(() => {})
+      await page.waitForTimeout(900)
+      if (await page.evaluate(() => !!document.querySelector('.modal-overlay'))) {
+        await page.click('.modal-overlay button:has-text("不保存")')
+        await page.waitForTimeout(500)
+      }
+    },
+    shot: async (name) => {
+      const file = path.join('/tmp', `probe-${name}.png`)
+      await page.screenshot({ path: file })
+      return file
+    },
+    close: () => browser.close(),
+  }
+  return api
+}
+
+/** 极简断言器：打印 ✓/✗ 并汇总，失败时进程退出码非 0（方便接 CI） */
+function checker() {
+  let failed = 0
+  return {
+    ok(label, cond, detail = '') {
+      if (!cond) failed++
+      console.log(`${cond ? '✓' : '✗'} ${label}${detail ? `　${detail}` : ''}`)
+    },
+    done() {
+      console.log(failed ? `\n${failed} 项未通过` : '\n全部通过')
+      return failed
+    },
+  }
+}
+
+module.exports = { openApp, checker, demoDoc, stubScript }

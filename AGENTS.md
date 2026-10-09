@@ -53,6 +53,7 @@ npm run dev                       # 只跑 Vite（改 UI 时够用；改完 CSS 
 npx tsc --noEmit && npm run build # 前端检查
 cd src-tauri && cargo test        # 9 个 Rust 单测
 npm run tauri dev                 # 完整桌面端（需要 cargo 在 PATH：source ~/.cargo/env）
+npm run probe                     # 无头 Chromium 里自查界面（另开一个终端先跑 npm run dev）
 npm run build:win                 # 交叉编译 Windows 安装包 → 自动投递到 D:\临时文件
 ```
 
@@ -84,10 +85,9 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
 5. **导出图片**走 html2canvas 渲染 DOM，复杂 CSS 可能与屏幕有细微差别；PDF 是走系统打印对话框
    （Windows 选「Microsoft Print to PDF」），Typora 那边是 Pandoc，我们没有。
 6. **这台机器上 Vite 的 file watcher 不生效**：改完 CSS/TS 要重启 `npm run dev` 再验，否则你会被旧代码骗。
-7. **验证 UI 的办法**：Tauri 窗口跑在 WSLg 上截不了图。用 Playwright + Chromium 加载 `http://localhost:1420`，
-   给 Tauri IPC 打桩（`__TAURI_INTERNALS__` + `__TAURI_EVENT_PLUGIN_INTERNALS__`），就能截图 + 量 computed style +
-   注入 `inkmark://menu` 事件验菜单。脚本模板见会话历史里的 `*.cjs`（`/tmp` 下，易失）。
-   注意：桩要按**事件名**分发回调，否则所有监听器都会被触发（toggle 类动作会互相抵消、看起来像功能坏了）。
+7. **验证 UI 的办法**：`npm run probe`——在无头 Chromium 里加载 Vite 页面、给 Tauri IPC 打桩，
+   可以截图、量 computed style、注入 `inkmark://menu` 事件验菜单。代码在 `scripts/ui-probe/`，
+   四个必踩的坑（桩要按事件名分发、要返回形状正确的值、要实现 unregisterListener、改完要重启 Vite）写在那个目录的 README 里。
 8. **`src/typora/` 的资源不要"清理"**：主题 CSS 引用的字体/`cubes.png`/`night/*.css` 都要在，
    缺一个 `vite build` 就会因为 `@import` 解析失败而挂掉。
 9. **`getRecentFiles()` 返回值当边界数据校验**（已做）：形状不对会让整个菜单渲染崩掉。
