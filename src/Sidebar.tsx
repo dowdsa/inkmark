@@ -10,10 +10,22 @@ import type { FileNode, SearchHit } from './ipc'
  * 文件夹懒加载，点击展开/折叠再读一层；空态文案取自 Front.json。
  */
 
-// shortcut: 可点子项都用 <div onClick>（照抄 Typora 的 DOM）。pi-lens 会报无障碍
-// （缺 role/键盘事件），但补 tabIndex={0} 会让 Typora 自己的
-// `.file-library-node:focus>.file-node-content{outline: dashed 1px}` 在鼠标点击时显形，
-// 破坏像素对齐。要做的话得整层重构成 <button> 并单独调样式，等真有键盘操作需求时再动。
+/**
+ * 「用 div 当按钮」的元素需要补键盘可达性（Typora 的 DOM 也是 div，这里只补 aria 与键盘，不动结构）。
+ * Tab 会让元素可聚焦，而 Typora 有一条 `.file-library-node:focus>.file-node-content{outline: dashed}`，
+ * 鼠标点击也会触发 —— 所以 App.css 里把那条改成只在 :focus-visible（键盘）时生效，鼠标手感不变。
+ */
+const btn = (run: () => void, role = 'button') => ({
+  role,
+  tabIndex: 0,
+  onClick: run,
+  onKeyDown: (e: { key: string; preventDefault: () => void }) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      run()
+    }
+  },
+})
 export type SidebarTab = 'files' | 'outline' | 'search'
 
 interface SidebarProps {
@@ -56,7 +68,7 @@ function Tab({
   onTab: () => void
 }) {
   return (
-    <div className="info-panel-tab" id={id} onClick={onTab}>
+    <div className="info-panel-tab" id={id} {...btn(onTab, 'tab')}>
       <div className="info-panel-tab-title">{label}</div>
       <div className="info-panel-tab-border" />
     </div>
@@ -91,7 +103,7 @@ function TreeNode({
         className="file-node-content"
         style={{ paddingLeft: depth * 16 + 8 }}
         draggable={false}
-        onClick={() => (node.is_dir ? onToggleDir(node.path) : onOpenFile(node.path))}
+        {...btn(() => (node.is_dir ? onToggleDir(node.path) : onOpenFile(node.path)), 'treeitem')}
       >
         <span className="file-node-open-state">
           {node.is_dir && (
@@ -309,16 +321,16 @@ export function Sidebar({
           )}
         </div>
         <div className="sidebar-footer" id="ty-sidebar-footer">
-          <div className="sidebar-footer-item footer-item-right footer-btn" id="sidebar-new-file-btn" title="新建文件" onClick={onNewFile}>
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+          <div className="sidebar-footer-item footer-item-right footer-btn" id="sidebar-new-file-btn" title="新建文件" {...btn(onNewFile)}>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
               <path d="M8 3v10M3 8h10" />
             </svg>
           </div>
           <div className="sidebar-footer-main-item" ref={menuRef}>
-            <span className="sidebar-footer-item" id="sidebar-menu-btn" onClick={() => setMenuOpen((v) => !v)}>
+            <span className="sidebar-footer-item" id="sidebar-menu-btn" {...btn(() => setMenuOpen((v) => !v))}>
               <span className="sidebar-footer-main-item-label">打开文件夹…</span>
               <span className="footer-btn">
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
+                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
                   <circle cx="8" cy="3" r="1.3" />
                   <circle cx="8" cy="8" r="1.3" />
                   <circle cx="8" cy="13" r="1.3" />

@@ -276,21 +276,38 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
     Ok((menu, state))
 }
 
+/// 前端推过来的菜单状态（一个结构体而不是 10 个参数，clippy 的 too_many_arguments 就是因为这个）
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuSync {
+    pub can_edit: bool,
+    pub theme_id: String,
+    pub sidebar_visible: bool,
+    pub sidebar_tab: String,
+    pub source_mode: bool,
+    pub focus_mode: bool,
+    pub typewriter_mode: bool,
+    pub recent_files: Vec<String>,
+}
+
 /// 前端把状态推过来，同步菜单的勾选 / 可用 / 最近文件
 #[tauri::command]
 pub fn update_menu(
     app: AppHandle,
     state: tauri::State<MenuState>,
-    can_edit: bool,
-    theme_id: String,
-    sidebar_visible: bool,
-    sidebar_tab: String,
-    source_mode: bool,
-    focus_mode: bool,
-    typewriter_mode: bool,
-    recent_files: Vec<String>,
+    sync: MenuSync,
 ) -> Result<(), String> {
     let e = |err: tauri::Error| err.to_string();
+    let MenuSync {
+        can_edit,
+        theme_id,
+        sidebar_visible,
+        sidebar_tab,
+        source_mode,
+        focus_mode,
+        typewriter_mode,
+        recent_files,
+    } = sync;
 
     state.paragraph.set_enabled(can_edit).map_err(e)?;
     state.format.set_enabled(can_edit).map_err(e)?;

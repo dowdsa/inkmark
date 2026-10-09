@@ -121,7 +121,8 @@ export function updateMenu(state: {
   typewriterMode: boolean
   recentFiles: string[]
 }): Promise<void> {
-  return invoke('update_menu', state)
+  // Rust 侧收的是一个 MenuSync 结构体（避开 clippy 的 too_many_arguments），所以包一层 sync
+  return invoke('update_menu', { sync: state })
 }
 
 // ── 用户主题（「打开主题文件夹」相关）──

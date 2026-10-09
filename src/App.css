@@ -566,4 +566,14 @@ button {
   height: 26px;
 }
 
+/* ── 无障碍：新增的可聚焦元素不要改变鼠标手感 ──
+   侧栏给可点项补了 tabIndex/键盘事件，而 Typora 自己有一条
+   `.file-library-node:not(.file-node-root):focus>.file-node-content{outline: dashed}`，
+   鼠标点击也会触发。这里只保留键盘（:focus-visible）下的描边，鼠标点击与参照一致 */
+.file-library-node:not(.file-node-root):focus:not(:focus-visible) > .file-node-content,
+.info-panel-tab:focus:not(:focus-visible),
+.sidebar-footer-item:focus:not(:focus-visible) {
+  outline: none;
+}
+
 /* 自绘标题栏已经删掉（改用系统原生标题栏），.ty-header 这个包裹层不再存在 */
