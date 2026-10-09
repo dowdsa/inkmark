@@ -99,6 +99,21 @@ const { openApp, checker } = require('./harness.cjs')
     )
     c.ok('打字后保存：写出的内容包含刚打的字', written.includes('保存断言AB'), `write_file 内容长度 ${written.length}`)
 
+    // ⑤c 脏标记：这一步把「文档一变就置脏」加了一路 O(1) 信号，两种边界都必须锁住
+    const lastTitle = async () =>
+      page.evaluate(() =>
+        (window.__calls.filter((c) => c[0] === 'plugin:window|set_title').map((c) => c[1]?.value ?? c[1]?.title ?? '').pop() ?? ''),
+      )
+    await app.loadDemo()
+    c.ok('刚打开的文档不脏（标题无 *）', !(await lastTitle()).includes('*'), await lastTitle())
+    await page.click('#write p:has-text("普通段落")')
+    await page.keyboard.type('脏')
+    await page.waitForTimeout(600)
+    c.ok('打字后变脏（标题有 *）', (await lastTitle()).includes('*'), await lastTitle())
+    await page.keyboard.press('Control+s')
+    await page.waitForTimeout(1200)
+    c.ok('保存后回到干净（标题无 *）', !(await lastTitle()).includes('*'), await lastTitle())
+
     // ⑥ 导出的三条路
     await app.loadDemo()
     await app.menu('export-html')
