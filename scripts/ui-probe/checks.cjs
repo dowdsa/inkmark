@@ -49,6 +49,8 @@ const { openApp, checker } = require('./harness.cjs')
     await app.menu('preferences')
     c.ok('菜单「偏好设置」→ 弹窗', await app.has('.panel-modal'))
     await page.keyboard.press('Escape')
+    await page.waitForTimeout(300)
+    c.ok('Esc 关掉弹窗（keydown 闭包必须拿到最新的 dialog 状态）', !(await app.has('.panel-modal')))
     await app.menu('license')
     c.ok('菜单「许可与出处」→ 弹窗', (await app.text('.panel-modal h1')) === '许可与出处')
     await page.keyboard.press('Escape')
@@ -215,6 +217,71 @@ const { openApp, checker } = require('./harness.cjs')
     await page.keyboard.press('Escape')
     await page.waitForTimeout(300)
 
+    // ⑤g 快速打开（Ctrl+P / 菜单）：面板出现、模糊过滤、Enter 打开文件
+    await app.loadDemo() // 先回到干净文档，免得未保存守卫拦住打开流程
+    await app.menu('open-quickly')
+    await page.waitForSelector('.quick-open-panel', { timeout: 3000 }).catch(() => {})
+    c.ok('「快速打开」→ 面板出现', await app.has('.quick-open-panel'))
+    await page.keyboard.type('todo')
+    await page.waitForTimeout(300)
+    const rows = await page.evaluate(() =>
+      [...document.querySelectorAll('.quick-open-name')].map((el) => el.textContent),
+    )
+    c.ok('模糊过滤：输入 todo 只剩 todo.md', rows.length === 1 && rows[0] === 'todo.md', JSON.stringify(rows))
+    await page.evaluate(() => (window.__calls.length = 0))
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(800)
+    // 万一文档恰好是脏的，守卫会先弹确认——点「不保存」放行
+    const guardBtn = await page.$('.modal-overlay button:has-text("不保存")')
+    if (guardBtn) {
+      await guardBtn.click()
+      await page.waitForTimeout(800)
+    }
+    const opened = await page.evaluate(() =>
+      window.__calls.some((c) => c[0] === 'read_file' && String(c[1]?.path).includes('todo.md')),
+    )
+    c.ok('Enter 打开选中的文件', opened)
+    c.ok('打开后面板关闭', !(await app.has('.quick-open-panel')))
+    // 再来一次：Esc 关闭
+    await app.menu('open-quickly')
+    await page.waitForSelector('.quick-open-panel', { timeout: 3000 }).catch(() => {})
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(300)
+    c.ok('Esc 关闭快速打开面板', !(await app.has('.quick-open-panel')))
+
+    // ⑤h 侧栏文件树右键：重命名（行内输入）+ 删除（确认弹窗，移到回收站）
+    await app.menu('open-folder')
+    await page.waitForSelector('.file-tree-node', { timeout: 5000 }).catch(() => {})
+    await page.waitForTimeout(600)
+    c.ok('打开文件夹后文件树渲染', (await app.count('.file-tree-node')) >= 3)
+
+    await page.evaluate(() => (window.__calls.length = 0))
+    await page.dispatchEvent('.file-tree-node[data-path="/tmp/folder/todo.md"] .file-node-content', 'contextmenu')
+    await page.waitForTimeout(300)
+    c.ok('右键 → 上下文菜单出现（重命名/删除）', await app.has('.context-menu'))
+    await page.click('.context-menu a:has-text("重命名")')
+    await page.waitForTimeout(300)
+    c.ok('重命名 → 行内输入框出现', await app.has('.file-node-rename-input'))
+    await page.keyboard.press('Control+a')
+    await page.keyboard.type('renamed.md')
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(500)
+    const renamed = await page.evaluate(() =>
+      window.__calls.some((c) => c[0] === 'rename_path' && c[1]?.old === '/tmp/folder/todo.md' && c[1]?.new === '/tmp/folder/renamed.md'),
+    )
+    c.ok('重命名提交 → rename_path(old, new)', renamed)
+
+    await page.evaluate(() => (window.__calls.length = 0))
+    await page.dispatchEvent('.file-tree-node[data-path="/tmp/folder/todo.md"] .file-node-content', 'contextmenu')
+    await page.waitForTimeout(300)
+    await page.click('.context-menu a:has-text("删除")')
+    await page.waitForTimeout(300)
+    c.ok('删除 → 确认弹窗（可从回收站恢复）', await page.evaluate(() => document.body.textContent?.includes('回收站') ?? false))
+    await page.click('.modal-overlay button:has-text("删除")')
+    await page.waitForTimeout(500)
+    c.ok('确认删除 → delete_path（回收站）', await page.evaluate(() =>
+      window.__calls.some((c) => c[0] === 'delete_path' && c[1]?.path === '/tmp/folder/todo.md')))
+
     // ⑥ 导出的三条路
     await app.loadDemo()
     await app.menu('export-html')
@@ -228,6 +295,9 @@ const { openApp, checker } = require('./harness.cjs')
 
     // ⑦ 没有未预期的运行时报错
     c.ok('无 pageerror', app.realErrors().length === 0, app.realErrors().slice(0, 2).join(' | '))
+  } catch (e) {
+    // finally 里的 process.exit 会把异常吞掉（曾经 masking 了一个右键点击失败），必须显式记一笔
+    c.ok('探针自身无异常', false, String(e).slice(0, 300))
   } finally {
     const failed = c.done()
     await app.close()

@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Outline } from './Outline'
 import { basename, dirname } from './paths'
 import type { FileNode, SearchHit } from './ipc'
@@ -44,6 +45,10 @@ interface SidebarProps {
   onOpenFolder: () => void
   onReveal: (path: string) => void
   onRefresh: () => void
+  /** 重命名（同目录改名）；抛错时 Sidebar 留住编辑态让用户改 */
+  onRename: (path: string, newName: string) => Promise<void>
+  /** 删除（移到回收站） */
+  onDelete: (path: string) => Promise<void>
   sidebarWidth: number
   onResizeWidth: (px: number) => void
   busy: boolean
@@ -92,6 +97,7 @@ function TreeNode({
   activePath: string | null
 }) {
   const open = expanded.has(node.path)
+  const { renaming, commitRename, cancelRename } = useTree()
   return (
     <div
       className={`file-library-node file-tree-node ${activePath === node.path ? 'active' : ''}`}
@@ -123,7 +129,27 @@ function TreeNode({
             </svg>
           )}
         </i>
-        <span className="file-node-title">{node.name}</span>
+        {renaming === node.path ? (
+          <input
+            className="file-node-rename-input"
+            defaultValue={node.name}
+            autoFocus
+            onFocus={(e) => {
+              // 选中主文件名部分（不含扩展名），同 Typora 的资源管理器重命名
+              const dot = node.name.lastIndexOf('.')
+              e.target.setSelectionRange(0, dot > 0 ? dot : node.name.length)
+            }}
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              e.stopPropagation()
+              if (e.key === 'Enter') commitRename(node.path, e.currentTarget.value)
+              else if (e.key === 'Escape') cancelRename()
+            }}
+            onBlur={(e) => commitRename(node.path, e.currentTarget.value)}
+          />
+        ) : (
+          <span className="file-node-title">{node.name}</span>
+        )}
       </div>
       {node.is_dir && open && (
         <div className="file-node-children">
@@ -162,8 +188,21 @@ function TreeChildren({
   )
 }
 
-/** 从 Sidebar 的 React Context 拿树（TreeNode 递归要用） */
-const TreeCtx = createContext<{ childrenOf: (parent: string) => FileNode[] }>({ childrenOf: () => [] })
+/** 从 Sidebar 的 React Context 拿树（TreeNode 递归要用）+ 重命名状态（省掉层层传 props） */
+interface TreeCtxValue {
+  childrenOf: (parent: string) => FileNode[]
+  renaming: string | null
+  startRename: (path: string) => void
+  commitRename: (path: string, newName: string) => void
+  cancelRename: () => void
+}
+const TreeCtx = createContext<TreeCtxValue>({
+  childrenOf: () => [],
+  renaming: null,
+  startRename: () => {},
+  commitRename: () => {},
+  cancelRename: () => {},
+})
 const useTree = () => useContext(TreeCtx)
 
 export function Sidebar({
@@ -181,6 +220,8 @@ export function Sidebar({
   onOpenFolder,
   onReveal,
   onRefresh,
+  onRename,
+  onDelete,
   sidebarWidth,
   onResizeWidth,
   busy,
@@ -192,6 +233,27 @@ export function Sidebar({
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const resizing = useRef(false)
+  // 右键菜单 / 重命名 / 删除确认
+  const [ctxMenu, setCtxMenu] = useState<{ path: string; x: number; y: number } | null>(null)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<string | null>(null)
+
+  const commitRename = (path: string, newName: string) => {
+    void (async () => {
+      try {
+        await onRename(path, newName)
+        setRenaming(null)
+      } catch {
+        // App 已弹错误条；留着输入框让用户改个名字
+      }
+    })()
+  }
+
+  const confirmDelete = () => {
+    const path = deleting
+    setDeleting(null)
+    if (path) void onDelete(path).catch(() => {}) // 错误条由 App 弹
+  }
 
   // 点外面收起侧栏菜单
   useEffect(() => {
@@ -225,7 +287,15 @@ export function Sidebar({
   }
 
   return (
-    <TreeCtx.Provider value={{ childrenOf }}>
+    <TreeCtx.Provider
+      value={{
+        childrenOf,
+        renaming,
+        startRename: setRenaming,
+        commitRename,
+        cancelRename: () => setRenaming(null),
+      }}
+    >
       {/* use-file-tree-style：Typora 加在 #typora-sidebar 上。没有它
           .active-tab-files.use-file-tree-style .sidebar-content{bottom:30px} 不生效，
           底部 footer（新建文件／打开文件夹）也一直是 display:none */}
@@ -247,7 +317,21 @@ export function Sidebar({
         </div>
         <div className="sidebar-content" id="sidebar-content">
           {tab === 'files' && (
-            <div id="file-library" className="sidebar-content-content">
+            <div
+              id="file-library"
+              className="sidebar-content-content"
+              onContextMenu={(e) => {
+                // 事件代理：右键到哪个节点就开哪个节点的菜单（data-path 在 TreeNode 根上）
+                const el = (e.target as HTMLElement).closest('[data-path]') as HTMLElement | null
+                if (!el?.dataset.path) return
+                e.preventDefault()
+                setCtxMenu({
+                  path: el.dataset.path,
+                  x: Math.min(e.clientX, window.innerWidth - 160),
+                  y: Math.min(e.clientY, window.innerHeight - 120),
+                })
+              }}
+            >
               {!folder ? (
                 <div className="empty-file-placehoder">没有打开的文件夹</div>
               ) : busy ? (
@@ -390,6 +474,56 @@ export function Sidebar({
         >
           <div className="typora-sidebar-resizer-bar" />
         </div>
+        {/* 右键菜单：重命名 / 删除 / 在文件管理器中显示。
+            必须 portal 到 body：侧栏自身是层叠上下文，弹层画在里面会被 App 根的 modal-overlay 盖住 */}
+        {ctxMenu &&
+          createPortal(
+            <div
+              className="context-menu-overlay"
+              onMouseDown={() => setCtxMenu(null)}
+              onContextMenu={(e) => e.preventDefault()}
+            >
+              <ul
+                className="dropdown-menu context-menu"
+                style={{ left: ctxMenu.x, top: ctxMenu.y }}
+                onMouseDown={(e) => e.stopPropagation()}
+              >
+                <li>
+                  <a role="menuitem" onClick={() => { setRenaming(ctxMenu.path); setCtxMenu(null) }}>
+                    重命名
+                  </a>
+                </li>
+                <li>
+                  <a role="menuitem" onClick={() => { setDeleting(ctxMenu.path); setCtxMenu(null) }}>
+                    删除
+                  </a>
+                </li>
+                <li>
+                  <a role="menuitem" onClick={() => { onReveal(ctxMenu.path); setCtxMenu(null) }}>
+                    在文件管理器中显示
+                  </a>
+                </li>
+              </ul>
+            </div>,
+            document.body,
+          )}
+        {/* 删除确认（Typora：是否要删除 X？您可以从回收站恢复文件。） */}
+        {deleting &&
+          createPortal(
+            <div className="modal-overlay" onMouseDown={() => setDeleting(null)}>
+              <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
+                <p>是否要删除 {basename(deleting)}？</p>
+                <p className="preference-item-hint">您可以从回收站恢复文件。</p>
+                <div className="modal-buttons">
+                  <button onClick={confirmDelete}>删除</button>
+                  <button className="modal-cancel" onClick={() => setDeleting(null)}>
+                    取消
+                  </button>
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )}
       </div>
     </TreeCtx.Provider>
   )

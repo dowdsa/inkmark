@@ -149,6 +149,21 @@ export function copyImage(dir: string, src: string): Promise<string> {
   return invoke<string>('copy_image', { dir, src })
 }
 
+/** 快速打开：递归列出目录下的 Markdown/文本文件 */
+export function listMarkdownFiles(root: string): Promise<string[]> {
+  return invoke<string[]>('list_markdown_files', { root })
+}
+
+/** 侧栏「重命名」：同目录改名（目标已存在会被 Rust 拒绝） */
+export function renamePath(oldPath: string, newPath: string): Promise<void> {
+  return invoke('rename_path', { old: oldPath, new: newPath })
+}
+
+/** 侧栏「删除」：移到系统回收站 */
+export function deletePath(path: string): Promise<void> {
+  return invoke('delete_path', { path })
+}
+
 /** 未保存文档插入图片时，先把文件读成 base64 暂存内存（和粘贴图片同一条路） */
 export function readFileBase64(path: string): Promise<string> {
   return invoke<string>('read_file_base64', { path })

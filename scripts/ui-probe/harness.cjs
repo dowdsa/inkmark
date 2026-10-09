@@ -36,14 +36,19 @@ window.__TAURI_INTERNALS__ = {
   invoke: async (cmd, args) => {
     window.__calls.push([cmd, args]);
     if (cmd === 'plugin:event|listen') { const eid = ++window.__evtN; window.__evt[args.handler] = args.event; window.__evtId[eid] = args.handler; return eid; }
-    if (cmd === 'plugin:dialog|open') return '/tmp/demo.md';
+    if (cmd === 'plugin:dialog|open') return (args && (args.directory || (args.options && args.options.directory))) ? '/tmp/folder' : '/tmp/demo.md';
+    if (cmd === 'read_dir_tree') return [
+      { name: 'notes', path: '/tmp/folder/notes', is_dir: true, has_sub: true },
+      { name: 'demo.md', path: '/tmp/folder/demo.md', is_dir: false, has_sub: false },
+      { name: 'todo.md', path: '/tmp/folder/todo.md', is_dir: false, has_sub: false },
+    ];
     if (cmd === 'plugin:dialog|save') return '/tmp/out';
     if (cmd === 'read_file') return { content: ${demo}, mtime: 1 };
-    if (cmd === 'read_dir_tree') return [];
     if (cmd === 'get_recent_files') return ${recent};
     if (cmd === 'themes_dir') return '/tmp/inkmark-themes';
     if (cmd === 'list_user_themes') return [];
     if (cmd === 'search_in_folder') return ${hits};
+    if (cmd === 'list_markdown_files') return ['/tmp/demo.md', '/tmp/notes/todo.md', '/tmp/notes/journal.md', '/tmp/readme.txt'];
     if (cmd === 'copy_image') return 'assets/img.png';
     return null;
   },

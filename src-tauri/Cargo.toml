@@ -25,6 +25,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
 encoding_rs = "0.8"
+# 侧栏「删除」移到回收站（Typora：可以从回收站恢复），不是直接抹掉
+trash = "5"
 
 # 原生「导出 PDF」：按平台直接调引擎的打印到 PDF，而不是弹系统打印对话框。
 # Typora 在 Electron 里用的就是 webContents.printToPDF（Chromium 打印引擎）。

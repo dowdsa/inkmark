@@ -14,12 +14,16 @@ import { allThemes, refreshUserThemes, type Theme } from './theme'
 import { Sidebar } from './Sidebar'
 import type { SidebarTab } from './Sidebar'
 import { Statusbar } from './Statusbar'
+import { QuickOpen } from './QuickOpen'
 import { basename, dirname, relativePath } from './paths'
 import {
   clearSnapshot,
   copyImage,
   exportPdfNative,
   getRecentFiles,
+  listMarkdownFiles,
+  renamePath,
+  deletePath,
   HTML_FILTERS,
   openFolderDialog,
   openImageDialog,
@@ -189,6 +193,25 @@ export default function App() {
     setContent(markdown)
   }, [])
 
+  /**
+   * 已保存基线换基：解析会规范化文本（Milkdown 把无序列表 - 写成 *、表格对齐重写等），
+   * 拿原始文件文本当基线会让「打开即脏」（守卫的 freshMarkdown 比较的是序列化后的文本）。
+   * 所以加载/新建后记下原始文本，编辑器挂载完成回传序列化结果时把基线换成它。
+   * 安全关键：只在「内容还是加载时的原样」时换基 —— 编辑器可交互前没有用户输入，
+   * 而任何输入都要先过 handleChange 改 contentRef，所以 contentRef !== expected 就是被动过的铁证。
+   */
+  const expectBaselineRef = useRef<string | null>(null)
+  const handleEditorReady = useCallback((markdown: string) => {
+    const expected = expectBaselineRef.current
+    if (expected == null) return
+    expectBaselineRef.current = null
+    if (contentRef.current !== expected) return // 保险：理论上到不了（编辑器可交互前用户输不了字）
+    contentRef.current = markdown
+    savedRef.current = markdown
+    setDoc((d) => ({ ...d, savedContent: markdown }))
+    setContent(markdown)
+  }, [])
+
   const showError = useCallback((e: unknown) => {
     setError(String(e))
   }, [])
@@ -260,6 +283,7 @@ export default function App() {
         setFolder(dirname(path)) // 同 Typora：打开文件时父文件夹自动加载
         void loadTree(dirname(path))
         setContent(text)
+        expectBaselineRef.current = text // 挂载完成后把基线换成规范化后的文本（防「打开即脏」）
         setDoc({ path, savedContent: text })
         setMode('wysiwyg')
         setEditorKey((v) => v + 1)
@@ -279,10 +303,26 @@ export default function App() {
     savedRef.current = ''
     pathRef.current = null
     setContent('')
+    expectBaselineRef.current = ''
     setDoc({ path: null, savedContent: '' })
     setMode('wysiwyg')
     setEditorKey((v) => v + 1)
   }, [])
+
+  const [quickOpen, setQuickOpen] = useState(false)
+  const [quickFiles, setQuickFiles] = useState<string[]>([])
+
+  /** 快速打开（Ctrl+P）：打开面板时现拉文件索引（个人目录都小，不缓存） */
+  const openQuickly = useCallback(async () => {
+    setQuickOpen(true)
+    try {
+      const root = folder ?? (pathRef.current ? dirname(pathRef.current) : null)
+      // 没打开文件夹也没打开文件：退化为最近文件列表（Typora 的快速打开也含最近文件）
+      setQuickFiles(root ? await listMarkdownFiles(root) : await getRecentFiles())
+    } catch {
+      setQuickFiles([])
+    }
+  }, [folder])
 
   /** 有未保存修改时先弹确认，再执行 action。先 flush：去抖窗口里的输入必须算数 */
   const withUnsavedGuard = useCallback(
@@ -344,6 +384,42 @@ export default function App() {
       showError(e)
     }
   }, [loadTree, showError])
+
+  /** 侧栏「重命名」：改名 + 刷新父目录；改的是当前打开的文件时跟着换路径 */
+  const renameTreePath = useCallback(
+    async (oldPath: string, newName: string) => {
+      const trimmed = newName.trim()
+      if (!trimmed || trimmed === basename(oldPath)) return
+      const newPath = `${dirname(oldPath)}/${trimmed}`
+      try {
+        await renamePath(oldPath, newPath)
+      } catch (e) {
+        showError(e)
+        throw e // 抛回给 Sidebar：留住编辑态让用户换个名
+      }
+      if (pathRef.current === oldPath) {
+        pathRef.current = newPath
+        setDoc((d) => ({ ...d, path: newPath }))
+        await pushRecentFile(newPath)
+      }
+      await loadTree(dirname(oldPath))
+    },
+    [loadTree, showError],
+  )
+
+  /** 侧栏「删除」：移到回收站 + 刷新父目录。删的是当前打开的文件：内容保留，路径不动（保存会重建） */
+  const deleteTreePath = useCallback(
+    async (path: string) => {
+      try {
+        await deletePath(path)
+      } catch (e) {
+        showError(e)
+        throw e
+      }
+      await loadTree(dirname(path))
+    },
+    [loadTree, showError],
+  )
 
   const revealFolder = useCallback((path: string) => {
     void revealItemInDir(path).catch(showError)
@@ -717,6 +793,7 @@ export default function App() {
       // Esc：先关弹窗，再关查找面板（原生菜单自己的 Esc 由系统处理）
       if (e.key === 'Escape') {
         if (dialog) setDialog(null)
+        else if (quickOpen) setQuickOpen(false)
         else if (searchOpen) setSearchOpen(false)
         return
       }
@@ -732,7 +809,7 @@ export default function App() {
       const k = e.key.toLowerCase()
       if (k === 'p') {
         e.preventDefault()
-        window.print()
+        void openQuickly() // 快速打开（Ctrl+P）；打印没有默认快捷键（Typora 官方表）
       } else if (k === ',') {
         e.preventDefault()
         setDialog('prefs')
@@ -773,7 +850,9 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [doSave, saveAs, openFlow, newDoc, withUnsavedGuard, toggleMode])
+    // dialog/quickOpen/searchOpen 必须在依赖里：闭包拿的是注册时的值，
+    // 少了它们 Esc 就关不掉后来才打开的弹窗（探针 ⑤f 抓出来的真 bug）
+  }, [doSave, saveAs, openFlow, newDoc, withUnsavedGuard, toggleMode, dialog, quickOpen, searchOpen])
 
   // 关闭窗口前未保存确认：由 Rust 侧拦截系统关窗 + 标题栏关闭按钮走 requestClose()
   // （不用 JS 的 onCloseRequested：各平台 preventDefault 行为不一致）
@@ -965,6 +1044,8 @@ export default function App() {
           return void withUnsavedGuard(openFlow)
         case 'open-folder':
           return void withUnsavedGuard(openFolderFlow)
+        case 'open-quickly':
+          return void openQuickly()
         case 'save':
           return void doSave()
         case 'save-as':
@@ -1116,6 +1197,8 @@ export default function App() {
             onOpenFolder={() => void withUnsavedGuard(openFolderFlow)}
             onReveal={revealFolder}
             onRefresh={refreshTree}
+            onRename={renameTreePath}
+            onDelete={deleteTreePath}
             sidebarWidth={sidebarWidth}
             onResizeWidth={setSidebarWidth}
             busy={treeBusy}
@@ -1142,6 +1225,7 @@ export default function App() {
                 typewriter={typewriterMode}
                 focusMode={focusMode}
                 onSelectionChange={handleSelection}
+                onReady={handleEditorReady}
                 spellCheck={spellCheck}
                 codeLineNumbers={codeLineNumbers}
                 codeIndent={codeIndent}
@@ -1153,6 +1237,7 @@ export default function App() {
                 initialCaret={caretRef.current}
                 onChange={handleChange}
                 onSelectionChange={handleSelection}
+                onReady={handleEditorReady}
                 spellCheck={spellCheck}
               />
             )}
@@ -1220,6 +1305,17 @@ export default function App() {
             )}
           </div>
         </div>
+      )}
+      {quickOpen && (
+        <QuickOpen
+          files={quickFiles}
+          root={folder ?? (doc.path ? dirname(doc.path) : null)}
+          onOpen={(p) => {
+            setQuickOpen(false)
+            withUnsavedGuard(() => loadDoc(p))
+          }}
+          onClose={() => setQuickOpen(false)}
+        />
       )}
       {pendingAction && (
         <div className="modal-overlay">

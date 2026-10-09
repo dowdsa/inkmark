@@ -268,6 +268,9 @@ interface MarkdownEditorProps {
   typewriter?: boolean
   /** 专注模式：压暗非当前块（md-end-block 只在开着时才打） */
   focusMode?: boolean
+  /** 挂载完成（编辑器可交互）后回一次序列化后的 markdown —— App 用它当「已保存基线」：
+      解析会规范化（- → *、表格对齐），拿原始文件文本当基线会让「打开即脏」 */
+  onReady?: (markdown: string) => void
   /** 选区变化时上报选中文本（空选区上报 ''） */
   onSelectionChange?: (text: string) => void
   /** 拼写检查（contenteditable 的 spellcheck 属性） */
@@ -286,6 +289,7 @@ function EditorInner({
   initialCaret,
   typewriter,
   focusMode,
+  onReady,
   onSelectionChange,
   spellCheck,
   codeLineNumbers,
@@ -303,6 +307,8 @@ function EditorInner({
   onImageRef.current = onImage
   const onSelRef = useRef(onSelectionChange)
   onSelRef.current = onSelectionChange
+  const onReadyRef = useRef(onReady)
+  onReadyRef.current = onReady
 
   const [loading, getInstance] = useInstance()
   const getView = () => (loading ? null : getInstance()?.ctx.get(editorViewCtx))
@@ -507,6 +513,21 @@ function EditorInner({
     }),
     [loading],
   )
+
+  // 挂载完成（loading 变 false = Milkdown Created，编辑器此刻才可交互，用户不可能已输入）
+  // → 序列化一次回给 App 当「已保存基线」。在可交互之前做，没有吞掉用户输入的窗口
+  useEffect(() => {
+    if (loading) return
+    const view = getView()
+    const instance = getInstance()
+    if (!view || !instance) return
+    try {
+      const out = instance.ctx.get(serializerCtx)(view.state.doc)
+      void Promise.resolve(out).then((md) => onReadyRef.current?.(md))
+    } catch {
+      // 序列化失败不致命：基线维持原文本，守卫最多多弹一次确认（安全方向）
+    }
+  }, [loading]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 拼写检查：直接改 contenteditable 的 spellcheck 属性，不用重挂
   useEffect(() => {

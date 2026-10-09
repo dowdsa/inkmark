@@ -32,6 +32,7 @@ pub struct MenuState {
 mod id {
     pub const NEW: &str = "new";
     pub const OPEN: &str = "open";
+    pub const OPEN_QUICKLY: &str = "open-quickly";
     pub const OPEN_FOLDER: &str = "open-folder";
     pub const SAVE: &str = "save";
     pub const SAVE_AS: &str = "save-as";
@@ -121,6 +122,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
         &[
             lk(item(NEW, "新建", Some("CmdOrCtrl+N"))?),
             lk(item(OPEN, "打开…", Some("CmdOrCtrl+O"))?),
+            lk(item(OPEN_QUICKLY, "快速打开…", Some("CmdOrCtrl+P"))?),
             lk(item(OPEN_FOLDER, "打开文件夹…", Some("CmdOrCtrl+Shift+O"))?),
             lk(sep()),
             lk(recent.clone()),
@@ -129,7 +131,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
             lk(item(SAVE_AS, "另存为…", Some("CmdOrCtrl+Shift+S"))?),
             lk(sep()),
             lk(export),
-            lk(item(PRINT, "打印", Some("CmdOrCtrl+P"))?),
+            lk(item(PRINT, "打印", None)?),
             lk(sep()),
             lk(item(PREFERENCES, "偏好设置…", Some("CmdOrCtrl+,"))?),
             lk(sep()),

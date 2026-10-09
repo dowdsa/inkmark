@@ -40,6 +40,8 @@ interface SourceEditorProps {
   initialCaret?: number | null
   /** 选区变化时上报选中文本（空选区上报 ''） */
   onSelectionChange?: (text: string) => void
+  /** 挂载完成后回一次内容 —— 与所见即所得的 onReady 对称（源码模式无规范化，原样回传） */
+  onReady?: (markdown: string) => void
   /** 拼写检查 */
   spellCheck?: boolean
   ref?: Ref<SourceEditorHandle>
@@ -51,6 +53,7 @@ export function SourceEditor({
   onChange,
   initialCaret,
   onSelectionChange,
+  onReady,
   spellCheck,
   ref,
 }: SourceEditorProps) {
@@ -60,6 +63,10 @@ export function SourceEditor({
   onChangeRef.current = onChange
   const onSelRef = useRef(onSelectionChange)
   onSelRef.current = onSelectionChange
+  const onReadyRef = useRef(onReady)
+  onReadyRef.current = onReady
+  const spellCheckRef = useRef(spellCheck)
+  spellCheckRef.current = spellCheck
 
   // 拼写检查：直接改 contentDOM 的 spellcheck 属性，不用重建视图
   useEffect(() => {
@@ -125,6 +132,9 @@ export function SourceEditor({
       }),
     })
     viewRef.current = view
+    view.contentDOM.spellcheck = !!spellCheckRef.current
+    // 挂载完成：回一次内容当基线（源码模式无规范化，就是 value 本身）
+    onReadyRef.current?.(value)
     // 从所见即所得切过来：光标落到对应偏移（CodeMirror 自己会夹到合法范围内）
     if (initialCaret != null) {
       view.dispatch({

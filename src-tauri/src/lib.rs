@@ -144,6 +144,62 @@ fn read_dir_tree(path: String) -> Result<Vec<FileNode>, String> {
     Ok(out)
 }
 
+/// 侧栏「重命名」：同目录改名。目标已存在就拒绝，不静默覆盖
+#[tauri::command]
+fn rename_path(old: String, new: String) -> Result<(), String> {
+    if std::path::Path::new(&new).exists() {
+        return Err(format!("目标路径已存在: {new}"));
+    }
+    fs::rename(&old, &new).map_err(|e| format!("重命名失败 {old} → {new}: {e}"))
+}
+
+/// 侧栏「删除」：移到系统回收站（可从回收站恢复，同 Typora），不是直接抹掉
+#[tauri::command]
+fn delete_path(path: String) -> Result<(), String> {
+    trash::delete(&path).map_err(|e| format!("删除失败 {path}: {e}"))
+}
+
+/// 递归收集目录下的 Markdown/文本文件（「快速打开」的文件索引）：
+/// 跳过隐藏目录与 node_modules；5000 条封顶兜底（个人自用目录到不了）。
+#[tauri::command]
+fn list_markdown_files(root: String) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    let mut stack = vec![PathBuf::from(&root)];
+    while let Some(dir) = stack.pop() {
+        let entries = match fs::read_dir(&dir) {
+            Ok(e) => e,
+            Err(_) => continue, // 权限不够的目录跳过，不让整次索引失败
+        };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                continue;
+            }
+            if p.is_dir() {
+                if name != "node_modules" {
+                    stack.push(p);
+                }
+            } else {
+                let ext = p
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if matches!(ext.as_str(), "md" | "markdown" | "mkd" | "txt") {
+                    out.push(p.to_string_lossy().into_owned());
+                    if out.len() >= 5000 {
+                        out.sort();
+                        return Ok(out);
+                    }
+                }
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
 /// 崩溃恢复快照：未保存的正文 + 对应文件路径（未命名文档为 None）
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Snapshot {
@@ -314,6 +370,45 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn rename_path_renames_and_refuses_overwrite() {
+        let dir = std::env::temp_dir().join(format!("inkmark-rename-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.md"), "x").unwrap();
+        fs::write(dir.join("b.md"), "y").unwrap();
+        let a = dir.join("a.md").to_string_lossy().into_owned();
+        let b = dir.join("b.md").to_string_lossy().into_owned();
+        let c = dir.join("c.md").to_string_lossy().into_owned();
+        // 目标已存在：拒绝，不覆盖
+        assert!(rename_path(a.clone(), b).is_err());
+        assert_eq!(fs::read_to_string(dir.join("a.md")).unwrap(), "x");
+        // 正常改名
+        rename_path(a, c).unwrap();
+        assert!(!dir.join("a.md").exists());
+        assert_eq!(fs::read_to_string(dir.join("c.md")).unwrap(), "x");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn list_markdown_files_recurses_and_skips_hidden() {
+        let dir = std::env::temp_dir().join(format!("inkmark-list-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        fs::create_dir_all(dir.join(".git")).unwrap();
+        fs::create_dir_all(dir.join("node_modules")).unwrap();
+        fs::write(dir.join("a.md"), "x").unwrap();
+        fs::write(dir.join("sub").join("b.md"), "x").unwrap();
+        fs::write(dir.join(".git").join("c.md"), "x").unwrap();
+        fs::write(dir.join("node_modules").join("d.md"), "x").unwrap();
+        fs::write(dir.join("e.png"), "x").unwrap();
+        let files = list_markdown_files(dir.to_string_lossy().into()).unwrap();
+        assert_eq!(files.len(), 2);
+        assert!(files.iter().any(|f| f.ends_with("a.md")));
+        assert!(files.iter().any(|f| f.ends_with("b.md")));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     fn read_dir_tree_shows_dirs_first_and_filters_unsupported() {
         let dir = std::env::temp_dir().join(format!("inkmark-tree-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -683,7 +778,10 @@ pub fn run() {
             read_file_base64,
             write_base64_file,
             search_in_folder,
-            export_pdf
+            export_pdf,
+            list_markdown_files,
+            rename_path,
+            delete_path
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
