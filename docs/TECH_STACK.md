@@ -9,7 +9,7 @@
 ```
 ┌─────────────────────────────────────────┐
 │  Web 前端（WebView 渲染）                │
-│  React 18 + Vite + TypeScript           │
+│  React 19 + Vite + TypeScript           │
 │  ├─ Milkdown（ProseMirror WYSIWYG 编辑） │
 │  ├─ 大纲 / 状态栏 / 对话框等 UI 组件      │
 │  └─ 主题系统（CSS 变量）                 │
@@ -52,7 +52,7 @@
 
 **版本锁定**：Milkdown 7.x（当前稳定大版本）。
 
-### 2.3 前端框架：React 18 + TypeScript
+### 2.3 前端框架：React 19 + TypeScript
 
 文件树、大纲、对话框、设置面板等 UI 组件用 React 开发效率最高。Milkdown 与框架无耦合，仅在 React 组件中挂载。
 
@@ -61,10 +61,11 @@
 | 用途 | 选择 | 说明 |
 |---|---|---|
 | Markdown 解析 | remark（Milkdown 内置） | 不额外引入 markdown-it |
-| 代码高亮 | prism.js | Milkdown 官方 preset-prism |
-| 构建 | Vite 5 | Tauri 官方推荐模板 |
-| 图标 | lucide-react | 轻量 |
-| 状态 | React 内置（useState/context） | MVP 不引 Redux/Zustand |
+| 代码块高亮 | CodeMirror 6 的 `@codemirror/language-data` | 在代码块内编辑 + 懒加载 143 种语言；早期计划里的 prism.js 预览面板实测会让代码块失去编辑态，已弃用 |
+| Markdown 渲染次要工具 | html2canvas | 只用于「导出图片」，动态 import 不进主包 |
+| 构建 | Vite 8 | Tauri 官方推荐模板 |
+| 图标 | 手写内联 SVG | 不引图标库（Typora 那边是它的图标字体；要不要引入待评估，见 parity 文档第 7 节） |
+| 状态 | React 内置（useState/useRef/useContext） | 不引 Redux/Zustand |
 
 ### 2.5 前后端职责边界（关键设计）
 
@@ -112,24 +113,18 @@ read_dir_tree(root) -> FileNode[]        // 二期文件树
 
 ## 4. 项目目录结构
 
-```
-md-editor/
-├── docs/                    # 本文档集
-├── src/                     # 前端
-│   ├── main.tsx
-│   ├── App.tsx
-│   ├── editor/              # Milkdown 封装
-│   │   ├── milkdownInstance.ts
-│   │   └── plugins/         # 自定义插件（图片粘贴等）
-│   ├── components/          # 大纲、状态栏、对话框
-│   ├── ipc/                 # Tauri command 封装
-│   └── styles/              # 主题 CSS 变量
-├── src-tauri/               # Rust 后端
-│   ├── src/main.rs
-│   ├── src/commands/        # fs.rs, dialog.rs, recent.rs
-│   ├── tauri.conf.json
-│   └── Cargo.toml
+> 实际的目录与文件职责见 **`AGENTS.md` 第 3 节**（那张表跟代码同步维护）；这里只列顶层：
+
+```text
+inkmark/
+├── AGENTS.md                # 项目记忆（约定 / 坑 / 当前状态）—— 会话开始先读它
+├── docs/                    # 文档集：PRD / ROADMAP / TECH_STACK / TYPORA_PARITY / REGRESSION / BUILD
+├── src/                     # 前端：App.tsx 状态中枢 + editor/ + ipc/ + 各面板组件
+├── src-tauri/               # Rust：src/lib.rs（文件 IO 等命令）+ src/menu.rs（原生菜单）
+├── src/typora/              # Typora 的专有 CSS/字体/图案（勿公开分发）
 ├── index.html
 ├── package.json
 └── tsconfig.json
 ```
+
+（早期计划里写的 `editor/milkdownInstance.ts`、`components/`、`styles/`、`src-tauri/src/commands/` 这些**从未按那个结构落地**，已删掉以免误导。）

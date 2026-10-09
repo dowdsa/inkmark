@@ -8,21 +8,20 @@ npm run tauri dev
 
 ## Windows 安装包（Linux 上交叉编译）
 
-一次性环境（本机已完成）：
+一次性环境（本机已完成，**2026-10-09 实测修正过**）：
 
 ```bash
 rustup target add x86_64-pc-windows-msvc
 cargo install cargo-xwin
 apt-get install -y llvm clang nsis
-ln -sf /usr/lib/llvm-14/bin/llvm-rc /usr/local/bin/llvm-rc
-# Ubuntu 无 clang-cl，用 driver-mode 包装
-echo '#!/bin/sh' > /usr/local/bin/clang-cl && echo 'exec clang --driver-mode=cl "$@"' >> /usr/local/bin/clang-cl && chmod +x /usr/local/bin/clang-cl
-# Ubuntu 的 nsis 缺 3.09+ 头文件，用 tauri 官方 NSIS 覆盖 Include/
-curl -sL -o /tmp/nsis.zip https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.11/nsis-3.11.zip
-unzip -q -o /tmp/nsis.zip -d /tmp && cp -r /tmp/nsis-3.11/Include/* /usr/share/nsis/Include/
-# bundler 硬编码找 makensis.exe
-ln -sf /usr/bin/makensis /usr/local/bin/makensis.exe
+ln -sf /usr/bin/makensis /usr/local/bin/makensis.exe    # bundler 硬编码找 makensis.exe
 ```
+
+> 本文档以前还写过三步，实测**都不需要**，已删：
+> ① 给 `llvm-rc` 建软链 —— llvm 18 自带 `/usr/bin/llvm-rc`；
+> ② 写 `clang-cl` 的 driver-mode 包装脚本 —— 链接走 `lld-link`，没用到 clang-cl；
+> ③ 用 tauri 官方 nsis-3.11 覆盖 `/usr/share/nsis/Include/` —— Ubuntu 24.04 的 nsis 3.09 直接能用。
+> 编译日志里会有 `clang-cl ... exit status: 1` 的警告（`cc` crate 探测编译器家族失败），**不影响产物**。
 
 之后每次打包（一条命令，编译完自动把安装包投递到 D:\临时文件）：
 
