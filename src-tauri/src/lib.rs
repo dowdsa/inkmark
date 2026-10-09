@@ -15,29 +15,185 @@ fn set_dirty(state: tauri::State<DirtyState>, dirty: bool) {
     }
 }
 
-/// 读文件为 UTF-8 文本：剥 BOM；非 UTF-8 时按 GB18030 兜底（Windows 记事本 ANSI 中文）
-#[tauri::command]
-fn read_file(path: String) -> Result<String, String> {
-    let bytes = fs::read(&path).map_err(|e| format!("读取失败 {path}: {e}"))?;
-    if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        return Ok(String::from_utf8_lossy(&bytes[3..]).into_owned());
-    }
-    if let Ok(s) = std::str::from_utf8(&bytes) {
-        return Ok(s.to_string());
-    }
-    let (cow, _, _) = encoding_rs::GB18030.decode(&bytes);
-    Ok(cow.into_owned())
+#[derive(serde::Serialize)]
+struct FileContent {
+    content: String,
+    /// 修改时间（毫秒，UNIX 纪元），供「文件被外部修改」检测用
+    mtime: u64,
 }
 
-/// 原子写：先写同目录临时文件再 rename，避免写一半崩溃损坏原文件
+/// 文件修改时间（毫秒）。毫秒粒度足够：外部工具用纳秒级同毫秒重写的概率可忽略
+fn file_mtime(path: &str) -> Result<u64, String> {
+    let modified = fs::metadata(path)
+        .map_err(|e| format!("读取文件信息失败 {path}: {e}"))?
+        .modified()
+        .map_err(|e| format!("读取修改时间失败 {path}: {e}"))?;
+    Ok(modified
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0))
+}
+
+/// 读文件为 UTF-8 文本：剥 BOM；非 UTF-8 时按 GB18030 兜底（Windows 记事本 ANSI 中文）
 #[tauri::command]
-fn write_file(path: String, content: String) -> Result<(), String> {
+fn read_file(path: String) -> Result<FileContent, String> {
+    // mtime 在读之前取：若读的过程中文件被改，宁可下轮再判一次，也不要漏掉外部修改
+    let mtime = file_mtime(&path)?;
+    let bytes = fs::read(&path).map_err(|e| format!("读取失败 {path}: {e}"))?;
+    let content = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        String::from_utf8_lossy(&bytes[3..]).into_owned()
+    } else if let Ok(s) = std::str::from_utf8(&bytes) {
+        s.to_string()
+    } else {
+        encoding_rs::GB18030.decode(&bytes).0.into_owned()
+    };
+    Ok(FileContent { content, mtime })
+}
+
+/// 文件当前修改时间；文件不存在/不可读时返回 None
+#[tauri::command]
+fn stat_mtime(path: String) -> Option<u64> {
+    file_mtime(&path).ok()
+}
+
+/// 原子写：先写同目录临时文件再 rename，避免写一半崩溃损坏原文件。返回新的 mtime
+#[tauri::command]
+fn write_file(path: String, content: String) -> Result<u64, String> {
     let tmp = format!("{path}.inkmark-tmp");
     fs::write(&tmp, &content).map_err(|e| format!("写入失败 {path}: {e}"))?;
     fs::rename(&tmp, &path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         format!("保存失败 {path}: {e}")
-    })
+    })?;
+    file_mtime(&path)
+}
+
+/// 文件树节点：文件夹懒加载，展开时前端再读一层
+#[derive(serde::Serialize)]
+struct FileNode {
+    name: String,
+    path: String,
+    is_dir: bool,
+    /// 是否可能有子项（文件夹）
+    has_sub: bool,
+}
+
+/// 自然排序（Typora 默认「自然排序（升序）」）：数字段按数值比，不按字符
+fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let (mut ai, mut bi) = (0, 0);
+    let (ab, bb) = (a.as_bytes(), b.as_bytes());
+    while ai < ab.len() && bi < bb.len() {
+        let (ca, cb) = (ab[ai], bb[bi]);
+        if ca.is_ascii_digit() && cb.is_ascii_digit() {
+            let (a0, b0) = (ai, bi);
+            while ai < ab.len() && ab[ai].is_ascii_digit() {
+                ai += 1;
+            }
+            while bi < bb.len() && bb[bi].is_ascii_digit() {
+                bi += 1;
+            }
+            let na: u64 = a[a0..ai].parse().unwrap_or(0);
+            let nb: u64 = b[b0..bi].parse().unwrap_or(0);
+            if na != nb {
+                return na.cmp(&nb);
+            }
+        } else {
+            let (la, lb) = (ca.to_ascii_lowercase(), cb.to_ascii_lowercase());
+            if la != lb {
+                return la.cmp(&lb);
+            }
+            ai += 1;
+            bi += 1;
+        }
+    }
+    (ab.len() - ai).cmp(&(bb.len() - bi))
+}
+
+/// 读一层目录：文件夹在前、文件在后，各按自然排序；只显示文件夹和 Typora 支持的文本文件
+#[tauri::command]
+fn read_dir_tree(path: String) -> Result<Vec<FileNode>, String> {
+    let entries = fs::read_dir(&path).map_err(|e| format!("读取目录失败 {path}: {e}"))?;
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue; // .git 等隐藏项
+        }
+        let is_dir = p.is_dir();
+        let ext = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        // 同 Typora：文件夹 + Markdown/文本文件
+        if !is_dir && !matches!(ext.as_str(), "md" | "markdown" | "mkd" | "txt") {
+            continue;
+        }
+        out.push(FileNode {
+            name,
+            path: p.to_string_lossy().into_owned(),
+            is_dir,
+            has_sub: is_dir,
+        });
+    }
+    out.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| natural_cmp(&a.name, &b.name)));
+    Ok(out)
+}
+
+/// 崩溃恢复快照：未保存的正文 + 对应文件路径（未命名文档为 None）
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Snapshot {
+    path: Option<String>,
+    content: String,
+}
+
+fn snapshot_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("无法定位配置目录: {e}"))?;
+    // 放配置目录而不是系统临时目录：临时目录可能被系统清理，那样崩溃恢复就白做了
+    Ok(dir.join("snapshot.json"))
+}
+
+fn write_snapshot_file(file: &PathBuf, snap: &Snapshot) -> Result<(), String> {
+    if let Some(parent) = file.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
+    }
+    fs::write(file, serde_json::to_vec(snap).unwrap())
+        .map_err(|e| format!("写入快照失败: {e}"))
+}
+
+fn read_snapshot_file(file: &PathBuf) -> Option<Snapshot> {
+    fs::read_to_string(file)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+}
+
+#[tauri::command]
+fn write_snapshot(
+    app: tauri::AppHandle,
+    path: Option<String>,
+    content: String,
+) -> Result<(), String> {
+    write_snapshot_file(&snapshot_file(&app)?, &Snapshot { path, content })
+}
+
+#[tauri::command]
+fn read_snapshot(app: tauri::AppHandle) -> Option<Snapshot> {
+    snapshot_file(&app)
+        .ok()
+        .and_then(|file| read_snapshot_file(&file))
+}
+
+#[tauri::command]
+fn clear_snapshot(app: tauri::AppHandle) -> Result<(), String> {
+    let file = snapshot_file(&app)?;
+    if file.exists() {
+        fs::remove_file(&file).map_err(|e| format!("删除快照失败: {e}"))?;
+    }
+    Ok(())
 }
 
 fn recent_file_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -116,7 +272,7 @@ mod tests {
         let mut bom = vec![0xEF, 0xBB, 0xBF];
         bom.extend_from_slice("# \u{6807}\u{9888}".as_bytes());
         fs::write(&path, bom).unwrap();
-        assert_eq!(read_file(path.clone()).unwrap(), "# \u{6807}\u{9888}");
+        assert_eq!(read_file(path.clone()).unwrap().content, "# \u{6807}\u{9888}");
         fs::remove_file(&path).unwrap();
     }
 
@@ -126,8 +282,88 @@ mod tests {
         // "中文内容" 的 GBK 编码字节
         let gbk = [0xD6, 0xD0, 0xCE, 0xC4, 0xC4, 0xDA, 0xC8, 0xDD];
         fs::write(&path, gbk).unwrap();
-        assert_eq!(read_file(path.clone()).unwrap(), "\u{4e2d}\u{6587}\u{5185}\u{5bb9}");
+        assert_eq!(
+            read_file(path.clone()).unwrap().content,
+            "\u{4e2d}\u{6587}\u{5185}\u{5bb9}"
+        );
         fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn read_and_write_report_same_mtime_and_stat_tracks_existence() {
+        let path = tmp_path("mtime");
+        let written = write_file(path.clone(), "v1".into()).unwrap();
+        assert_eq!(read_file(path.clone()).unwrap().mtime, written);
+        assert_eq!(stat_mtime(path.clone()), Some(written));
+        fs::remove_file(&path).unwrap();
+        // 文件被外部删除后必须能区分“没有这个文件”，否则外部修改检测会误判
+        assert_eq!(stat_mtime(path.clone()), None);
+        assert!(read_file(path).is_err());
+    }
+
+    #[test]
+    fn natural_sort_puts_numbers_in_value_order() {
+        let mut names = vec!["1.md", "10.md", "2.md", "B.md", "a.md"];
+        names.sort_by(|a, b| natural_cmp(a, b));
+        assert_eq!(names, vec!["1.md", "2.md", "10.md", "a.md", "B.md"]);
+        // 相同数字段时按字符
+        assert_eq!(natural_cmp("abc", "abd"), std::cmp::Ordering::Less);
+    }
+
+    #[test]
+    fn read_dir_tree_shows_dirs_first_and_filters_unsupported() {
+        let dir = std::env::temp_dir().join(format!("inkmark-tree-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        fs::create_dir_all(dir.join(".git")).unwrap();
+        fs::write(dir.join("2.md"), "x").unwrap();
+        fs::write(dir.join("10.md"), "x").unwrap();
+        fs::write(dir.join("notes.txt"), "x").unwrap();
+        fs::write(dir.join("image.png"), "x").unwrap();
+
+        let nodes = read_dir_tree(dir.to_string_lossy().into()).unwrap();
+        let names: Vec<&str> = nodes.iter().map(|n| n.name.as_str()).collect();
+        // 文件夹在前；.git 藏掉；png 不显示；数字按值排序（2 在 10 前）
+        assert_eq!(names, vec!["sub", "2.md", "10.md", "notes.txt"]);
+        assert!(nodes[0].is_dir && nodes[0].has_sub);
+        assert!(!nodes[1].is_dir && !nodes[1].has_sub);
+
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn snapshot_roundtrip_and_missing_is_none() {
+        let file = std::env::temp_dir().join(format!(
+            "inkmark-snapshot-{}.json",
+            std::process::id()
+        ));
+        let _ = fs::remove_file(&file);
+        assert!(read_snapshot_file(&file).is_none());
+
+        write_snapshot_file(
+            &file,
+            &Snapshot {
+                path: Some("/tmp/a.md".into()),
+                content: "未保存的内容".into(),
+            },
+        )
+        .unwrap();
+        let back = read_snapshot_file(&file).unwrap();
+        assert_eq!(back.path.as_deref(), Some("/tmp/a.md"));
+        assert_eq!(back.content, "未保存的内容");
+
+        // 未命名文档：path 为 None 也要能存回来
+        write_snapshot_file(
+            &file,
+            &Snapshot {
+                path: None,
+                content: "新文档".into(),
+            },
+        )
+        .unwrap();
+        assert!(read_snapshot_file(&file).unwrap().path.is_none());
+
+        fs::remove_file(&file).unwrap();
     }
 
     #[test]
@@ -185,9 +421,14 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             read_file,
             write_file,
+            stat_mtime,
+            read_dir_tree,
             get_recent_files,
             push_recent_file,
             save_image,
+            write_snapshot,
+            read_snapshot,
+            clear_snapshot,
             set_dirty
         ])
         .run(tauri::generate_context!())

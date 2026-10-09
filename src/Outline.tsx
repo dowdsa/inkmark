@@ -3,17 +3,20 @@ import { useMemo, useState } from 'react'
 export interface Heading {
   level: number
   text: string
+  /** 1-based 行号，供源码模式定位用 */
+  line: number
 }
 
 /** 从 markdown 源文本提取标题（跳过代码围栏内的 #） */
 export function parseHeadings(markdown: string): Heading[] {
   const headings: Heading[] = []
+  const lines = markdown.split('\n')
   let inFence = false
-  for (const line of markdown.split('\n')) {
-    if (/^\s*(```|~~~)/.test(line)) inFence = !inFence
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*(```|~~~)/.test(lines[i])) inFence = !inFence
     if (inFence) continue
-    const m = /^(#{1,6})\s+(.*)$/.exec(line)
-    if (m) headings.push({ level: m[1].length, text: m[2].trim() })
+    const m = /^(#{1,6})\s+(.*)$/.exec(lines[i])
+    if (m) headings.push({ level: m[1].length, text: m[2].trim(), line: i + 1 })
   }
   return headings
 }
@@ -51,9 +54,7 @@ export function Outline({ content, onJump }: OutlineProps) {
   })
 
   return (
-    <aside className="outline-panel">
-      <div className="outline-title">大纲</div>
-      <div className="outline-list">
+    <div className="outline-list">
         {visible.map(({ heading, index }) => (
           <div
             key={index}
@@ -78,8 +79,7 @@ export function Outline({ content, onJump }: OutlineProps) {
             </span>
             <span className="outline-text">{heading.text}</span>
           </div>
-        ))}
-      </div>
-    </aside>
+      ))}
+    </div>
   )
 }

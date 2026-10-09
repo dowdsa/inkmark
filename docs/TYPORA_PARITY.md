@@ -1,0 +1,173 @@
+# Typora 1:1 复刻对照表
+
+> **参照物**：本机 `/mnt/d/Typora/`（Windows 版 **Typora 35.6.0**，Electron，UI 全是明文）。
+> 这是唯一的权威参照，不是截图、不是文档、不是印象。改动 UI 前先来这里对照。
+>
+> 关键参照文件：
+>
+> | 文件 | 内容 |
+> |---|---|
+> | `resources/window.html` | 整个窗口外壳的 DOM（386 行，含全部 id/class） |
+> | `resources/style/window.css` | 外壳样式（标题栏/侧栏/状态栏尺寸与颜色） |
+> | `resources/style/base-control.css` | 控件与 CSS 变量（`--sidebar-width: 270px` 等） |
+> | `resources/style/themes/github.css` 等 | 内置主题（5 个：github / newsprint / night / pixyll / whitey） |
+> | `resources/style/typora-icon/style.css` | Typora 自己的图标字体（按钮用的 ty-* 图标） |
+> | `resources/locales/zh-Hans.lproj/{Menu,Front,Panel}.json` | 简体中文文案（**菜单/面板文案一律照抄这里**） |
+> | `resources/appsrc/window/frame.js` | 外壳逻辑（1.6MB 压缩，查细节时才翻） |
+> | `resources/conf.default.json` | 全部偏好项默认值 |
+
+## 1. 窗口外壳结构（照抄 `window.html`）
+
+```html
+<body class="typora-node native-window">
+  <header>
+    <div id="toc-dropmenu">…</div>              <!-- 大纲下拉（另一处入口） -->
+    <div id="typora-sidebar">…</div>            <!-- 侧边栏：tabs + 内容 + footer -->
+    <div id="top-titlebar">…</div>              <!-- 标题栏 -->
+    <div id="megamenu-menu-sidebar">…</div>     <!-- ☰ 弹出的菜单面板 -->
+  </header>
+  <content>
+    <div id="md-searchpanel">…</div>            <!-- 查找替换条 -->
+    <div id="typora-quick-open">…</div>         <!-- Ctrl+P 快速打开 -->
+    <div id="write">…</div>                     <!-- 编辑区 -->
+  </content>
+  <div id="ty-top-placeholder"></div>
+  <footer class="ty-footer">…</footer>          <!-- 状态栏 -->
+</body>
+```
+
+注意：**Typora 没有传统菜单栏**（File/Edit/… 那条）。菜单在 `#megamenu-menu-sidebar` 里，由标题栏左上角的 ☰ 展开；macOS 上才走系统菜单栏。
+
+## 2. 尺寸与颜色（来自 `window.css` / `base-control.css`）
+
+| 元素 | 值 |
+|---|---|
+| `#top-titlebar` | `height: 24px`，`position: absolute`，`-webkit-app-region: drag` |
+| `.title-text` | `font-size: 12px`，灰色，`padding-top: 4px; padding-right: 10px`，`flex: 1`，溢出省略；未保存标记是右上角 `content: "*"` 伪元素 |
+| `#typora-sidebar` | `width: var(--sidebar-width)` = **270px**，`position: fixed`，`left` 过渡 `.3s` |
+| `.info-panel-tab`（侧栏 tab） | `width: 84px`，居中，`line-height: 2.4`，`margin-top: 18px`，`opacity: .8` |
+| `.ty-footer`（状态栏） | `height: 28px`（窄屏 30px），`font-size: 12px`，`padding: 2px 4px 2px 0`，`border-top: 1px solid #ddd` |
+| `#outline-btn`（状态栏里的侧栏开关） | `min-width: 30px`，`opacity: .75`，`color: #555`，`font-size: 13px` |
+| `#footer-word-count` | 右对齐，`opacity: .75`，`padding: 0 12px`，`cursor: pointer` |
+| 主题变量（github 亮色） | `--side-bar-bg-color: #fafafa`，`--control-text-color: #777`，`--item-hover-bg-color: #E6F0FE`，`--text-color`、`--bg-color` 等见主题文件 |
+
+## 3. 按钮布局（用户明确要求对齐的部分）
+
+### 3.1 标题栏 `#top-titlebar`
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│ ☰  文件名.md                            ─  □  ✕           │  24px
+└──────────────────────────────────────────────────────────────┘
+  ↑ #w-menu-btn（三条杠）                    ↑ #w-traffic-lights
+    #title-text（12px 灰）                     #w-min / #w-max / #w-restore / #w-close
+```
+- 左：`#w-titlebar-left` = `#w-menu-btn`（Typora 特有：3 个 `<span class="ty-menu-btn-area-sub">` 组成的三条杠）+ `#title-text`
+- 右：`#w-traffic-lights` = 最小化 / 最大化（`#w-max`，最大化后变 `#w-restore`）/ 关闭
+- 额外按钮（Windows 上默认不显示）：`#w-full`（全屏）、`#w-pin`/`#w-unpin`（置顶）
+- **没有**大纲按钮、**没有**源码按钮 —— 那些在状态栏和菜单里
+
+### 3.2 状态栏 `footer.ty-footer`
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│ ◉❯   退出源代码模式                     12 词 ⌄            │  28px
+└──────────────────────────────────────────────────────────────┘
+  ↑ #outline-btn：侧边栏开关（圆圈 + 箭头，三态图标）   ↑ #footer-word-count：点击展开统计面板
+  ↑ #toggle-sourceview-btn：仅源码模式显示
+  ↑ #toggle-focus-mode-btn / #toggle-typewriter-mode-btn：隐藏，窄屏时通过 #footer-more-btn 展开
+    #footer-word-count-info 展开内容：分钟 / 行 / 词 / 字符（总计 + 选中部分）
+```
+中文文案（`Panel.json`）：字数统计 / 分钟 / 行 / 词 / 字符 / 总计 / 选中部分。
+
+### 3.3 ☰ 菜单面板 `#megamenu-menu-sidebar`
+
+顺序照抄，中间三条分隔线：
+
+```
+新建 / 打开 / 保存（已保存） / 另存为
+────
+导出 / 打印
+────
+主题 / 偏好设置 / 关于
+────
+关闭
+```
+- 每项左侧是 Font Awesome 图标（`fa-file-o` / `fa-folder-open-o` / `fa-save` / `fa-check-circle-o` / `fa-paste` / `fa-share-square-o` / `fa-print` / `fa-magic` / `fa-cog` / `fa-question-circle` / `fa-power-off`）
+- 面板顶部有 `#megamenu-back-btn`（返回箭头）+ 标题，子面板（主题/偏好设置）从右侧推入
+- 文案来自 `Menu.json`：新建 / 打开 / 保存 / 已保存 / 另存为 / 导出 / 打印 / 主题 / 偏好设置 / 关于 / 关闭
+
+### 3.4 侧边栏 `#typora-sidebar`
+
+Tab（Windows/Linux 版布局，`info-panel-tab`）：左边一个「文件」，右边「大纲」「查找」。
+
+```
+┌────────────────────────────┐
+│ 文件            大纲  查找  │  .info-panel-tab 84px
+├────────────────────────────┤
+│                            │
+│  内容：文件树 / 大纲 / 查找结果 │  #sidebar-content
+│                            │
+├────────────────────────────┤
+│ ＋              ⚙    ⋮  ⇄  │  #ty-sidebar-footer
+└────────────────────────────┘
+```
+- footer 左侧：`#sidebar-new-file-btn`（新建文件，`ty-add`）、`#unpin-outline-btn`（关闭大纲视图）
+- footer 右侧：`#sidebar-menu-btn`（打开文件夹…，点击出 `#sidebar-files-menu`：操作 / 新建文件 / 查找 / 在 Finder 中显示 / 打开文件夹… / 刷新 / 排序 / 最近使用的目录 / 目录）、`#switch-file-list-btn`（切换列表／树视图）
+- 空态文案：`没有打开的文件夹`、`大纲内容为空`、`加载中`
+- 侧栏可拖拽调宽：`#typora-sidebar-resizer`
+
+## 4. 当前 inkmark 的差距
+
+| 区域 | Typora | inkmark 现状 | 要做 |
+|---|---|---|---|
+| 标题栏 | 24px，☰ + 12px 灰标题 + 最小化/最大化/关闭 | 40px 自绘栏，☰ + 居中标题 + 大纲按钮 + 窗口按钮 | 改成 Typora 结构/尺寸，**去掉标题栏里的大纲按钮** |
+| 菜单 | ☰ 展开左侧滑入面板（11 项 + 3 分隔线） | ☰ 展开小下拉（新建/打开/大纲/源码模式/自动保存/最近文件） | 换成 Typora 面板结构与文案 |
+| 状态栏 | 28px，左：侧栏开关 + 源码模式提示；右：`N 词` + 可展开统计 | 左：`N 字`；右：`N 字符 · N 行 · 模式` | 按 Typora 重排，统计进展开面板 |
+| 侧边栏 | 270px，文件/大纲/查找 三 tab + footer | 只有常驻大纲面板（无 tab、无 footer） | 加 tab 骨架与 footer |
+| 图标 | Typora 自带图标字体 + Font Awesome 4.1 | 手写内联 SVG | 先用手写 SVG 对齐形状，图标字体另议 |
+| 主题 | 5 个内置主题 + 用户主题 | 一套 CSS 变量（亮色） | 二期，按主题文件逐个还原 |
+| 查找替换 | 顶部 `#md-searchpanel` + 侧栏全局搜索 | 无 | 二期 |
+| 快速打开 | `Ctrl+P` 面板 | 无 | 二期 |
+
+## 5. 迭代顺序（每步都保持可用）
+
+1. ✅ **窗口外壳（2026-10-09 完成）**：标题栏（24px + 三条杠 + 12px 灰标题 + 窗口按钮）、状态栏（28px + 左侧栏开关 + 右字数面板）、☰ 菜单面板（240px 左滑、条目顺序/文案/图标与参照一致，未实现项禁用）。侧边栏骨架（270px + 文件/大纲/查找 tab + footer）一并做了。
+   实测已对齐：标题栏 24px / 标题 12px 灰 / 标题栏内图标 4 个（无大纲·源码按钮）/ 状态栏 28px / 侧栏 270px #fafafa / tab 84px / 菜单面板 240px / 状态栏字数在右侧且为「N 词」
+   本轮未做/偏离：图标是手写 SVG 近似（未用 Typora 图标字体）；侧栏不能拖宽（`#typora-sidebar-resizer`）；菜单子面板没有右侧内容区（`.megamenu-content`）；查找 tab、文件树内容未实现（文件 tab 暂以最近文件代替）
+2. ◐ **侧边栏补完（2026-10-09 做了大半）**：
+   - ✅ 文件树：`read_dir_tree`（Rust，一层懒加载、文件夹在前、自然排序（Typora 默认「自然排序」）、隐藏项与不支持的类型过滤）、展开/折叠再读一层、点击文件打开；**打开文件时父文件夹自动加载**（同 Typora）；DOM 结构照 `file-library-node` 模板（data-path/data-has-sub/file-node-open-state/file-node-icon/file-node-title/file-node-children）
+   - ✅ 侧栏菜单 `#sidebar-files-menu`：操作 / 新建文件 / 打开文件夹… / 在文件管理器中显示（opener 插件 revealItemInDir）/ 刷新 / 排序（自然排序升序，暂只读展示）
+   - ✅ 拖宽：`#typora-sidebar-resizer`，170–480px，localStorage 持久化
+   - ✅ File → 打开文件夹：`openFolderDialog`（directory: true）
+   - ❌ 全局搜索（侧栏查找 tab）：未实现，tab 里是「全局搜索未实现」占位
+   - ❌ 排序切换（按名称/日期/创建）、新建文件/文件夹（落盘）、重命名/删除：未实现
+3. **菜单功能补齐**：主题列表、偏好设置面板（完整项）、导出、打印、关于
+4. **编辑区功能**：查找替换（`#md-searchpanel`）、快速打开（Ctrl+P）、专注模式、打字机模式、数学公式、mermaid、脚注、目录
+5. **主题系统**：按 `style/themes/` 逐套还原
+
+## 6. 样式已直接采用 Typora 的 CSS（2026-10-09）
+
+用户要求"严格按照 Typora 的样式"，所以不再手写近似样式，**直接拷贝 Typora 的样式表**到 `src/typora/`：
+`base.css`（排版+变量）、`base-control.css`（控件）、`window.css`（外壳）、`megamenu.css`（菜单）、
+`codemirror.css`、`themes/github.css`，在 `main.tsx` 里按 window.html 的 link 顺序引入（在 App.css 之前）。
+
+配套改动（都是照 Typora 的定位模型）：
+- 编辑区根挂 **`id="write"`**（`<div id="write"><Milkdown/></div>`）——base.css 与主题的全部排版挂在 `#write` 上，实测 max-width 860px / margin 0 auto / padding 30px 全部来自主题原值
+- 根元素带 Typora 的 body 状态类：`typora-node` / `no-collapse-outline` / **`pin-outline`**（不加它侧栏不显示！显示条件是 `.typora-node.pin-outline:not(.megamenu-opened):not(.typora-sourceview-on) #typora-sidebar`）/ **`show-footer`**（不加状态栏 display:none）/ `megamenu-opened` / `typora-sourceview-on` / `active-tab-*`
+- **不要带 `native-window`**：那条规则会 `#top-titlebar{display:none}`（Typora 的 native-window 模式是系统标题栏）
+- App.css 里删掉了全部手写外壳与排版，只留：`:root`（把我们的变量**别名到 Typora 的变量**，主题切换自动跟随）、`.typora-content`/`.ty-header`（Typora 的 `content` 元素选择器搬到 class 上，因为 React 的 JSX 类型不认 `<content>` 标签）、错误条、弹窗、任务勾选框、代码块组件工具条、`.source-editor`
+
+实测对齐（探针量 computed style/rect）：标题栏 x=270 宽 930 高 24；状态栏 x=270 高 30 fixed 底部；侧栏 270px #fafafa fixed；content absolute top0 bottom25px；`#write` max-width 860px；`--sidebar-width:270px`、`--side-bar-bg-color:#fafafa`、`--text-color:#333`、html 16px（**github.css 主题自己的规则，是正确值**，别拿 base.css 的 14px 默认值去"修"它）。
+
+## 7. 规矩
+
+- 文案一律查 `locales/zh-Hans.lproj/*.json`，不要自己意译（例：状态栏是「N 词」不是「N 字」；侧栏空态是「没有打开的文件夹」）
+- 尺寸/颜色一律用 `src/typora/` 里的原版 CSS，不要在 App.css 里给像素值覆盖
+- 功能没实现的菜单项**禁用 + 标注未实现**，不要做成点了没反应的假按钮
+- 图标先按 Typora 的形状手写 SVG；要不要直接引入它的图标字体再评估（它是 Typora 的专有资源）
+
+## 8. 许可注意
+
+`src/typora/` 下是 **Typora 的专有资源**（未开源）。仅限本人自用，**这个仓库不要公开/分发**；
+若要公开，得把这批 CSS 换成自己写的或 OFL 授权的主题（比如参照 github.css 的值手写一份）。

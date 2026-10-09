@@ -1,18 +1,17 @@
 :root {
-  --bg: #ffffff;
-  --bg-bar: #f7f8fa;
+  /* 桥接 Typora 的变量（base.css 定义 --bg-color/--text-color 等，github.css 定义主题色）：
+     这里只留别名，让后续规则与主题切换自动跟随 Typora 的调色板 */
+  --bg: var(--bg-color);
+  --text: var(--text-color);
+  --text-dim: var(--control-text-color, #777);
+  --accent: #0366d6;
+  --hover: var(--item-hover-bg-color, #f0f1f3);
   --border: #e1e4e8;
   --border-light: #eaecef;
-  --text: #24292f;
-  --text-dim: #6a737d;
-  --accent: #0366d6;
-  --hover: #f0f1f3;
-  --code-bg: rgba(27, 31, 35, 0.05);
   --pre-bg: #f6f8fa;
-  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans",
-    "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
-  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo,
-    "Courier New", "Noto Sans Mono CJK SC", monospace;
+  --font-ui: 'Helvetica Neue', Helvetica, Arial, 'Segoe UI Emoji', 'SF Pro',
+    'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono: var(--monospace, Consolas, 'Noto Sans Mono CJK SC', monospace);
 }
 
 * {
@@ -26,11 +25,9 @@ body,
   margin: 0;
 }
 
+/* 字体/字号/颜色/背景交给 base.css（html{font-size:14px} + body{font-size:1rem}），不要在这里覆盖 */
 body {
-  font-family: var(--font-ui);
-  font-size: 16px;
-  color: var(--text);
-  background: var(--bg);
+  height: 100%;
   overflow: hidden;
 }
 
@@ -38,257 +35,8 @@ button {
   font-family: var(--font-ui);
 }
 
-.app {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-
-/* ── 标题栏（无边框自绘，Typora 式）── */
-.titlebar {
-  position: relative;
-  display: flex;
-  align-items: center;
-  height: 40px;
-  flex-shrink: 0;
-  background: var(--bg);
-  border-bottom: 1px solid var(--border-light);
-  -webkit-user-select: none;
-  user-select: none;
-  padding: 0 6px;
-}
-
-/* 拖拽层：铺满标题栏底部，按钮在其上方，互不干扰 */
-.titlebar-drag {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-}
-
-.titlebar > *:not(.titlebar-drag) {
-  z-index: 1;
-}
-
-.titlebar-title {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  font-size: 13px;
-  color: var(--text-dim);
-  max-width: 40%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.titlebar-right {
-  display: flex;
-  align-items: center;
-  align-self: stretch;
-  margin-left: auto;
-  gap: 2px;
-}
-
-.titlebar-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 28px;
-  border: none;
-  background: transparent;
-  color: var(--text-dim);
-  border-radius: 4px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.titlebar-icon:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.titlebar-icon.active {
-  color: var(--accent);
-}
-
-/* Windows 式窗口控制按钮 */
-.win-controls {
-  display: flex;
-  align-items: stretch;
-  align-self: stretch;
-  margin-right: -6px;
-}
-
-.win-controls button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 46px;
-  border: none;
-  background: transparent;
-  color: var(--text-dim);
-  cursor: default;
-}
-
-.win-controls button:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.win-controls button.close:hover {
-  background: #e81123;
-  color: #fff;
-}
-
-/* ── 菜单 ── */
-.file-menu {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.file-menu-dropdown {
-  position: absolute;
-  top: calc(100% + 2px);
-  left: 4px;
-  min-width: 230px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
-  padding: 5px;
-  z-index: 50;
-}
-
-.file-menu-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 24px;
-  padding: 5px 10px;
-  font-size: 13px;
-  border-radius: 4px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.file-menu-item:hover {
-  background: var(--hover);
-}
-
-.file-menu-key {
-  font-size: 12px;
-  color: var(--text-dim);
-}
-
-.file-menu-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 200px;
-}
-
-.file-menu-sep {
-  height: 1px;
-  background: var(--border-light);
-  margin: 5px 8px;
-}
-
-.file-menu-label {
-  font-size: 11px;
-  color: var(--text-dim);
-  padding: 4px 10px 2px;
-}
-
-/* ── 主体 ── */
-.body-row {
-  flex: 1;
-  display: flex;
-  overflow: hidden;
-}
-
-.editor-container {
-  flex: 1;
-  overflow-y: auto;
-}
-
-/* ── 大纲面板（Typora 侧栏）── */
-.outline-panel {
-  width: 250px;
-  flex-shrink: 0;
-  overflow-y: auto;
-  background: var(--bg-bar);
-  border-right: 1px solid var(--border-light);
-  padding: 10px 6px;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-.outline-title {
-  font-size: 11px;
-  color: var(--text-dim);
-  letter-spacing: 0.05em;
-  padding: 2px 10px 8px;
-}
-
-.outline-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  font-size: 13px;
-  border-radius: 4px;
-  cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.outline-item:hover {
-  background: var(--hover);
-}
-
-.outline-toggle {
-  visibility: hidden;
-  font-size: 10px;
-  color: var(--text-dim);
-  width: 12px;
-  text-align: center;
-  flex-shrink: 0;
-  transition: transform 0.1s;
-}
-
-.outline-toggle.has-children {
-  visibility: visible;
-}
-
-.outline-toggle.has-children:not(.closed) {
-  transform: rotate(90deg);
-}
-
-.outline-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* ── 状态栏（Typora 底栏）── */
-.statusbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  height: 26px;
-  padding: 0 12px;
-  font-size: 12px;
-  color: var(--text-dim);
-  background: var(--bg);
-  border-top: 1px solid var(--border-light);
-  flex-shrink: 0;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-/* ── 错误条 ── */
+/* ── 窗口外壳的尺寸/结构/文案全部由 Typora 的 window.css + megamenu.css 提供（src/typora/），
+   我们只补 inkmark 自己的东西：错误条、弹窗、图标尺寸、任务勾选框、代码块组件工具条 ── */
 .errorbar {
   padding: 6px 16px;
   font-size: 13px;
@@ -352,162 +100,22 @@ button {
   background: #025ec2;
 }
 
-/* ── Milkdown 正文（Typora GitHub 主题）── */
-.milkdown {
-  max-width: 914px;
-  margin: 0 auto;
-  padding: 30px 30px 100px;
-  outline: none;
-  line-height: 1.6;
+/* Typora 的 base.css + themes/github.css 已接管 #write 的全部排版（标题/段落/列表/表格/引用/代码），
+   只保留 Milkdown 组件自己的样式 */
+/* 任务列表：勾选框由 taskCheckbox 装饰器插在 li 内容开头，绝对定位到项目符号的位置 */
+.milkdown li[data-item-type='task'] {
+  position: relative;
+  list-style: none;
 }
 
-.milkdown .editor {
-  outline: none;
-}
-
-.milkdown p {
-  margin: 0 0 16px;
-}
-
-.milkdown h1,
-.milkdown h2,
-.milkdown h3,
-.milkdown h4,
-.milkdown h5,
-.milkdown h6 {
-  font-weight: 600;
-  margin: 24px 0 16px;
-  line-height: 1.25;
-}
-
-.milkdown h1 {
-  font-size: 2em;
-  padding-bottom: 0.3em;
-  border-bottom: 1px solid var(--border-light);
-}
-
-.milkdown h2 {
-  font-size: 1.5em;
-  padding-bottom: 0.3em;
-  border-bottom: 1px solid var(--border-light);
-}
-
-.milkdown h3 {
-  font-size: 1.25em;
-}
-
-.milkdown h4 {
-  font-size: 1em;
-}
-
-.milkdown h5 {
-  font-size: 0.875em;
-}
-
-.milkdown h6 {
-  font-size: 0.85em;
-  color: var(--text-dim);
-}
-
-.milkdown ul,
-.milkdown ol {
-  padding-left: 2em;
-  margin: 0 0 16px;
-}
-
-.milkdown li + li {
-  margin-top: 0.25em;
-}
-
-.milkdown li > p {
-  margin-bottom: 0;
-}
-
-.milkdown a {
-  color: var(--accent);
-  text-decoration: none;
-}
-
-.milkdown a:hover {
-  text-decoration: underline;
-}
-
-.milkdown strong {
-  font-weight: 600;
-}
-
-.milkdown img {
-  max-width: 100%;
-  background: var(--bg);
-}
-
-.milkdown hr {
-  height: 0.25em;
-  border: none;
-  background: var(--border);
-  margin: 24px 0;
-}
-
-.milkdown blockquote {
-  margin: 0 0 16px;
-  padding: 0 1em;
-  border-left: 0.25em solid #dfe2e5;
-  color: var(--text-dim);
-}
-
-.milkdown blockquote > :first-child {
-  margin-top: 0;
-}
-
-.milkdown blockquote > :last-child {
-  margin-bottom: 0;
-}
-
-.milkdown code {
-  font-family: var(--font-mono);
-  font-size: 85%;
-  background: var(--code-bg);
-  border-radius: 3px;
-  padding: 0.2em 0.4em;
-}
-
-.milkdown pre {
-  background: var(--pre-bg);
-  border-radius: 6px;
-  padding: 16px;
-  overflow-x: auto;
-  font-size: 85%;
-  line-height: 1.45;
-  margin: 0 0 16px;
-}
-
-.milkdown pre code {
-  background: none;
-  padding: 0;
-  font-size: 1em;
-}
-
-.milkdown table {
-  border-collapse: collapse;
-  border-spacing: 0;
-  margin: 0 0 16px;
-  display: block;
-  overflow-x: auto;
-}
-
-.milkdown th,
-.milkdown td {
-  border: 1px solid #dfe2e5;
-  padding: 6px 13px;
-}
-
-.milkdown th {
-  background: var(--pre-bg);
-  font-weight: 600;
-}
-
-.milkdown input[type="checkbox"] {
-  margin-right: 0.5em;
+.milkdown li[data-item-type='task'] > .task-checkbox {
+  position: absolute;
+  left: -1.35em;
+  top: 0.32em;
+  width: 0.95em;
+  height: 0.95em;
+  margin: 0;
+  cursor: pointer;
 }
 
 /* 代码块内的 CodeMirror（编辑态） */
@@ -526,49 +134,126 @@ button {
   font-family: var(--font-mono) !important;
 }
 
-.milkdown .code-preview {
-  background: var(--pre-bg);
+/* ── 代码块工具条 + 语言下拉 ──
+   Milkdown 的 code-block 组件不自带任何 CSS，而这些结构必须定位，
+   否则一展开语言列表（143 种）会把编辑区整个撑开 */
+.milkdown-code-block .tools {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.milkdown-code-block .tools-button-group {
+  display: flex;
+  gap: 2px;
+}
+
+.milkdown-code-block .language-button,
+.milkdown-code-block .copy-button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-dim);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+/* 复制按钮 hover 才显形，平时不抢镜（用 opacity，不影响布局） */
+.milkdown-code-block .copy-button {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.milkdown-code-block:hover .copy-button,
+.milkdown-code-block.selected .copy-button {
+  opacity: 1;
+}
+
+.milkdown-code-block .language-button:hover,
+.milkdown-code-block .copy-button:hover {
+  color: var(--text);
+  background: var(--hover);
+  border-color: var(--border);
+}
+
+.milkdown-code-block .expand-icon {
+  display: flex;
+  transition: transform 0.15s ease;
+}
+
+.milkdown-code-block .language-button[data-expanded='true'] .expand-icon {
+  transform: rotate(180deg);
+}
+
+/* shortcut: 下拉绝对定位在代码块内，随内容滚动，靠近视口底部时会被 .editor-container 裁掉，够用即可 */
+.milkdown-code-block .language-picker {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
+}
+
+.milkdown-code-block .list-wrapper {
+  width: 220px;
+  padding: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 16px;
-  margin: 0;
-  overflow-x: auto;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
 }
 
-/* prism 预览高亮（GitHub 色板） */
-.code-preview .token.comment,
-.code-preview .token.prolog,
-.code-preview .token.doctype,
-.code-preview .token.cdata {
-  color: #6a737d;
+.milkdown-code-block .search-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border-light);
 }
 
-.code-preview .token.keyword,
-.code-preview .token.selector,
-.code-preview .token.important,
-.code-preview .token.atrule {
-  color: #d73a49;
+.milkdown-code-block .search-input {
+  width: 100%;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  color: var(--text);
+  background: transparent;
+  border: none;
+  outline: none;
 }
 
-.code-preview .token.string,
-.code-preview .token.char,
-.code-preview .token.attr-value {
-  color: #032f62;
+.milkdown-code-block .language-list {
+  max-height: 240px;
+  margin: 4px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
 }
 
-.code-preview .token.number,
-.code-preview .token.boolean,
-.code-preview .token.constant {
-  color: #005cc5;
+.milkdown-code-block .language-list-item {
+  padding: 4px 8px;
+  font-size: 13px;
+  border-radius: 4px;
+  cursor: pointer;
 }
 
-.code-preview .token.function,
-.code-preview .token.class-name {
-  color: #6f42c1;
+.milkdown-code-block .language-list-item:hover,
+.milkdown-code-block .language-list-item[aria-selected='true'] {
+  background: var(--hover);
 }
 
-.code-preview .token.operator,
-.code-preview .token.punctuation {
-  color: #24292f;
+.milkdown-code-block .language-list-item[aria-selected='true'] {
+  color: var(--accent);
+}
+
+.milkdown-code-block .language-list-item.no-result {
+  color: var(--text-dim);
+  cursor: default;
 }
 
 /* ── 源码模式（CodeMirror 全屏编辑区）── */
@@ -601,4 +286,23 @@ button {
 
 .source-editor .cm-activeLine {
   background: #f6f8fa;
+}
+
+/* ── 把 Typora 的 content 元素选择器（window.css 里 content { ... }）搬到我们的 class 上 ── */
+.typora-content {
+  position: absolute;
+  top: 0;
+  bottom: 25px;
+  left: 0;
+  right: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  transition: 0.2s;
+  background-color: inherit;
+}
+
+.ty-header {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
 }

@@ -6,5 +6,7 @@ export function basename(path: string): string {
 export function dirname(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean)
   parts.pop()
-  return parts.join('/')
+  // 绝对路径要保留根：Unix 的开头 / 不能被 filter(Boolean) 吃掉，Windows 盘符同理
+  const absolute = /^[\\/]/.test(path)
+  return (absolute ? '/' : '') + parts.join('/')
 }

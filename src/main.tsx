@@ -1,3 +1,9 @@
+import './typora/base.css'
+import './typora/base-control.css'
+import './typora/codemirror.css'
+import './typora/window.css'
+import './typora/megamenu.css'
+import './typora/themes/github.css'
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
