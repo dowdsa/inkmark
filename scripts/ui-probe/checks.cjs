@@ -376,6 +376,20 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('内联公式开：$E=mc^2$ → KaTeX 渲染', await app.has('#write .math-inline .katex'))
     // mermaid 渲染是异步的，多等一会
     await page.waitForSelector('.mermaid-diagram svg', { timeout: 8000 }).catch(() => {})
+    // flow / sequence 的库从 Typora 的 diagram.min.js 换成了 npm 包（flowchart.js +
+    // @rokt33r/js-sequence-diagrams）—— 换库必须能立刻发现回退，所以三种围栏都断言
+    const fences = await page.evaluate(() =>
+      [...document.querySelectorAll('.mermaid-diagram')].map((d) => ({
+        是flow: d.className.includes('diagram-flow'),
+        有SVG: !!d.querySelector('svg'),
+        错误: d.classList.contains('mermaid-error'),
+      })),
+    )
+    c.ok(
+      '图表开：flow / sequence / mermaid 三种围栏都渲染出 SVG',
+      fences.length >= 3 && fences.every((f) => f.有SVG && !f.错误),
+      JSON.stringify(fences),
+    )
     c.ok('图表开：```mermaid 渲染 SVG；未编辑时代码藏起、只显示图（Typora 行为）',
       (await app.has('.mermaid-diagram svg')) &&
       (await page.evaluate(() => {

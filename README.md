@@ -15,7 +15,7 @@
 - 主题：GitHub / Night / Newsprint / Pixyll / Whitey + 用户主题（菜单「主题 → 打开主题文件夹」丢 .css 进去）
 - 专注模式（F8）、打字机模式（F9）、缩放（Ctrl+=/-/0）
 - Markdown 扩展语法开关（偏好设置）：高亮 `==x==`、下标 `~x~`、上标 `^x^`、内联公式（KaTeX）、
-  图表（mermaid / ```flow / ```sequence，渲染同源 Typora 的 diagram.min.js）
+  图表（mermaid / ```flow / ```sequence，用 npm 的 mermaid / flowchart.js / js-sequence-diagrams）
 - 导出：HTML（含/不含样式，**公式与图表已渲染进去**）、PDF（原生打印引擎）、图片 PNG、
   Word/EPUB/LaTeX（走系统 Pandoc）
 - 导入：Word (.docx) / LaTeX / HTML / EPUB → markdown（Pandoc），Typora 同款

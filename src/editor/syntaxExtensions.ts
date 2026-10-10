@@ -12,7 +12,9 @@ import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import { NodeSelection } from '@milkdown/kit/prose/state'
 import katex from 'katex'
 import mermaid from 'mermaid'
-import diagramJsUrl from '../typora/diagram.min.js?url'
+// 图表库走 npm（原来是从 Typora 的 app.asar 拷出来的 diagram.min.js —— 那是专有分发物，
+// 不能公开；flowchart.js 与 js-sequence-diagrams 上游都是 MIT，用 npm 版才干净）
+import flowchart from 'flowchart.js'
 import 'katex/dist/katex.min.css'
 import {
   syntaxRemarkPlugins,
@@ -297,43 +299,44 @@ function mermaidDeco(nodeStart: number, after: number, code: string): Decoration
   )
 }
 
-/* ── flow / sequence（Typora 的 flowchart.js + js-sequence，lib.asar/diagram/diagram.min.js）──
+/* ── flow / sequence（npm 的 flowchart.js + @rokt33r/js-sequence-diagrams）──
    同 mermaid：代码块下方 widget 渲染，代码保留可编辑。脚本按需注入一次（UMD 挂全局）。 */
 
-let diagramScriptReady: Promise<void> | null = null
+/** ```flow / ```sequence → 渲染成 <svg> 元素（失败返回 null）。实时预览与导出共用 */
+type FenceDiagramLib = { parse: (s: string) => { drawSVG: (el: HTMLElement) => void } }
 
-function ensureDiagramLib(): Promise<void> {
-  if (!diagramScriptReady) {
-    diagramScriptReady = new Promise((resolve, reject) => {
-      const el = document.createElement('script')
-      el.src = diagramJsUrl
-      el.onload = () => resolve()
-      el.onerror = () => reject(new Error('图表库加载失败'))
-      document.head.append(el)
-    })
+let sequenceLibReady: Promise<FenceDiagramLib> | null = null
+
+/**
+ * js-sequence-diagrams 的 dist 是老式 bundle：**用全局 `_` 和 `Raphael`**（包声明了依赖却没 require）。
+ * 所以必须先把全局装好、再动态 import —— 静态 import 会被提升到模块顶部求值，那时全局还没设 ✗
+ * （踩过：直接静态 import 会报 `_ is not defined`，并且因为模块图报错，整个编辑器都挂不上）
+ */
+function loadSequenceLib(): Promise<FenceDiagramLib> {
+  if (!sequenceLibReady) {
+    sequenceLibReady = (async () => {
+      const underscore = (await import('underscore')) as { default?: unknown }
+      const raphael = (await import('raphael')) as { default?: unknown }
+      const g = globalThis as unknown as Record<string, unknown>
+      g._ = underscore.default ?? underscore
+      g.Raphael = raphael.default ?? raphael
+      const mod = (await import('@rokt33r/js-sequence-diagrams')) as { default?: unknown }
+      // SAFETY: 该 bundle 在老式 CJS 分支里 `module.exports = Diagram`，
+      // 经 Vite 的 CJS 互操作后默认导出就是 Diagram 对象（只有 parse 这个方法我们要用）
+      return (mod.default ?? mod) as FenceDiagramLib
+    })()
   }
-  return diagramScriptReady
+  return sequenceLibReady
 }
 
 /** ```flow / ```sequence → 渲染成 <svg> 元素（失败返回 null）。实时预览与导出共用 */
 export async function renderFenceSvg(lang: string, code: string): Promise<Element | null> {
-  await ensureDiagramLib()
   const host = document.createElement('div')
-  if (lang === 'flow') {
-    // Typora 打包的 flowchart.js 暴露的是 flowchart.parse(code)，不是 new Chart
-    // SAFETY: diagram.min.js（UMD）运行时才挂到 window 上的全局，TS 无从得知形状；
-    // 下面用 `!` 断言它是加载成功后才取的（ensureDiagramLib 已 resolve）
-    const w = window as unknown as {
-      flowchart?: { parse: (s: string) => { drawSVG: (el: HTMLElement) => void } }
-    }
-    w.flowchart!.parse(code).drawSVG(host)
-  } else {
-    // SAFETY: 同上，js-sequence 的全局 Diagram 也是运行时挂的
-    const w = window as unknown as {
-      Diagram?: { parse: (s: string) => { drawSVG: (el: HTMLElement, o?: unknown) => void } }
-    }
-    w.Diagram!.parse(code).drawSVG(host)
-  }
+  // flowchart.js 的 API 是 flowchart.parse(code).drawSVG(el)（不是 new Chart）
+  // SAFETY: flowchart.js 是 CJS 包（有自带类型但形状宽松），只用到 parse + drawSVG
+  const lib =
+    lang === 'flow' ? (flowchart as unknown as FenceDiagramLib) : await loadSequenceLib()
+  lib.parse(code).drawSVG(host)
   // drawSVG 的输出里可能有 <script>（raphael 的旧用法），只取 svg
   return host.querySelector('svg')
 }

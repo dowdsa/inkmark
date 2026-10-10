@@ -166,8 +166,12 @@ read_dir_tree(root) -> FileNode[]        // 二期文件树
 
 ### 3.5 图表（mermaid / flow / sequence）
 
-- 渲染同源 Typora：拷 Typora 自带的 `lib.asar/diagram/diagram.min.js`（flowchart.js + js-sequence）到 `src/typora/`，
-  按需注入 `<script>`（UMD 挂全局）；mermaid 用 npm 包（`mermaid.initialize` 照 Typora 的 diagram/css/mermaid.css：default 主题、curve linear）。
+- 三个库都走 npm（**不再从 Typora 拷 `diagram.min.js`** —— 那是专有分发物，公开不了）：
+  `mermaid`（`initialize` 照 Typora 的 diagram/css/mermaid.css：default 主题、curve linear）、
+  `flowchart.js`、`@rokt33r/js-sequence-diagrams`（上游 MIT / BSD-2）。
+- **js-sequence 的坑**：它的 dist 是老式 bundle，直接用全局 `_`(underscore) 与 `Raphael`（包声明了依赖却没 require）
+  → 必须**先挂全局、再动态 import**。静态 import 会被提升到模块顶部求值，那时全局还没设，
+  报 `_ is not defined` 且模块图报错会让整个编辑器挂不上（踩过，探针有断言守着）。
 - ```flow / ```sequence / ```mermaid 三种围栏都在代码块下方渲染图（widget 装饰器），代码保留可编辑；
   点图进代码编辑（NodeSelection，同 Typora 的「点击进入编辑」）。
 - 性能：装饰集是 state field 增量映射，widget key 按内容哈希 —— 没改的块 SVG DOM 复用，改了一个块只重渲一张图。

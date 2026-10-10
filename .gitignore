@@ -14,3 +14,6 @@ src-tauri/gen/
 
 # Codegraph
 .codegraph/
+
+# 官网里放的安装包：默认不提交（公开分发前要先处理 src/typora/ 的专有资源，见 site/README.md）
+site/download/*.exe
