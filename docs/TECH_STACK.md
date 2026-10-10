@@ -115,6 +115,20 @@ read_dir_tree(root) -> FileNode[]        // 二期文件树
 
 - WYSIWYG ↔ 源码共用同一 ProseMirror 实例难度大；MVP 采用「切换时序列化 → 挂 CodeMirror 6 → 退出时重新解析」的朴素方案，保证正确性优先。
 
+### 3.5 图表（mermaid / flow / sequence）
+
+- 渲染同源 Typora：拷 Typora 自带的 `lib.asar/diagram/diagram.min.js`（flowchart.js + js-sequence）到 `src/typora/`，
+  按需注入 `<script>`（UMD 挂全局）；mermaid 用 npm 包（`mermaid.initialize` 照 Typora 的 diagram/css/mermaid.css：default 主题、curve linear）。
+- ```flow / ```sequence / ```mermaid 三种围栏都在代码块下方渲染图（widget 装饰器），代码保留可编辑；
+  点图进代码编辑（NodeSelection，同 Typora 的「点击进入编辑」）。
+- 性能：装饰集是 state field 增量映射，widget key 按内容哈希 —— 没改的块 SVG DOM 复用，改了一个块只重渲一张图。
+- **mermaid 的 SVG 不能只按 image/svg+xml 解析**：标签里有 `<br>` 时 mermaid 走 htmlLabels，输出 HTML 写法（`<br>` 不闭合），
+  严格 XML 解析报 tag mismatch，所有带换行的图都退化成源码。正解：XML 失败按 text/html 再解析一次取 `<svg>`，入文档前摘掉 `<script>`
+  （`syntaxExtensions.ts` 的 `parseDiagramSvg`）。
+- **任何提前 return 的分支都要撤自己的定时器**：渲染有 4 秒看门狗（超时在原地写诊断文字），
+  解析失败的分支若直接 return 不撤看门狗，用户看到的永远是「渲染超时」，真因被盖掉。
+- flowchart.js 的 API 是 `flowchart.parse(code).drawSVG(el)`，不是 `new Chart`；序列图是 `Diagram.parse(code)`。
+
 ## 4. 项目目录结构
 
 > 实际的目录与文件职责见 **`AGENTS.md` 第 3 节**（那张表跟代码同步维护）；这里只列顶层：

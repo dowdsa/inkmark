@@ -14,7 +14,8 @@
 - 查找替换（文档内面板 + 正则/大小写/整词）
 - 主题：GitHub / Night / Newsprint / Pixyll / Whitey + 用户主题（菜单「主题 → 打开主题文件夹」丢 .css 进去）
 - 专注模式（F8）、打字机模式（F9）、缩放（Ctrl+=/-/0）
-- Markdown 扩展语法开关（偏好设置）：高亮 `==x==`、下标 `~x~`、上标 `^x^`、内联公式（KaTeX）、mermaid 图表
+- Markdown 扩展语法开关（偏好设置）：高亮 `==x==`、下标 `~x~`、上标 `^x^`、内联公式（KaTeX）、
+  图表（mermaid / ```flow / ```sequence，渲染同源 Typora 的 diagram.min.js）
 - 导出：HTML（含/不含样式）、PDF（原生打印引擎）、图片 PNG、Word/EPUB/LaTeX（走系统 Pandoc）
 - 粘贴图片落盘 `./assets/` 并插相对路径；「优先使用相对路径」偏好
 - 崩溃恢复（快照）、外部修改检测、自动保存（可配间隔）
