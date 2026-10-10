@@ -117,9 +117,12 @@ button {
 
 .tab-item-close {
   visibility: hidden;
-  font-size: 10px;
-  padding: 2px 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
   border-radius: 3px;
+  color: var(--text-dim);
 }
 
 .tab-item:hover .tab-item-close,
@@ -132,8 +135,10 @@ button {
 }
 
 .tab-new {
-  color: var(--text-dim);
+  display: flex;
+  align-items: center;
   justify-content: center;
+  color: var(--text-dim);
 }
 
 /* 侧栏右键菜单 + 行内重命名 */
@@ -183,7 +188,7 @@ button {
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.35);
+  background: rgba(0, 0, 0, 0.1);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -284,11 +289,12 @@ button {
   gap: 8px;
 }
 
+/* 按 base-control.css 的 .btn：12px、padding 3px 10px；默认动作 .btn-default 用 item-hover 底色 */
 .modal button {
-  padding: 5px 18px;
-  font-size: 13px;
+  padding: 4px 12px;
+  font-size: 12px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 3px;
   background: var(--bg);
   color: var(--text);
   cursor: pointer;
@@ -299,9 +305,9 @@ button {
 }
 
 .modal button:first-child {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: var(--item-hover-bg-color, #e6f0fe);
+  border-color: var(--item-hover-bg-color, #e6f0fe);
+  color: var(--item-hover-text-color, var(--text));
 }
 
 .modal button:first-child:hover {
@@ -782,3 +788,178 @@ button {
 }
 
 /* 自绘标题栏已经删掉（改用系统原生标题栏），.ty-header 这个包裹层不再存在 */
+
+/* ── Typora 主题的 .md-* 结构我们 DOM 里没有的部分，按 github.css 的值补齐 ── */
+
+/* 分割线：照抄 github.css 的 hr 原值（height:2px + #e7e7e7，不是 1px 边框线） */
+#write hr {
+  height: 2px;
+  padding: 0;
+  margin: 16px 0;
+  background-color: #e7e7e7;
+  border: 0 none;
+  overflow: hidden;
+  box-sizing: content-box;
+}
+
+/* 代码块（github.css 的 .md-fences：边框/底色/圆角/字号/上下边距 15px/8px-6px）。
+   我们的代码块是 Milkdown 组件（.milkdown-code-block + 内嵌 .cm-editor），不是 <pre>，
+   所以这些规则落在组件容器上 */
+#write .milkdown-code-block {
+  margin-bottom: 15px;
+  margin-top: 15px;
+  border: 1px solid #e7eaed;
+  background-color: #f8f8f8;
+  border-radius: 3px;
+  font-size: 0.9em;
+  padding-top: 8px;
+  padding-bottom: 6px;
+}
+
+#write .milkdown-code-block .cm-editor {
+  background-color: #f8f8f8;
+}
+
+/* ── 图表（mermaid/flow/sequence）：Typora 行为是未编辑时只显示图 ── */
+/* 图表容器：白底（不是代码块的灰底）、居中、可点击进入编辑 */
+.mermaid-diagram {
+  background: var(--bg-color);
+  text-align: center;
+  padding: 8px 0;
+  cursor: pointer;
+  line-height: 0; /* svg 底部不留缝 */
+}
+
+.mermaid-diagram svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.mermaid-diagram.mermaid-error {
+  cursor: default;
+  line-height: 1.5;
+  color: #b91c1c;
+  font-size: 13px;
+}
+
+/* 代码块后面跟着图表（未渲染失败的）且块未被选中：藏起代码，只留图（Typora 行为）。
+   点击图（widget 的 mousedown）会选中代码块 → .selected 出现 → 代码显示 */
+#write .milkdown-code-block:has(+ .mermaid-diagram:not(.mermaid-error)):not(.selected) .codemirror-host {
+  display: none;
+}
+
+/* 藏起代码后，代码块容器还占着 padding/边框，一并收起 */
+#write .milkdown-code-block:has(+ .mermaid-diagram:not(.mermaid-error)):not(.selected) {
+  padding-bottom: 2px;
+  padding-top: 2px;
+  border-color: transparent;
+}
+
+
+/* ── 偏好设置面板（照 Typora 偏好设置的排版：分区标题 + 左标签右控件 + 复选框行）── */
+.pref-panel {
+  padding: 8px 36px 28px;
+}
+
+.pref-panel h1 {
+  font-size: 28px;
+  font-weight: 600;
+  margin: 8px 0 4px;
+}
+
+.pref-section-title {
+  margin: 22px 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-color);
+}
+
+.pref-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--window-border-color, #e5e5e5);
+}
+
+.pref-row-label {
+  flex: 0 0 150px;
+  padding-top: 2px;
+  font-size: 14px;
+  color: var(--text-color);
+  opacity: 0.8;
+}
+
+.pref-row-value {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 复选框行：一行一个设置 + 例句说明（对齐 Typora 的 Panel.json 文案结构） */
+.pref-check {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 14px;
+  color: var(--text-color);
+  cursor: pointer;
+}
+
+.pref-check input[type='checkbox'],
+.pref-check input[type='radio'] {
+  accent-color: var(--accent, #0366d6);
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  flex: none;
+  transform: translateY(1px);
+}
+
+.pref-check-label {
+  flex: none;
+  font-weight: 600;
+}
+
+.pref-check-example {
+  color: var(--control-text-color, #777);
+  font-size: 12.5px;
+}
+
+/* 自动保存的分段单选 */
+.pref-seg {
+  display: flex;
+  gap: 8px;
+}
+
+.pref-seg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 14px;
+  font-size: 13px;
+  border: 1px solid var(--window-border-color, #ddd);
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--text-color);
+}
+
+.pref-seg-item input {
+  accent-color: var(--accent, #0366d6);
+  margin: 0;
+}
+
+.pref-seg-item:hover {
+  background: var(--item-hover-bg-color, #f0f1f3);
+}
+
+.pref-seg-item.active {
+  background: var(--item-hover-bg-color, #e6f0fe);
+  border-color: var(--accent, #0366d6);
+}
+
+.pref-hint {
+  margin: 10px 0 4px;
+  font-size: 12.5px;
+  color: var(--control-text-color, #777);
+}

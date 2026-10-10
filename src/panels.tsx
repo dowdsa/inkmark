@@ -80,117 +80,101 @@ export function PrefsPanel({
   onSetSyntax: (v: SyntaxSwitches) => void
 }) {
   return (
-    <div className="megamenu-menu-panel">
+    <div className="pref-panel">
       <h1>偏好设置</h1>
+
+      <div className="pref-section-title">保存</div>
       <div className="pref-row">
         <div className="pref-row-label">自动保存</div>
         <div className="pref-row-value">
-          <div className="menu-item-container">
+          <div className="pref-seg">
             {AUTOSAVE_OPTIONS.map(([ms, label]) => (
-              <a
-                key={ms}
-                className={`menu-style-btn ${autosaveMs === ms ? 'active' : ''}`}
-                title={`自动保存：${label}`}
-                onClick={() => onSetAutosave(ms)}
-              >
+              <label key={ms} className={`pref-seg-item ${autosaveMs === ms ? 'active' : ''}`} title={`自动保存：${label}`}>
+                <input type="radio" name="autosave" checked={autosaveMs === ms} onChange={() => onSetAutosave(ms)} />
                 {label}
-              </a>
+              </label>
             ))}
           </div>
         </div>
       </div>
-      <div className="pref-row">
-        <div className="pref-row-label">外观</div>
-        <div className="pref-row-value">
-          <ThemeGrid themeId={themeId} themes={themes} onSetTheme={onSetTheme} />
-        </div>
-      </div>
-      <p className="preference-item-hint">
-        用户主题：菜单「主题 → 打开主题文件夹」，把 *.css 丢进去即可（重启后出现在上面的列表里）。
-      </p>
+
+      <div className="pref-section-title">外观</div>
+      <ThemeGrid themeId={themeId} themes={themes} onSetTheme={onSetTheme} />
+      <p className="pref-hint">用户主题：菜单「主题 → 打开主题文件夹」，把 *.css 丢进去即可（重启后出现在上面的列表里）。</p>
+
+      <div className="pref-section-title">编辑</div>
       <div className="pref-row">
         <div className="pref-row-label">拼写检查</div>
         <div className="pref-row-value">
-          <div className="menu-item-container">
-            <a
-              className={`menu-style-btn ${spellCheck ? 'active' : ''}`}
-              title="启用拼写检查（系统拼写检查，中文不受影响）"
-              onClick={() => onSetSpellCheck(!spellCheck)}
-            >
-              启用拼写检查
-            </a>
-          </div>
+          <label className="pref-check">
+            <input type="checkbox" checked={spellCheck} onChange={(e) => onSetSpellCheck(e.target.checked)} />
+            启用拼写检查（系统拼写检查，中文不受影响）
+          </label>
         </div>
       </div>
       <div className="pref-row">
         <div className="pref-row-label">图片插入</div>
         <div className="pref-row-value">
-          <div className="menu-item-container">
-            <a
-              className={`menu-style-btn ${preferRelativeImage ? 'active' : ''}`}
-              title="图片本来就在文档目录树里时直接引用相对路径，不复制到 assets/"
-              onClick={() => onSetPreferRelativeImage(!preferRelativeImage)}
-            >
-              优先使用相对路径
-            </a>
-          </div>
+          <label className="pref-check">
+            <input type="checkbox" checked={preferRelativeImage} onChange={(e) => onSetPreferRelativeImage(e.target.checked)} />
+            优先使用相对路径（图片已在文档目录树里时直接引用，不复制到 assets/）
+          </label>
         </div>
       </div>
       <div className="pref-row">
         <div className="pref-row-label">代码块</div>
         <div className="pref-row-value">
-          <div className="menu-item-container">
-            <a
-              className={`menu-style-btn ${codeLineNumbers ? 'active' : ''}`}
-              title="显示行号（切换时重载编辑器，光标回到开头）"
-              onClick={() => onSetCodeLineNumbers(!codeLineNumbers)}
-            >
-              显示行号
-            </a>
-            {[2, 4].map((n) => (
-              <a
-                key={n}
-                className={`menu-style-btn ${codeIndent === n ? 'active' : ''}`}
-                title={`代码缩进：${n} 个空格（切换时重载编辑器）`}
-                onClick={() => onSetCodeIndent(n)}
-              >
-                {n} 个空格
-              </a>
-            ))}
-          </div>
+          <label className="pref-check">
+            <input type="checkbox" checked={codeLineNumbers} onChange={(e) => onSetCodeLineNumbers(e.target.checked)} />
+            显示行号（切换会重载编辑器，光标回到开头，同 Typora 的「重启后生效」）
+          </label>
+          <label className="pref-check">
+            <input
+              type="radio"
+              name="code-indent"
+              checked={codeIndent === 2}
+              onChange={() => onSetCodeIndent(2)}
+            />
+            缩进 2 个空格
+          </label>
+          <label className="pref-check">
+            <input
+              type="radio"
+              name="code-indent"
+              checked={codeIndent === 4}
+              onChange={() => onSetCodeIndent(4)}
+            />
+            缩进 4 个空格
+          </label>
         </div>
       </div>
+
+      <div className="pref-section-title">Markdown 语法</div>
       <div className="pref-row">
-        <div className="pref-row-label">Markdown 语法</div>
-        <div className="pref-row-value">
-          <div className="menu-item-container">
-            {(
-              [
-                ['highlight', '高亮 ==x==', '高亮（例：==重点==）'],
-                ['subscript', '下标 ~x~', '下标（例：H~2~O）'],
-                ['superscript', '上标 ^x^', '上标（例：X^2^）'],
-                ['math', '内联公式 $x$', '内联公式（例：$E=mc^2$，KaTeX 渲染）'],
-                ['diagram', '图表 mermaid', '图表（```mermaid 代码块渲染为图，代码保留可编辑）'],
-              ] as [keyof SyntaxSwitches, string, string][]
-            ).map(([k, label, title]) => (
-              <a
-                key={k}
-                className={`menu-style-btn ${syntax[k] ? 'active' : ''}`}
-                title={`${title}（切换时重载编辑器）`}
-                onClick={() => onSetSyntax({ ...syntax, [k]: !syntax[k] })}
-              >
-                {label}
-              </a>
-            ))}
-          </div>
+        <div className="pref-row-value pref-check-list">
+          {(
+            [
+              ['highlight', '高亮', '==重点=='],
+              ['subscript', '下标', 'H~2~O'],
+              ['superscript', '上标', 'X^2^'],
+              ['math', '内联公式', '$E=mc^2$'],
+              ['diagram', '图表', '```mermaid / ```flow / ```sequence 代码块渲染为图，代码保留可编辑'],
+            ] as [keyof SyntaxSwitches, string, string][]
+          ).map(([k, label, example]) => (
+            <label key={k} className="pref-check">
+              <input
+                type="checkbox"
+                checked={syntax[k]}
+                onChange={(e) => onSetSyntax({ ...syntax, [k]: e.target.checked })}
+              />
+              <span className="pref-check-label">{label}</span>
+              <span className="pref-check-example">（例：{example}；切换会重载编辑器）</span>
+            </label>
+          ))}
         </div>
       </div>
-      <p className="preference-item-hint">
-        源码模式与代码块已支持括号/引号自动配对（Typora 的「匹配括号和引号」）。
-      </p>
-      <p className="preference-item-hint">
-        未实现：所见即所得下的 Markdown 语法自动配对、安全。
-      </p>
+      <p className="pref-hint">源码模式与代码块已支持括号/引号自动配对（Typora 的「匹配括号和引号」）。</p>
+      <p className="pref-hint">未实现：所见即所得下的 Markdown 语法自动配对、安全。</p>
     </div>
   )
 }
@@ -233,7 +217,7 @@ export function LicensePanel() {
       <p className="about-content-slogon">Typora 的资源（重要）</p>
       <p className="preference-item-hint">
         src/typora/ 下的 CSS（base / base-control / window / megamenu / codemirror / themes 及配套字体、
-        cubes.png）抄自 Typora 35.6.0，**是专有资源、未开源**：仅限本人自用，仓库不要公开分发。
+        cubes.png）抄自本机 Typora 1.12.4（typora.io 官方版），**是专有资源、未开源**：仅限本人自用，仓库不要公开分发。
         要公开就得把这批文件换成自己写的或 OFL 授权的（比如参照 github.css 的数值重写一份）。
         主题里用到的字体（Open Sans / PT Serif / Merriweather / Lato / Raleway）本身是 OFL 授权。
       </p>

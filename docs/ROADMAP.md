@@ -101,6 +101,7 @@ sudo apt update && sudo apt install -y \
       打开主题文件夹（含用户 `*.css` 主题）、导出 PDF（系统打印）、导出图片 PNG（html2canvas）、
       帮助→许可与出处、侧栏「查找」tab 的文件夹全文搜索
 - [x] 侧边栏文件树（懒加载 / 自然排序 / 打开文件夹 / 在文件管理器中显示 / 拖宽）——更早完成
+> 图表围栏补齐：```mermaid 之外，```flow（flowchart.js）与 ```sequence（js-sequence）也已渲染（用 Typora 自带的 diagram.min.js，渲染同源）
 - [x] **快速打开（Ctrl+P）**：文件菜单「快速打开…」+ `src/QuickOpen.tsx`（模糊匹配/键盘导航/无文件夹时退化到最近文件）。
       打印让出 Ctrl+P（Typora 官方快捷键表：打印无默认加速键，之前是我们自己加的）
 - [x] **侧栏文件树右键菜单**：重命名（行内输入，目标已存在会被拒）、删除（移到系统回收站，可恢复）、

@@ -43,12 +43,16 @@ export function Tabbar({ tabs, activeId, onSwitch, onClose, onNew }: TabbarProps
               onClose(t.id)
             }}
           >
-            ✕
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.3">
+              <path d="M1 1l8 8M9 1L1 9" />
+            </svg>
           </span>
         </div>
       ))}
       <span className="tab-item tab-new" title="新建标签页" onClick={onNew}>
-        ＋
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+          <path d="M8 3v10M3 8h10" />
+        </svg>
       </span>
     </div>
   )

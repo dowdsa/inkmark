@@ -50,7 +50,9 @@ window.__TAURI_INTERNALS__ = {
     if (cmd === 'read_file') return { content: ${demo}, mtime: 1 };
     if (cmd === 'get_recent_files') return ${recent};
     if (cmd === 'themes_dir') return '/tmp/inkmark-themes';
-    if (cmd === 'list_user_themes') return [];
+    if (cmd === 'list_user_themes') return [
+      { id: 'user:demo-theme', label: 'DemoTheme', css: '#write { color: #123456; }' },
+    ];
     if (cmd === 'search_in_folder') return ${hits};
     if (cmd === 'list_markdown_files') return ['/tmp/demo.md', '/tmp/notes/todo.md', '/tmp/notes/journal.md', '/tmp/readme.txt'];
     if (cmd === 'copy_image') return 'assets/img.png';

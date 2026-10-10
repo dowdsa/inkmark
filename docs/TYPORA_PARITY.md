@@ -22,7 +22,9 @@
 >    （中间曾用 HTML 菜单栏过渡过一版，已删；那版的下拉会因为 `.menubar-item` 缺 `position:relative`
 >    而锚到菜单栏最左边，这也是当时用户截图里报的 bug。）
 
-> **参照物**：本机 `/mnt/d/Typora/`（Windows 版 **Typora 35.6.0**，Electron，UI 全是明文）。
+> **参照物**：本机 `/mnt/d/Typora/`（Windows 版 **Typora 1.12.4**，typora.io 官方版，Electron 35.6.0 打包，UI 全是明文）。
+>
+> ⚠️ **版本判定依据**：看 `resources/package.json`（`"version": "1.12.4"`）与 app.asar，**别信安装目录顶层的 `version` 文件**——那个记的是 Electron 运行时的版本（35.6.0），不是 Typora 的版本号。Typora 官方版本线是 0.9.x → 1.x（stable 频道最新 1.12.x），typora.io 上从来没有 35.x。
 > 这是唯一的权威参照，不是截图、不是文档、不是印象。改动 UI 前先来这里对照。
 >
 > 关键参照文件：
@@ -172,7 +174,7 @@ Tab（Windows/Linux 版布局，`info-panel-tab`）：左边一个「文件」�
    - ❌ 全局搜索（侧栏查找 tab）：未实现，tab 里是「全局搜索未实现」占位
    - ❌ 排序切换（按名称/日期/创建）、新建文件/文件夹（落盘）、重命名/删除：未实现
 3. **菜单功能补齐**：主题列表、偏好设置面板（完整项）、导出、打印、关于
-4. **编辑区功能**：查找替换（`#md-searchpanel`）、快速打开（Ctrl+P）、专注模式、打字机模式、数学公式、mermaid、脚注、目录
+4. ◐ **编辑区功能（2026-10-10 补齐了图表）**：查找替换（`#md-searchpanel`）、快速打开（Ctrl+P）、专注模式、打字机模式、数学公式、mermaid 均已通；**本轮补上 ` ```flow `（flowchart.js）与 ` ```sequence `（js-sequence）两种围栏**——用 Typora 自带的 `lib.asar/diagram/diagram.min.js`（已拷到 `src/typora/diagram.min.js`，UMD 挂 `window.flowchart.parse()` / `window.Diagram`，和 Typora 渲染同一份库）。剩余：脚注、目录、front matter 渲染
 5. **主题系统**：按 `style/themes/` 逐套还原
 
 ## 6. 样式已直接采用 Typora 的 CSS（2026-10-09）
@@ -188,6 +190,41 @@ Tab（Windows/Linux 版布局，`info-panel-tab`）：左边一个「文件」�
 - App.css 里删掉了全部手写外壳与排版，只留：`:root`（把我们的变量**别名到 Typora 的变量**，主题切换自动跟随）、`.typora-content`/`.ty-header`（Typora 的 `content` 元素选择器搬到 class 上，因为 React 的 JSX 类型不认 `<content>` 标签）、错误条、弹窗、任务勾选框、代码块组件工具条、`.source-editor`
 
 实测对齐（探针量 computed style/rect）：标题栏 x=270 宽 930 高 24；状态栏 x=270 高 30 fixed 底部；侧栏 270px #fafafa fixed；content absolute top0 bottom25px；`#write` max-width 860px；`--sidebar-width:270px`、`--side-bar-bg-color:#fafafa`、`--text-color:#333`、html 16px（**github.css 主题自己的规则，是正确值**，别拿 base.css 的 14px 默认值去"修"它）。
+
+## 6.5 渲染一致性（2026-10-09 实测审计）
+
+用户反馈「打开 md 的解析布局和 Typora 差很多」。实测方法：探针量样例文档（标题/段落/列表/引用/表格/代码块/任务列表/分割线/图片）每个元素的 computed style，对照 github.css/base.css 的原值。
+
+**已经一致的**（主题 CSS 直接生效）：body（Open Sans 16px/行高1.6/#333）、h1（36px/700/16px 边距）、段落、列表（padding-left 30px）、blockquote（#777 + 4px #dfe2e9 左边线 + 0 15px）、表格（collapse/th 700/6px 13px）、行内代码（#f3f4f4/0.9em）。
+
+**当时不一致、已修**：
+- `hr`：实测 `border-top:0`（被 Milkdown 的 prosemirror 样式盖掉），照抄 github.css 原值 `height:2px; background:#e7e7e7; border:0 none; box-sizing:content-box`
+- 代码块：主题的 `.md-fences` 四条规则（1px #e7eaed 边框、#f8f8f8 底、圆角 3px、0.9em、上下边距 15px/8px-6px）落不到我们的 `.milkdown-code-block` 上，已按原值补到组件容器
+
+**剩余的结构性差异**（要动 DOM/组件才对齐）：
+- `.md-focus`：Milkdown 的 focus 插件已经在块节点上挂了同名的 `md-focus`/`md-focus-container` 类 ✓（正好对上主题的 4 条规则），但样式细节没逐条核
+- 任务列表：Typora 是 `.md-task-list-item > input { margin-left:-1.3em }`（input 在文字流里）；我们是装饰器 + 绝对定位（视觉位置已对齐，机制不同）
+- 图片：Typora 是 `.md-image > .md-meta`（图片 alt 编辑框）；我们是裸 `<img>`
+- front matter（YAML）：Typora 渲染成 `pre.md-meta-block`；我们目前当普通代码块
+- `.md-toc` / `.md-tag` / `.md-lang`：TOC 标签等我们尚无对应功能
+- 代码块里的 CodeMirror 字体/行高：主题假定它继承 .md-fences，需要逐项核
+
+**教训**：换主题（Night/Newsprint/…）时这些 `.md-*` 类名的规则同样生效，所以给 Milkdown 节点补 Typora 的类名（如 md-focus 已经是）是长期正解；别在 App.css 里堆主题特定的补丁。
+
+## 6.6 两个「点击无反应」级别的坑
+
+**① 大纲点击跳转失效（2026-10-10 修）**：大纲跳转的选择器还查着 `.editor-container h1…`，
+但经典模式重构后那个容器已经不存在（编辑区直接在 `.typora-content` 的 `#write` 里）——
+`querySelectorAll` 返回空、点击就是没反应。改用 `#write h1…`（Typora 的内容根，跨外壳重构稳定）。
+探针加了回归断言：点大纲最后一项正文必须滚动。
+
+**② 一个吞掉 500 行 CSS 的大坑**：
+
+App.css 里曾有一个**重复的 `.modal button:first-child:hover {`**（脚本批量替换留下的），
+它把后面约 500 行规则全部吞进未闭合块里——搜索面板 display、modal 按钮、代码块工具条、
+任务勾选框、hr 全部静默失效，外表就是「整体 UI 乱、和 Typora 不一样」。
+**教训：批量改 CSS 后必须配平大括号**（数 `{` 和 `}` 的深度差应为 0），
+写个 5 行的检查脚本，或者改完跑一次 `npm run build`（lightningcss 会报嵌套警告）。
 
 ## 7. 规矩
 

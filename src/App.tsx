@@ -142,7 +142,9 @@ export default function App() {
     subscript: localStorage.getItem('inkmark.syntax.subscript') === '1',
     superscript: localStorage.getItem('inkmark.syntax.superscript') === '1',
     math: localStorage.getItem('inkmark.syntax.math') === '1',
-    diagram: localStorage.getItem('inkmark.syntax.diagram') === '1',
+    // v2 键：旧版默认关、会把 '0' 写进旧键，覆盖安装的用户读到旧 '0' 就永远不渲染图表；
+    // 换新键让「新版默认开」对老用户也生效（想在偏好设置里关仍会记住）
+    diagram: localStorage.getItem('inkmark.syntax.diagram.v2') !== '0',
   }))
   /** 选区文本（状态栏「选中部分」统计用；空选区为 ''） */
   const [selText, setSelText] = useState('')
@@ -1132,7 +1134,7 @@ export default function App() {
     localStorage.setItem('inkmark.syntax.subscript', syntax.subscript ? '1' : '0')
     localStorage.setItem('inkmark.syntax.superscript', syntax.superscript ? '1' : '0')
     localStorage.setItem('inkmark.syntax.math', syntax.math ? '1' : '0')
-    localStorage.setItem('inkmark.syntax.diagram', syntax.diagram ? '1' : '0')
+    localStorage.setItem('inkmark.syntax.diagram.v2', syntax.diagram ? '1' : '0')
   }, [syntax])
 
   // 编辑器创建期配置（行号/缩进/语法开关）改了要重挂编辑器才生效（同 Typora「重启后生效」）；
@@ -1170,8 +1172,9 @@ export default function App() {
         sourceRef.current?.jumpToHeading(index)
         return
       }
+      // 内容根是 #write（Typora 约定，跨外壳重构稳定；别再用 .editor-container——那个容器已经不存在）
       const heads = document.querySelectorAll<HTMLElement>(
-        '.editor-container h1, .editor-container h2, .editor-container h3, .editor-container h4, .editor-container h5, .editor-container h6',
+        '#write h1, #write h2, #write h3, #write h4, #write h5, #write h6',
       )
       heads[index]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     },
@@ -1231,6 +1234,13 @@ export default function App() {
       if (id.startsWith('recent:')) {
         const path = id.slice('recent:'.length)
         void openInTab(path)
+        return
+      }
+      // 主题菜单（内置 + 用户主题，id 是 theme:<主题id>，与 theme.ts 的 id 一致）
+      if (id.startsWith('theme:')) {
+        const tid = id.slice('theme:'.length)
+        applyTheme(tid)
+        setThemeId(tid)
         return
       }
       switch (id) {

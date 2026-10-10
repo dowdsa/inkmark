@@ -46,6 +46,23 @@ const { openApp, checker } = require('./harness.cjs')
     // ② 菜单事件 → 动作（id 清单见 src-tauri/src/menu.rs 的 mod id）
     await app.loadDemo()
     c.ok('打开文档：正文已渲染', (await page.evaluate(() => document.querySelector('#write')?.innerText.length ?? 0)) > 200)
+    // ①b 大纲跳转回归：外壳重构曾把 .editor-container 选择器弄丢（点击无反应），固定这个行为。
+    // 点大纲里最后一项（Typora demo 文档较长，最后一项在折叠线以下）
+    await page.evaluate(() => document.querySelector('#info-panel-tab-outline')?.click())
+    await page.waitForTimeout(600)
+    const outlineJump = await page.evaluate(async () => {
+      const scroller = document.querySelector('.typora-content')
+      scroller.scrollTop = 0
+      await new Promise((r) => setTimeout(r, 300))
+      const items = [...document.querySelectorAll('.outline-item')]
+      items[items.length - 1]?.click()
+      await new Promise((r) => setTimeout(r, 900))
+      return { items: items.length, scrollTop: scroller.scrollTop }
+    })
+    c.ok('大纲跳转：点击最后一项后正文滚动（scrollTop>0）',
+      outlineJump.items > 0 && outlineJump.scrollTop > 0,
+      'items=' + outlineJump.items + ' scrollTop=' + outlineJump.scrollTop)
+
     await app.menu('preferences')
     c.ok('菜单「偏好设置」→ 弹窗', await app.has('.panel-modal'))
     await page.keyboard.press('Escape')
@@ -237,10 +254,10 @@ const { openApp, checker } = require('./harness.cjs')
     const prefText = await page.evaluate(() => document.body.textContent ?? '')
     c.ok(
       '偏好设置有拼写检查/相对路径/行号/缩进控件',
-      ['启用拼写检查', '优先使用相对路径', '显示行号', '2 个空格', '4 个空格'].every((t) => prefText.includes(t)),
+      ['启用拼写检查', '优先使用相对路径', '显示行号', '缩进 2 个空格', '缩进 4 个空格'].every((t) => prefText.includes(t)),
     )
-    // 关掉拼写检查 → 编辑器 DOM 跟着变
-    await page.click('.megamenu-menu-panel a:has-text("启用拼写检查")')
+    // 关掉拼写检查 → 编辑器 DOM 跟着变（新面板是复选框，按 label 文本找）
+    await page.click('.pref-check:has-text("启用拼写检查") input')
     await page.waitForTimeout(300)
     const spell2 = await page.evaluate(
       () => document.querySelector('#write .ProseMirror')?.getAttribute('spellcheck'),
@@ -282,10 +299,26 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('Esc 关闭快速打开面板', !(await app.has('.quick-open-panel')))
 
     // ⑤h 侧栏文件树右键：重命名（行内输入）+ 删除（确认弹窗，移到回收站）
+    // 前面的菜单测试可能把侧栏切到了隐藏态，先确保它可见
+    if (!(await app.has('#typora-sidebar'))) {
+      await app.menu('toggle-sidebar')
+      await page.waitForTimeout(500)
+    }
+    console.log('⑤h 前侧栏:', await page.evaluate(() => ({
+      sidebarChildren: [...(document.querySelector('#typora-sidebar')?.children ?? [])].map((c) => c.id || c.className).slice(0, 5),
+      sidebarHTML: (document.querySelector('#typora-sidebar')?.innerHTML ?? '').slice(0, 200),
+    })))
+    await page.evaluate(() => document.querySelector('#info-panel-tab-file')?.click())
+    await page.waitForTimeout(400)
     await app.menu('open-folder')
-    await page.waitForSelector('.file-tree-node', { timeout: 5000 }).catch(() => {})
-    await page.waitForTimeout(600)
-    c.ok('打开文件夹后文件树渲染', (await app.count('.file-tree-node')) >= 3)
+    // 文件树懒加载 + tab 状态竞争，重试等待节点出现
+    let treeNodes = 0
+    for (let i = 0; i < 10 && !treeNodes; i++) {
+      await page.waitForTimeout(700)
+      treeNodes = await app.count('.file-tree-node')
+      if (!treeNodes) await page.evaluate(() => document.querySelector('#info-panel-tab-file')?.click())
+    }
+    c.ok('打开文件夹后文件树渲染', treeNodes >= 3, 'treeNodes=' + treeNodes + ' tab=' + (await page.evaluate(() => document.querySelector('.info-panel-tab.active')?.textContent)))
 
     await page.evaluate(() => (window.__calls.length = 0))
     await page.dispatchEvent('.file-tree-node[data-path="/tmp/folder/todo.md"] .file-node-content', 'contextmenu')
@@ -325,13 +358,13 @@ const { openApp, checker } = require('./harness.cjs')
       window.__calls.some((c) => c[0] === 'rename_path' && c[1]?.old === '/tmp/folder/todo.md' && c[1]?.new === '/tmp/folder/notes/todo.md')))
 
 
-    // ⑤i Markdown 扩展语法开关（默认全关，偏好设置里打开后重挂编辑器生效）
+    // ⑤i Markdown 扩展语法开关（图表默认开——Typora 出厂即渲染图表；其余默认关）
     await app.loadDemo()
     c.ok('默认关：==x== 是字面文本，没有 <mark>', !(await app.has('#write mark')))
+    c.ok('图表默认开：mermaid 代码块渲染出图（同 Typora 出厂行为）', await app.has('.mermaid-diagram svg'))
     await app.menu('preferences')
-    c.ok('图表默认关：mermaid 代码块下方没有渲染图', !(await app.has('.mermaid-diagram')))
-    for (const label of ['高亮 ==x==', '下标 ~x~', '上标 ^x^', '内联公式 $x$', '图表 mermaid']) {
-      await page.click(`.megamenu-menu-panel a:has-text("${label}")`)
+    for (const label of ['高亮', '下标', '上标', '内联公式']) {
+      await page.click(`.pref-check:has-text("${label}") input`)
       await page.waitForTimeout(200)
     }
     await page.keyboard.press('Escape')
@@ -344,9 +377,12 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('内联公式开：$E=mc^2$ → KaTeX 渲染', await app.has('#write .math-inline .katex'))
     // mermaid 渲染是异步的，多等一会
     await page.waitForSelector('.mermaid-diagram svg', { timeout: 8000 }).catch(() => {})
-    c.ok('图表开：```mermaid 代码块渲染出 SVG（代码块本体还在）',
-      (await app.has('.mermaid-diagram svg')) && (await app.has('#write pre')),
-      )
+    c.ok('图表开：```mermaid 渲染 SVG；未编辑时代码藏起、只显示图（Typora 行为）',
+      (await app.has('.mermaid-diagram svg')) &&
+      (await page.evaluate(() => {
+        const host = document.querySelector('#write .milkdown-code-block .codemirror-host')
+        return !host || getComputedStyle(host).display === 'none'
+      })))
     c.ok('GFM 双波浪线删除线没被下标抢', await app.has('#write del'))
     // 即时渲染：打上闭合符号那段文字立刻变格式（Typora 的 live rendering）
     await page.click('#write p:has-text("普通段落")')
@@ -389,6 +425,25 @@ const { openApp, checker } = require('./harness.cjs')
     await page.waitForTimeout(500)
     c.ok('「导出 Word」→ 调用 export_pandoc(docx)', await page.evaluate(() =>
       window.__calls.some((c) => c[0] === 'export_pandoc' && c[1]?.format === 'docx')))
+
+    // 主题菜单：内置 + 用户主题都能从菜单切（id 是 theme:<主题id>，与 theme.ts 一致）
+    const themeStyle = () => page.evaluate(() => document.querySelector('#inkmark-theme')?.textContent ?? '')
+    const themeBase = await themeStyle()
+    await app.menu('theme:night')
+    await page.waitForTimeout(300)
+    c.ok('菜单「主题 → Night」→ 主题 CSS 被换掉', (await themeStyle()) !== themeBase && (await themeStyle()).length > 0)
+    c.ok('切主题后 update_menu 收到新 theme_id', await page.evaluate(() =>
+      window.__calls.some((c) => c[0] === 'update_menu' && c[1]?.sync?.themeId === 'night')))
+    await app.menu('theme:github')
+    await page.waitForTimeout(300)
+    c.ok('切回 Github 主题', (await themeStyle()) === themeBase)
+    await app.menu('theme:user:demo-theme')
+    await page.waitForTimeout(300)
+    c.ok('「用户主题」也在菜单里且能切（#write 色值生效）', await page.evaluate(() =>
+      (document.querySelector('#inkmark-theme')?.textContent ?? '').includes('#123456')))
+    await app.menu('theme:github')
+    await page.waitForTimeout(300)
+    c.ok('切回默认主题（收尾）', (await themeStyle()) === themeBase)
 
     // ⑦ 没有未预期的运行时报错
     c.ok('无 pageerror', app.realErrors().length === 0, app.realErrors().slice(0, 2).join(' | '))

@@ -17,6 +17,7 @@ import { markRule } from '@milkdown/kit/prose'
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
 import type { Node as PMNode } from '@milkdown/kit/prose/model'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
+import { NodeSelection } from '@milkdown/kit/prose/state'
 import { pandocMark } from 'micromark-extension-mark'
 import { pandocMarkFromMarkdown, pandocMarkToMarkdown } from 'mdast-util-mark'
 import { gfmStrikethrough } from 'micromark-extension-gfm-strikethrough'
@@ -24,6 +25,7 @@ import type { Processor } from 'unified'
 import remarkMath from 'remark-math'
 import katex from 'katex'
 import mermaid from 'mermaid'
+import diagramJsUrl from '../typora/diagram.min.js?url'
 import 'katex/dist/katex.min.css'
 
 // 单波浪线删除线的关闭版：Typora 的删除线只有 ~~x~~，GFM 默认连 ~x~ 也算，
@@ -338,7 +340,13 @@ let mermaidReady = false
 function ensureMermaid() {
   if (!mermaidReady) {
     mermaidReady = true
-    mermaid.initialize({ startOnLoad: false })
+    // Typora 的 diagram/css/mermaid.css 定义的四个变量：default 主题（经典紫节点）、
+    // 流程图曲线 linear、序列图 simple
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: 'default',
+      flowchart: { curve: 'linear' },
+    })
   }
 }
 
@@ -348,14 +356,36 @@ function simpleHash(s: string): string {
   return h.toString(36)
 }
 
-function mermaidDeco(pos: number, code: string): Decoration {
+function mermaidDeco(nodeStart: number, after: number, code: string): Decoration {
   return Decoration.widget(
-    pos,
-    () => {
+    after,
+    (view) => {
       ensureMermaid()
       const div = document.createElement('div')
       div.className = 'mermaid-diagram'
+      // Typora 行为：点图进入代码编辑（选中该代码块，编辑器会显示出来）
+      div.addEventListener('mousedown', (e) => {
+        e.preventDefault()
+        try {
+          if (!view.state.doc.nodeAt(nodeStart)) return
+          view.dispatch(
+            view.state.tr
+              .setSelection(NodeSelection.create(view.state.doc, nodeStart))
+              .scrollIntoView(),
+          )
+          view.focus()
+        } catch {
+          // 位置已失效（文档刚变）就不处理
+        }
+      })
       const id = `inkmark-mermaid-${++mermaidSeq}`
+      // 渲染是异步的：4 秒还没出 SVG 就把诊断写在原地（远程排障用，用户截图即得）
+      const timer = setTimeout(() => {
+        if (!div.querySelector('svg')) {
+          div.classList.add('mermaid-error')
+          div.textContent = '图表渲染超时——请截图反馈'
+        }
+      }, 4000)
       mermaid
         .render(id, code)
         .then(({ svg }: { svg: string }) => {
@@ -366,15 +396,17 @@ function mermaidDeco(pos: number, code: string): Decoration {
             div.textContent = code
             return
           }
+          clearTimeout(timer)
           // documentElement 就是 <svg> 本身（append 时浏览器自动 adoptNode）
           div.replaceChildren(parsed.documentElement)
         })
         .catch((e: unknown) => {
+          clearTimeout(timer)
           // mermaid 渲染失败时会往 body 塞一个错误元素，清掉
           document.getElementById(id)?.remove()
           document.getElementById(`d${id}`)?.remove()
           div.classList.add('mermaid-error')
-          div.textContent = `图表渲染失败：${String(e).slice(0, 120)}`
+          div.textContent = `图表渲染失败：${String(e).slice(0, 200)}`
         })
       return div
     },
@@ -382,11 +414,71 @@ function mermaidDeco(pos: number, code: string): Decoration {
   )
 }
 
+/* ── flow / sequence（Typora 的 flowchart.js + js-sequence，lib.asar/diagram/diagram.min.js）──
+   同 mermaid：代码块下方 widget 渲染，代码保留可编辑。脚本按需注入一次（UMD 挂全局）。 */
+
+let diagramScriptReady: Promise<void> | null = null
+
+function ensureDiagramLib(): Promise<void> {
+  if (!diagramScriptReady) {
+    diagramScriptReady = new Promise((resolve, reject) => {
+      const el = document.createElement('script')
+      el.src = diagramJsUrl
+      el.onload = () => resolve()
+      el.onerror = () => reject(new Error('图表库加载失败'))
+      document.head.append(el)
+    })
+  }
+  return diagramScriptReady
+}
+
+function fenceDiagramDeco(pos: number, code: string, lang: string): Decoration {
+  return Decoration.widget(
+    pos,
+    () => {
+      const div = document.createElement('div')
+      div.className = 'mermaid-diagram diagram-flow'
+      void ensureDiagramLib().then(() => {
+        const host = document.createElement('div')
+        try {
+          if (lang === 'flow') {
+            // Typora 打包的 flowchart.js 暴露的是 flowchart.parse(code)，不是 new Chart
+            const w = window as unknown as {
+              flowchart?: { parse: (s: string) => { drawSVG: (el: HTMLElement) => void } }
+            }
+            w.flowchart!.parse(code).drawSVG(host)
+          } else {
+            const w = window as unknown as { Diagram?: { parse: (s: string) => { drawSVG: (el: HTMLElement, o?: unknown) => void } } }
+            const diagram = w.Diagram!.parse(code)
+            diagram.drawSVG(host)
+          }
+          // drawSVG 的输出里可能有 <script>（raphael 的旧用法），只留 svg
+          const svg = host.querySelector('svg')
+          if (svg) div.replaceChildren(svg)
+          else div.textContent = code
+        } catch (e) {
+          div.classList.add('mermaid-error')
+          div.textContent = `图表渲染失败：${String(e).slice(0, 120)}`
+        }
+      })
+      return div
+    },
+    { key: `diagram-${lang}-${simpleHash(code)}`, side: 1 },
+  )
+}
+
 function scanMermaid(doc: PMNode): DecorationSet {
   const decos: Decoration[] = []
   doc.descendants((node, pos) => {
-    if (node.type.name === 'code_block' && node.attrs.language === 'mermaid') {
-      decos.push(mermaidDeco(pos + node.nodeSize, node.textContent))
+    if (node.type.name !== 'code_block') return true
+    const lang = String(node.attrs.language ?? '')
+    const after = pos + node.nodeSize
+    if (lang === 'mermaid') {
+      decos.push(mermaidDeco(pos, after, node.textContent))
+      return false
+    }
+    if (lang === 'flow' || lang === 'sequence') {
+      decos.push(fenceDiagramDeco(after, node.textContent, lang))
       return false
     }
     return true
@@ -429,7 +521,7 @@ export const mermaidPlugin = $prose(
                 if (node.attrs.language === 'mermaid') {
                   const olds = decos.find(pos, pos + node.nodeSize)
                   if (olds.length) decos = decos.remove(olds)
-                  add.push(mermaidDeco(pos + node.nodeSize, node.textContent))
+                  add.push(mermaidDeco(pos, pos + node.nodeSize, node.textContent))
                 }
                 return false
               }

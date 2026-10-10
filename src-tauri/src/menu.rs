@@ -233,7 +233,23 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
     )?;
 
     // ── 主题（单选打勾）──
+    // 菜单项 id 带 theme: 前缀（前端 onMenu 按它分发）；state 的 key 是裸主题 id
+    // （update_menu 用前端传来的 theme_id 匹配打勾状态）。用户主题（「打开主题文件夹」
+    // 里的 *.css）一并进菜单——启动时扫一次，运行中新增的要重开应用或从偏好设置里选。
     let mut themes: Vec<(String, CheckMenuItem<Wry>)> = Vec::new();
+    let mut push_theme = |tid: &str, label: &str, checked: bool| -> tauri::Result<()> {
+        themes.push((
+            tid.to_string(),
+            check(
+                &format!("theme:{tid}"),
+                label,
+                checked,
+                None,
+            )
+            .expect("theme menu item"),
+        ));
+        Ok(())
+    };
     for (tid, label) in [
         ("github", "Github"),
         ("newsprint", "Newsprint"),
@@ -241,7 +257,11 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
         ("pixyll", "Pixyll"),
         ("whitey", "Whitey"),
     ] {
-        themes.push((tid.to_string(), check(tid, label, tid == "github", None)?));
+        push_theme(tid, label, tid == "github")?;
+    }
+    for ut in crate::user_themes(app) {
+        // 用户主题的 id 本身是 user:<文件名>（与前端 theme.ts 一致），label 是文件名
+        push_theme(&ut.id, &ut.label, false)?;
     }
     let mut t_items: Vec<&dyn IsMenuItem<Wry>> = Vec::new();
     for (_, it) in &themes {

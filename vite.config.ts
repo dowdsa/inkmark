@@ -4,9 +4,14 @@ import react from "@vitejs/plugin-react";
 import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
 
+// Typora 的 CSS（src/typora/）里有 @include-when-export 等非标准 at 规则，
+// lightningcss 压缩器不认会直接报错，关掉 CSS minify 用 esbuild 的宽松处理
+const css = { transformer: 'lightningcss' as const, lightningcss: undefined }
+
 // https://vite.dev/config/
 export default defineConfig(() => ({
   plugins: [react()],
+  build: { cssMinify: 'esbuild' },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

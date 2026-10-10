@@ -560,8 +560,8 @@ function EditorInner({
   const codeIndentRef = useRef(codeIndent ?? 4)
   codeIndentRef.current = codeIndent ?? 4
   // 语法开关只在编辑器创建时读（改了由 App 重挂编辑器生效）
-  const syntaxRef = useRef<SyntaxSwitches>({ highlight: false, subscript: false, superscript: false, math: false, diagram: false })
-  syntaxRef.current = syntax ?? { highlight: false, subscript: false, superscript: false, math: false, diagram: false }
+  const syntaxRef = useRef<SyntaxSwitches>({ highlight: false, subscript: false, superscript: false, math: false, diagram: true })
+  syntaxRef.current = syntax ?? { highlight: false, subscript: false, superscript: false, math: false, diagram: true }
 
   // 从源码模式切回来：拿光标前那个词在文档里找回大致位置
   useEffect(() => {

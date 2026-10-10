@@ -545,11 +545,11 @@ fn user_theme_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 
 #[derive(serde::Serialize)]
-struct UserTheme {
+pub(crate) struct UserTheme {
     /// 前缀 user: 区分内置主题
-    id: String,
-    label: String,
-    css: String,
+    pub id: String,
+    pub label: String,
+    pub css: String,
 }
 
 #[tauri::command]
@@ -557,9 +557,9 @@ fn themes_dir(app: tauri::AppHandle) -> Result<String, String> {
     Ok(user_theme_dir(&app)?.to_string_lossy().into_owned())
 }
 
-#[tauri::command]
-fn list_user_themes(app: tauri::AppHandle) -> Vec<UserTheme> {
-    let Ok(dir) = user_theme_dir(&app) else {
+/// 读用户主题目录（menu.rs 的「主题」子菜单也用它；命令是下面的薄壳）
+pub(crate) fn user_themes(app: &tauri::AppHandle) -> Vec<UserTheme> {
+    let Ok(dir) = user_theme_dir(app) else {
         return Vec::new();
     };
     let Ok(entries) = fs::read_dir(&dir) else {
@@ -588,6 +588,11 @@ fn list_user_themes(app: tauri::AppHandle) -> Vec<UserTheme> {
     }
     out.sort_by(|a, b| a.id.cmp(&b.id));
     out
+}
+
+#[tauri::command]
+fn list_user_themes(app: tauri::AppHandle) -> Vec<UserTheme> {
+    user_themes(&app)
 }
 
 /// 插入图片：把外部文件复制到 文档目录/assets/，返回文档内的相对路径

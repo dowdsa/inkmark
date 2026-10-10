@@ -56,5 +56,5 @@ npm run build:win          # 交叉编译 Windows 安装包 → 自动投递到 
 
 ## 许可
 
-仓库**没有 LICENSE 文件**（自用项目）。`src/typora/` 下是 Typora 35.6.0 的专有资源（CSS/字体/图案，字体本身是 OFL），
+仓库**没有 LICENSE 文件**（自用项目）。`src/typora/` 下是本机 Typora（**1.12.4**，typora.io 官方版）安装目录里的专有资源（CSS/字体/图案，字体本身是 OFL），
 **此仓库不可公开分发**；要公开需把这批文件换成自写或 OFL 授权的。

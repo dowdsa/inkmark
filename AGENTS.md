@@ -18,7 +18,7 @@
 1. **文档先行**：改了行为就同步 `docs/`（ROADMAP 的勾选、REGRESSION 的清单、TYPORA_PARITY 的对照表）。
 2. **界面一律对标 Typora**：改 UI 前先读 `docs/TYPORA_PARITY.md`；文案查 `/mnt/d/Typora/resources/locales/zh-Hans.lproj/*.json`，**不要自己意译**；
    没实现的功能**禁用并标注**，不做点了没反应的假按钮。
-3. **许可红线**：`src/typora/` 下全是 Typora 35.6.0 的专有资源（CSS + 字体 + 图案），**此仓库不可公开分发**。
+3. **许可红线**：`src/typora/` 下全是本机 Typora（1.12.4，typora.io 官方版；安装目录顶层的 `version` 文件记的 35.6.0 是 **Electron** 版本号，别认错）的专有资源（CSS + 字体 + 图案），**此仓库不可公开分发**。
    要公开就得把这批文件换成自己写的或 OFL 授权的（字体本身是 OFL）。
 
 ## 3. 技术栈与文件地图
@@ -108,8 +108,9 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
 ## 7. 已知未做（别当 bug）
 
 所见即所得下的 Markdown 语法自动配对、安全设置、
-专注/打字机之外的更多视图项、用户主题进菜单（目前只在偏好设置里选）、
+专注/打字机之外的更多视图项、
 Windows 原生菜单的观感确认（我这边看不到）。
+主题菜单已含内置+用户主题（`src-tauri/src/menu.rs` 启动时扫主题目录，运行中新增的 .css 要重开应用或从偏好设置里选）。
 **GFM 单波浪线删除线被无条件关掉了**（Typora 的删除线只有 ~~x~~；GFM 默认连 ~x~ 也算，
 会把文档里的 ~2~ 保存成 ~~2~~）——补丁在 syntaxExtensions.ts 的 remarkSyntax 里。
 代码块的行号/缩进开关改了会重挂编辑器（光标回到开头），同 Typora 的「重启后生效」。
