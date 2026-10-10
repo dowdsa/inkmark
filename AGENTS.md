@@ -24,10 +24,14 @@
      `flowchart.js` + `@rokt33r/js-sequence-diagrams`（上游 MIT / BSD-2）。注：后者是老式 bundle，
      **要先把 `_`(underscore) 与 `Raphael` 挂到全局再动态 import**（静态 import 会被提升 → `_ is not defined`，
      并且模块图报错会让整个编辑器挂不上）。探针有「三种围栏都渲染出 SVG」的断言守着。
-   - ⏳ **CSS ~190KB**：`base.css` / `base-control.css` / `window.css` / `codemirror.css` / `megamenu.css` /
-     5 套主题 CSS / `cubes.png` / night 的游标图 —— 必须自己重写（分内容层 + 外壳层 + 自建主题）。
-   - ⏳ **字体 ~500KB**：5 个主题各自的 woff2 都是 OFL/Apache 许可，可以留（补许可文件），
-     但为杜绝「拷自 Typora」的出处问题，计划改成系统字体栈或 npm 的 `@fontsource/*`。
+   - ✅ **内容层排版 + 主题**：`src/styles/content.css`（自写排版，替代 base.css）+
+     `src/styles/theme-{github,night}.css`（自写浅/深色主题，补齐外壳依赖的那套 CSS 变量）。
+     被替代的原文件已删：`base.css`、`themes/`（5 套主题 + 全部 woff2 字体，约 500KB）、
+     `codemirror.css`（CM5 时代的，我们的代码块是 CM6 自带主题，早就没用）、
+     `megamenu.css` + `cubes.png`（☰ 面板早已删除）—— 一次删掉约 630KB 专有资源。
+     主题从 5 套变 2 套（id 保持 github/night，老用户偏好不丢）；menu.rs 的主题列表也要同步。
+   - ⏳ **外壳 CSS**：`base-control.css`（76KB）+ `window.css`（28KB）+ 2 个 Raleway woff2 —— 最后一块。
+     这一层负责侧栏/状态栏/对话框/文件树的布局与观感，替换时要靠探针 + 截图逐个比。
 
 ## 3. 技术栈与文件地图
 
@@ -41,7 +45,9 @@ src/SearchPanel.tsx         #md-searchpanel（照抄 Typora 的 id/class）
 src/QuickOpen.tsx           Ctrl+P 快速打开（模糊匹配 + 键盘导航）
 src/Tabbar.tsx              多标签条（多于一个标签才显示，同 Typora）
 src/search.ts               查找匹配规则（纯文本层，两种模式共用）
-src/theme.ts                主题：5 套内置（?inline 注入唯一的 <style id="inkmark-theme">）+ 用户主题
+src/styles/content.css      自写的内容层排版（替代 Typora 的 base.css）
+src/styles/theme-*.css      自写的内置主题（浅色/深色），负责那套 CSS 变量契约
+src/theme.ts                主题：2 套内置（?inline 注入唯一的 <style id="inkmark-theme">）+ 用户主题
 src/zoom.ts                 webview setZoom 缩放
 src/shortcuts.ts            编辑器快捷键表（和原菜单加速键同一批 id）
 src/editor/MarkdownEditor.tsx  Milkdown 装配 + 查找装饰器 + 专注/打字机插件 + 命令分发 exec()

@@ -1,0 +1,110 @@
+/**
+ * 内置主题：深色（id 保持 'night'，老用户的主题偏好仍能对上）。
+ *
+ * 变量契约与 theme-github.css 完全一致 —— 少定义一个，外壳就会退回浅色回退值、
+ * 出现「深色界面里一块浅色」的脏效果。改主题时两个文件对着改。
+ */
+
+:root {
+  /* 基础色 */
+  --bg-color: #0d1117;
+  --text-color: #e6edf3;
+  --control-text-color: #8b949e;
+  --blur-text-color: #484f58;
+  --meta-content-color: #8b949e;
+  --md-char-color: #484f58;
+
+  /* 强调与交互 */
+  --primary-color: #58a6ff;
+  --focus-ring-color: #58a6ff;
+  --select-text-bg-color: #264f78;
+  --select-text-font-color: #f0f6fc;
+  --search-select-bg-color: #9e6a03;
+  --search-select-text-color: #f0f6fc;
+
+  /* 边框与悬停 */
+  --window-border: #30363d;
+  --panel-border-color: #30363d;
+  --item-hover-bg-color: #21262d;
+  --item-hover-text-color: #f0f6fc;
+  --rawblock-edit-panel-bd: #30363d;
+
+  /* 侧栏与文件树 */
+  --side-bar-bg-color: #161b22;
+  --side-bar-menu-active-tint: #58a6ff;
+  --active-file-bg-color: #21262d;
+  --active-file-text-color: #f0f6fc;
+
+  /* 字体与代码 */
+  --monospace: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei',
+    sans-serif;
+  --pre-bg: #161b22;
+  --code-fg: #e6edf3;
+}
+
+/* ── 内容层微调 ── */
+body {
+  font-family: var(--font-ui);
+}
+
+#write {
+  max-width: 860px;
+  padding-left: 30px;
+  padding-right: 30px;
+  padding-bottom: 60px;
+}
+
+h1,
+h2 {
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--window-border);
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-weight: 600;
+}
+
+#write code {
+  padding: 0.2em 0.4em;
+  font-size: 0.85em;
+  background: var(--pre-bg);
+  border-radius: 3px;
+}
+
+.milkdown-code-block {
+  background: var(--pre-bg);
+  border-radius: 6px;
+}
+
+blockquote {
+  border-left-width: 0.25em;
+  border-left-color: var(--window-border);
+  color: var(--control-text-color);
+}
+
+hr {
+  height: 1px;
+  border-top: none;
+  background: var(--window-border);
+}
+
+thead {
+  background: var(--pre-bg);
+}
+
+mark {
+  background: #bb8009;
+  color: #f0f6fc;
+}
+
+/* 深色下高亮/搜索的字色别刺眼 */
+::selection {
+  background: var(--select-text-bg-color);
+  color: var(--select-text-font-color);
+}

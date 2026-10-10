@@ -7,21 +7,17 @@
  *
  * 前提：这个 <style> 必须晚于 base.css / App.css 注入才生效 —— main.tsx 里放在 `import App` 之后调用。
  */
-import base from './typora/base.css?inline'
-import github from './typora/themes/github.css?inline'
-import newsprint from './typora/themes/newsprint.css?inline'
-import night from './typora/themes/night.css?inline'
-import pixyll from './typora/themes/pixyll.css?inline'
-import whitey from './typora/themes/whitey.css?inline'
+// 内容层与主题都自写（src/styles/）—— 公开分发不能再带 Typora 的专有 CSS
+import content from './styles/content.css?inline'
+import github from './styles/theme-github.css?inline'
+import night from './styles/theme-night.css?inline'
 import { listUserThemes } from './ipc'
 
-/** 内置主题：列表与顺序照 Typora 的主题面板（resources/style/themes/，5 个） */
+/** 内置主题：两个（浅色 / 深色）。id 保持不变，老用户 localStorage 里的主题偏好仍能对上；
+    Typora 那 5 套主题是它的专有资源，已换成自写的，所以数量少了（用户主题不受影响） */
 export const BUILTIN_THEMES = [
-  { id: 'github', label: 'Github', css: github },
-  { id: 'newsprint', label: 'Newsprint', css: newsprint },
-  { id: 'night', label: 'Night', css: night },
-  { id: 'pixyll', label: 'Pixyll', css: pixyll },
-  { id: 'whitey', label: 'Whitey', css: whitey },
+  { id: 'github', label: 'Github（浅色）', css: github },
+  { id: 'night', label: 'Night（深色）', css: night },
 ] as const
 
 export type ThemeId = string
@@ -75,7 +71,7 @@ export function applyTheme(id: string): void {
 
 /** 基础排版 + 主题：导出 HTML 与主题预览 iframe 共用 */
 export function themeCss(id: string): string {
-  return `${base}\n${find(id).css}`
+  return `${content}\n${find(id).css}`
 }
 
 /** 主题预览：Typora 每个预览格是一个 150×200 的 iframe（.theme-preview-content），同款做法 */

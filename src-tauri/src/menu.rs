@@ -268,11 +268,9 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
         Ok(())
     };
     for (tid, label) in [
-        ("github", "Github"),
-        ("newsprint", "Newsprint"),
-        ("night", "Night"),
-        ("pixyll", "Pixyll"),
-        ("whitey", "Whitey"),
+        // 内置主题只剩两个（自写的浅色/深色）—— Typora 那 5 套是专有资源，已移除
+        ("github", "Github（浅色）"),
+        ("night", "Night（深色）"),
     ] {
         push_theme(tid, label, tid == "github")?;
     }

@@ -1,0 +1,405 @@
+/**
+ * 内容层排版（编辑区 #write 里的东西）—— 自写，替代原先来自 Typora 的 base.css。
+ *
+ * 为什么自己写：`src/typora/` 下的 CSS 是 Typora 的专有资源，公开分发安装包就不能带。
+ * 这里只描述「内容和它的排版」，配色/字体由主题（theme-*.css）给，所以两个文件要配对看：
+ *   content.css = 结构与度量（margins/尺寸/断页规则），theme-*.css = 调色板与字体。
+ * 变量一律带回退值：没有主题（或用户自写主题）时也能看。
+ */
+
+:root {
+  /* 布局量：外壳 CSS 也读这两个 */
+  --sidebar-width: 270px;
+  --title-bar-height: 20px;
+  /* 调色板回退（主题会覆盖）：浅色中性值 */
+  --bg-color: #ffffff;
+  --text-color: #333333;
+  --control-text-color: #777777;
+  --select-text-bg-color: #b5d6fc;
+  --item-hover-bg-color: #f0f1f3;
+  --window-border: #dddddd;
+  --monospace: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+}
+
+html {
+  font-size: 14px;
+  background-color: var(--bg-color);
+  color: var(--text-color);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-ui, 'Helvetica Neue', Helvetica, Arial, sans-serif);
+  font-size: 1rem;
+  line-height: 1.42857143;
+  overflow-x: hidden;
+  background: inherit;
+  color: inherit;
+}
+
+/* 编辑区容器：Typora 的 #write 结构（居中、上留白、长词换行） */
+#write {
+  margin: 0 auto;
+  width: inherit;
+  position: relative;
+  word-break: normal;
+  word-wrap: break-word;
+  white-space: normal;
+  overflow-x: visible;
+  padding-top: 36px;
+}
+
+#write > p:first-child {
+  margin-top: 0;
+}
+
+/* ── 标题与段落 ── */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p {
+  margin-top: 1rem;
+  margin-bottom: 1rem;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5 {
+  /* 标题里的连续空格要保留（中文标题里常见） */
+  white-space: pre-wrap;
+  page-break-after: avoid;
+  break-after: avoid-page;
+  page-break-inside: avoid;
+  orphans: 4;
+}
+
+h1 {
+  font-size: 2rem;
+}
+h2 {
+  font-size: 1.8rem;
+}
+h3 {
+  font-size: 1.6rem;
+}
+h4 {
+  font-size: 1.4rem;
+}
+h5 {
+  font-size: 1.2rem;
+}
+h6 {
+  font-size: 1rem;
+}
+
+p {
+  line-height: inherit;
+  orphans: 4;
+}
+
+/* ── 行内元素 ── */
+a {
+  color: var(--primary-color, #0366d6);
+  cursor: pointer;
+}
+
+a.url {
+  word-break: break-all;
+}
+
+strong {
+  font-weight: 700;
+}
+
+code,
+pre,
+samp,
+tt {
+  font-family: var(--monospace);
+}
+
+code {
+  text-align: left;
+  vertical-align: initial;
+}
+
+kbd {
+  margin: 0 0.1em;
+  padding: 0.1em 0.6em;
+  font-size: 0.8em;
+  border: 1px solid var(--window-border);
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+mark {
+  background: #ff0;
+  color: #000;
+}
+
+/* 上下标：浏览器默认样式够用，这里只保证不继承行高导致行距跳动 */
+sub,
+sup {
+  line-height: 0;
+}
+
+::selection,
+.in-text-selection {
+  background: var(--select-text-bg-color);
+  color: var(--select-text-font-color, auto);
+  text-shadow: none;
+}
+
+/* ── 列表 ── */
+#write ol,
+#write ul {
+  position: relative;
+}
+
+li {
+  margin: 0;
+  position: relative;
+}
+
+li p {
+  margin: 0.5rem 0;
+  orphans: 1;
+}
+
+li > :first-child {
+  margin-top: 0;
+}
+
+li figure:last-child {
+  margin-bottom: 0.5rem;
+}
+
+/* 任务列表：勾选框绝对定位到行首（与 Typora 的位置一致） */
+.md-task-list-item {
+  position: relative;
+  list-style-type: none;
+}
+
+.task-list-item.md-task-list-item {
+  padding-left: 0;
+}
+
+.md-task-list-item > input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  margin-left: -1.2em;
+  margin-top: calc(1em - 10px);
+  border: none;
+}
+
+#write input[type='checkbox'] {
+  cursor: pointer;
+  width: inherit;
+  height: inherit;
+}
+
+/* ── 引用 ── */
+blockquote {
+  margin: 1rem 0;
+  padding: 0 1em;
+  border-left: 4px solid var(--window-border);
+  color: var(--control-text-color);
+}
+
+blockquote > :first-child {
+  margin-top: 0;
+}
+
+blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+/* ── 表格 ── */
+table {
+  border-collapse: collapse;
+  border-spacing: 0;
+  width: 100%;
+  overflow: auto;
+  text-align: left;
+  page-break-inside: auto;
+}
+
+table td {
+  min-width: 32px;
+}
+
+th,
+td {
+  padding: 6px 13px;
+  border: 1px solid var(--window-border);
+}
+
+thead,
+tr {
+  page-break-inside: avoid;
+  page-break-after: auto;
+}
+
+thead {
+  display: table-header-group;
+}
+
+figure {
+  overflow-x: auto;
+  margin: 1.2em 0;
+  max-width: calc(100% + 16px);
+}
+
+figure > table {
+  margin: 0;
+}
+
+/* ── 代码块 ──
+   我们用的是 Milkdown 的代码块组件（内嵌 CodeMirror 6），它自己会注入基础主题；
+   这里只管外框的度量。工具条/语言按钮/复制按钮的样式在 App.css。 */
+#write pre {
+  white-space: pre-wrap;
+}
+
+.md-fences {
+  font-size: 0.9rem;
+  display: block;
+  position: relative;
+  text-align: left;
+  overflow: visible;
+  white-space: pre;
+  page-break-inside: avoid;
+  background: inherit;
+}
+
+.md-fences.md-fences-with-lineno {
+  padding-left: 0;
+}
+
+/* ── 分割线 ── */
+hr {
+  border: none;
+  border-top: 1px solid var(--window-border);
+  margin: 1.5rem 0;
+}
+
+/* ── 图片 ── */
+img {
+  max-width: 100%;
+  vertical-align: middle;
+  image-orientation: from-image;
+}
+
+/* 独占一段的图片居中（Typora 行为） */
+p > img:only-child,
+p > .md-image:only-child:not(.md-img-error) > img {
+  display: block;
+  margin: auto;
+}
+
+/* ── 公式（KaTeX）── */
+.math-inline {
+  display: inline;
+}
+
+.math-block {
+  display: block;
+  margin: 1rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-align: center;
+}
+
+.katex {
+  font-size: 1.05em;
+}
+
+/* ── 图表（mermaid / flow / sequence）── */
+.mermaid-diagram {
+  text-align: center;
+  margin: 0.5em 0;
+}
+
+.mermaid-diagram svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.mermaid-error {
+  color: #c00;
+  font-size: 0.85em;
+  text-align: left;
+  white-space: pre-wrap;
+}
+
+/* js-sequence 的 SVG 用自带字体名（Daniel），没装就回退 —— 指定成正文色系更统一。
+   注：不需要 !important，CSS 规则本身就压得过 SVG 的 presentation attribute */
+.sequence-diagram text,
+.sequence-diagram tspan {
+  font-family: var(--font-ui, sans-serif);
+  fill: var(--text-color);
+}
+
+/* ── 提示块（GitHub 风格，Typora 的 .md-alert）── */
+.md-alert {
+  padding: 0 1em;
+  margin-bottom: 16px;
+  border-left: 0.25em solid var(--window-border);
+}
+
+.md-alert-text {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.md-alert-note {
+  border-left-color: #0969da;
+}
+.md-alert-tip {
+  border-left-color: #1f883d;
+}
+.md-alert-important {
+  border-left-color: #8250df;
+}
+.md-alert-warning {
+  border-left-color: #9a6700;
+}
+.md-alert-caution {
+  border-left-color: #cf222e;
+}
+
+/* ── 打印 / 导出 PDF ──
+   走系统打印对话框与原生 PrintToPdf 时生效 */
+@media print {
+  body,
+  html {
+    height: auto;
+  }
+  /* 打印时去掉顶部留白（print 块在文件末尾，同特异性后者胜，不需要 !important） */
+  #write {
+    padding-top: 0;
+    margin-top: 0;
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    page-break-inside: avoid;
+  }
+  tr,
+  img,
+  svg,
+  .md-fences {
+    page-break-inside: avoid;
+  }
+}

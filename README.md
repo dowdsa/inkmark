@@ -12,7 +12,7 @@
 - 快速打开 Ctrl+P（模糊匹配当前文件夹的 Markdown 文件）
 - 侧栏：文件树（懒加载/自然排序/右键重命名/删除到回收站/拖拽移动）、大纲、文件夹全文搜索
 - 查找替换（文档内面板 + 正则/大小写/整词）
-- 主题：GitHub / Night / Newsprint / Pixyll / Whitey + 用户主题（菜单「主题 → 打开主题文件夹」丢 .css 进去）
+- 主题：内置浅色 / 深色（自写）+ 用户主题（菜单「主题 → 打开主题文件夹」丢 .css 进去）
 - 专注模式（F8）、打字机模式（F9）、缩放（Ctrl+=/-/0）
 - Markdown 扩展语法开关（偏好设置）：高亮 `==x==`、下标 `~x~`、上标 `^x^`、内联公式（KaTeX）、
   图表（mermaid / ```flow / ```sequence，用 npm 的 mermaid / flowchart.js / js-sequence-diagrams）
