@@ -463,6 +463,47 @@ const { openApp, checker } = require('./harness.cjs')
     await page.waitForTimeout(300)
     c.ok('切回默认主题（收尾）', (await themeStyle()) === themeBase)
 
+    // ⑥a 导入（Pandoc）：Word → markdown → 存成 .md 并打开（同 Typora 的「文件 → 导入」）
+    await page.evaluate(() => (window.__calls.length = 0))
+    await app.menu('import-docx')
+    await page.waitForTimeout(1500)
+    c.ok('「导入 Word」→ 调用 import_pandoc(docx)', await page.evaluate(() =>
+      window.__calls.some((c) => c[0] === 'import_pandoc' && c[1]?.format === 'docx')))
+    c.ok('导入结果写成 .md', await page.evaluate(() => {
+      const w = window.__calls.filter((c) => c[0] === 'write_file').map((c) => String(c[1].content)).join('')
+      return w.includes('导入的文档')
+    }))
+    c.ok('导入后打开的是转换出来的文档', await page.evaluate(() =>
+      (document.querySelector('#write')?.innerText ?? '').includes('Pandoc 转换结果')))
+
+    // ⑥b 外部改动实时监听（Rust notify → inkmark://file-changed；MarkText 用 chokidar，同思路）
+    await app.loadDemo()
+    await page.waitForTimeout(400)
+    c.ok('打开文件后挂了监听（watch_file 被调用）', await page.evaluate(() =>
+      window.__calls.some((c) => c[0] === 'watch_file')))
+
+    // 本地干净 + 外部 mtime 变了 → 自动跟进（重新读盘，不打扰用户）
+    await page.evaluate(() => { window.__mtime = 999999; window.__calls.length = 0 })
+    await app.emit('inkmark://file-changed')
+    await page.waitForTimeout(1000)
+    c.ok('外部改动（本地干净）→ 自动重新读盘跟进', await page.evaluate(() =>
+      window.__calls.some((c) => c[0] === 'read_file')))
+
+    // 本地脏 + 外部改动 → 弹冲突，绝不静默覆盖
+    await page.click('#write .ProseMirror')
+    await page.keyboard.press('End')
+    await page.keyboard.type('外部冲突测试')
+    await page.waitForTimeout(600)
+    await page.evaluate(() => { window.__mtime = 1234567; window.__calls.length = 0 })
+    await app.emit('inkmark://file-changed')
+    await page.waitForTimeout(1000)
+    c.ok(
+      '外部改动（本地脏）→ 弹冲突确认，不静默覆盖',
+      await page.evaluate(() => document.body.textContent?.includes('已被其他程序修改') ?? false),
+    )
+    await page.click('.modal-overlay button:has-text("保留本地")')
+    await page.waitForTimeout(400)
+
     // ⑦ 没有未预期的运行时报错
     c.ok('无 pageerror', app.realErrors().length === 0, app.realErrors().slice(0, 2).join(' | '))
 

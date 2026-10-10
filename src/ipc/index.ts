@@ -101,8 +101,9 @@ export function openFolderDialog(): Promise<string | null> {
 /** 返回保存路径，取消返回 null；导出 HTML 时传 HTML_FILTERS */
 export function saveFileDialog(
   filters = MD_FILTERS,
+  defaultPath?: string,
 ): Promise<string | null> {
-  return saveDialog({ filters })
+  return saveDialog({ filters, defaultPath })
 }
 
 /** 同步未保存状态给 Rust，用于关窗拦截 */
@@ -162,6 +163,31 @@ export function exportPandoc(format: string, target: string, markdown: string): 
 /** 快速打开：递归列出目录下的 Markdown/文本文件 */
 export function listMarkdownFiles(root: string): Promise<string[]> {
   return invoke<string[]>('list_markdown_files', { root })
+}
+
+/** 「文件 → 导入」：这些格式走系统 Pandoc 转成 markdown */
+export const IMPORT_FILTERS = {
+  docx: [{ name: 'Word', extensions: ['docx'] }],
+  latex: [{ name: 'LaTeX', extensions: ['tex', 'latex'] }],
+  html: [{ name: 'HTML', extensions: ['html', 'htm'] }],
+  epub: [{ name: 'EPUB', extensions: ['epub'] }],
+}
+
+/** 按指定过滤器选文件（导入用） */
+export function openFileWithFilters(
+  filters: { name: string; extensions: string[] }[],
+): Promise<string | null> {
+  return openDialog({ multiple: false, directory: false, filters }) as Promise<string | null>
+}
+
+/** 导入：让 Pandoc 把 source 转成 markdown 文本返回。错误含 PANDOC_MISSING = 没装 pandoc */
+export function importPandoc(format: string, source: string): Promise<string> {
+  return invoke<string>('import_pandoc', { format, source })
+}
+
+/** 开始监听某文件的外部改动（替换上一次的监听）；事件名 inkmark://file-changed */
+export function watchFile(path: string): Promise<void> {
+  return invoke('watch_file', { path })
 }
 
 /** 侧栏「重命名」：同目录改名（目标已存在会被 Rust 拒绝） */

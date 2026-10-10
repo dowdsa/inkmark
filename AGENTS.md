@@ -46,7 +46,8 @@ src/export.ts                  导出 HTML 的装配：把公式/图表渲染进
 src/types/                     本地 d.ts 覆盖（micromark-extension-mark / mdast-util-mark 没有可用类型）
 src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要同步这里
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
-src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导出 + 10 个单测
+src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导入导出
+                            / 外部改动监听（notify）+ 10 个单测
 src/typora/                 Typora 的 CSS 与资源（含图表库 diagram.min.js，勿公开）
 ```
 

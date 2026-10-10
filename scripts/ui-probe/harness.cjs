@@ -31,6 +31,7 @@ function stubScript(opts = {}) {
 window.__cbs = {}; window.__evt = {}; window.__evtId = {}; window.__evtN = 0; window.__cbN = 0;
 { const prefs = ${prefs}; for (const k of Object.keys(prefs)) localStorage.setItem(k, prefs[k]); }
 window.__calls = []; window.__printed = 0;
+window.__files = {};   // 写过的文件：read_file 优先读它（让「写完再打开」的流程可验）
 window.print = () => { window.__printed++ };
 window.__TAURI_INTERNALS__ = {
   metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
@@ -47,7 +48,13 @@ window.__TAURI_INTERNALS__ = {
       { name: 'todo.md', path: '/tmp/folder/todo.md', is_dir: false, has_sub: false },
     ];
     if (cmd === 'plugin:dialog|save') return '/tmp/out';
-    if (cmd === 'read_file') return { content: ${demo}, mtime: 1 };
+    if (cmd === 'write_file') { window.__files[args.path] = args.content; return 1; }
+    if (cmd === 'read_file') {
+      const written = window.__files[args.path];
+      return written != null ? { content: written, mtime: 1 } : { content: ${demo}, mtime: 1 };
+    }
+    if (cmd === 'stat_mtime') return window.__mtime ?? null;   // 外部改动检查用，测试里可改
+    if (cmd === 'import_pandoc') return '# 导入的文档\\n\\n这是 Pandoc 转换结果。';
     if (cmd === 'get_recent_files') return ${recent};
     if (cmd === 'themes_dir') return '/tmp/inkmark-themes';
     if (cmd === 'list_user_themes') return [

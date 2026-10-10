@@ -142,6 +142,24 @@ read_dir_tree(root) -> FileNode[]        // 二期文件树
 - 内联 KaTeX CSS（`katex/dist/katex.css?inline`）做成单文件；字体文件不在旁边会回退系统字体（MarkText 同样限制）。
 - 思路来源：MarkText `muya/lib/utils/exportHtml.js`（它 markdown→marked 重渲一遍再渲图，我们只做后半段）。
 
+### 3.5.2 外部改动监听（Rust `notify`）
+
+- MarkText 用 chokidar 常驻监听；Tauri 里的对应物是 Rust 的 `notify`（代码不能直接搬，方案照它的来）。
+- `watch_file` 只监听**当前打开文件所在的目录**（非递归）再按文件名过滤 —— 直接 watch 文件在部分平台不可靠
+  （编辑器保存常用 rename 覆盖，inode 会变）。同一时刻只保留一个 watcher，换文件即替换（旧 watcher drop 即停）。
+- 事件走 `inkmark://file-changed`；前端**复用「窗口聚焦时检查」那套逻辑**（mtime 比较 → 干净就自动跟进，
+  本地有改动就弹冲突），窗口聚焦复查保留做兜底。
+- **自写文件必须排除**：我们保存后 fs 事件常早于「记下新 mtime」到达，不排除会被误判成外部修改 →
+  写盘时打时间戳，1.5 秒内的事件忽略。
+- 多标签：只监听当前 tab 的文件，切 tab 时重挂并补查一次 mtime（补上在别的 tab 期间发生的改动）。
+
+### 3.5.3 导入（Pandoc 反向）
+
+- `import_pandoc(format, source)`：`pandoc -f <format> -t gfm <源文件>` 取 stdout 的 markdown。
+  **必须传路径**（docx/epub 是压缩包，走不了 stdin）；`PANDOC_MISSING` 与导出共用同一套提示文案。
+- 前端流程同 Typora：选源文件 → 转换 → 存成 .md（默认放源文件旁边、同名）→ 打开。
+- 支持 Word (.docx) / LaTeX (.tex) / HTML / EPUB 四种（Typora 的导入列表更长，加格式只需在 menu.rs 加一项）。
+
 ### 3.4 源码模式切换
 
 - WYSIWYG ↔ 源码共用同一 ProseMirror 实例难度大；MVP 采用「切换时序列化 → 挂 CodeMirror 6 → 退出时重新解析」的朴素方案，保证正确性优先。

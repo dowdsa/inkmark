@@ -18,6 +18,48 @@ fn set_dirty(state: tauri::State<DirtyState>, dirty: bool) {
     }
 }
 
+/// 外部改动监听：同一时刻只监听「当前打开的文件」，换文件时替换（旧 watcher drop 即停）。
+/// 直接 watch 文件在某些平台上不可靠（编辑器保存常用 rename 覆盖，inode 会变），
+/// 所以监听它所在的**目录**（非递归），再按文件名过滤。
+struct WatchState(Mutex<Option<notify::RecommendedWatcher>>);
+
+#[tauri::command]
+fn watch_file(
+    app: tauri::AppHandle,
+    state: tauri::State<WatchState>,
+    path: String,
+) -> Result<(), String> {
+    use notify::{RecursiveMode, Watcher};
+    let target = PathBuf::from(&path);
+    let dir = target
+        .parent()
+        .ok_or("路径没有父目录，无法监听")?
+        .to_path_buf();
+    let name = target
+        .file_name()
+        .ok_or("路径没有文件名，无法监听")?
+        .to_os_string();
+    let handle = app.clone();
+    let mut watcher = notify::recommended_watcher(move |res: Result<notify::Event, notify::Error>| {
+        let Ok(event) = res else { return };
+        // 同目录其它文件的改动忽略，只看目标文件
+        if event
+            .paths
+            .iter()
+            .any(|p| p.file_name() == Some(name.as_os_str()))
+        {
+            let _ = handle.emit("inkmark://file-changed", ());
+        }
+    })
+    .map_err(|e| format!("启动文件监听失败: {e}"))?;
+    watcher
+        .watch(&dir, RecursiveMode::NonRecursive)
+        .map_err(|e| format!("监听目录失败 {dir:?}: {e}"))?;
+    let mut guard = state.0.lock().map_err(|e| format!("监听状态锁坏了: {e}"))?;
+    *guard = Some(watcher); // 旧 watcher 在这里被 drop → 自动停止监听
+    Ok(())
+}
+
 #[derive(serde::Serialize)]
 struct FileContent {
     content: String,
@@ -178,6 +220,33 @@ fn export_pandoc(format: String, target: String, markdown: String) -> Result<(),
         ));
     }
     Ok(())
+}
+
+/// 导入 Word/LaTeX/HTML/EPUB：调系统 Pandoc 转成 markdown（Typora 的「文件 → 导入」也是 Pandoc）。
+/// 注意这里必须把**文件路径**交给 pandoc（docx/epub 是压缩包，不能走 stdin）。
+/// pandoc 不在 PATH 返回 PANDOC_MISSING（前端据此弹安装指引）。
+#[tauri::command]
+fn import_pandoc(format: String, source: String) -> Result<String, String> {
+    use std::process::{Command, Stdio};
+    let out = Command::new("pandoc")
+        .args(["-f", &format, "-t", "gfm", &source])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                "PANDOC_MISSING".to_string()
+            } else {
+                format!("启动 Pandoc 失败: {e}")
+            }
+        })?;
+    if !out.status.success() {
+        return Err(format!(
+            "Pandoc 导入失败: {}",
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+    String::from_utf8(out.stdout).map_err(|e| format!("Pandoc 输出不是合法 UTF-8: {e}"))
 }
 
 /// 侧栏「重命名」：同目录改名。目标已存在就拒绝，不静默覆盖
@@ -773,6 +842,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(DirtyState(Mutex::new(false)))
+        .manage(WatchState(Mutex::new(None)))
         // 原生菜单：建好挂到窗口上，句柄存进 state 供 update_menu 改状态
         .setup(|app| {
             let (menu, state) = build_menu(app.handle())?;
@@ -822,7 +892,9 @@ pub fn run() {
             list_markdown_files,
             rename_path,
             delete_path,
-            export_pandoc
+            export_pandoc,
+            import_pandoc,
+            watch_file
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

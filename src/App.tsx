@@ -42,6 +42,10 @@ import {
   saveImageDialog,
   savePdfDialog,
   searchInFolder,
+  watchFile,
+  IMPORT_FILTERS,
+  importPandoc,
+  openFileWithFilters,
   setDirty,
   statMtime,
   themesDir,
@@ -269,6 +273,20 @@ export default function App() {
     return out
   }, [mode])
 
+  /** 自己写盘也会触发监听事件，且事件常在「我们记下新 mtime」之前到 —— 记个时间点给监听回调用 */
+  const selfWriteAtRef = useRef(0)
+
+  /** 写文档时用它代替 writeFile：打上「这是自己写的」时间戳，避免被误判成外部修改 */
+  const writeDocFile = useCallback(async (path: string, content: string): Promise<number> => {
+    selfWriteAtRef.current = Date.now()
+    return writeFile(path, content)
+  }, [])
+
+  /** 换文档/保存后重新挂监听（Rust 侧同一时刻只监听一个文件，换文件即替换） */
+  const rewatch = useCallback((path: string | null) => {
+    if (path) void watchFile(path).catch(() => {}) // 监听只是增强，失败不打扰用户
+  }, [])
+
   const doSave = useCallback(async (): Promise<boolean> => {
     try {
       let path = pathRef.current
@@ -278,9 +296,10 @@ export default function App() {
         pathRef.current = path
       }
       const md = await freshMarkdown()
-      mtimeRef.current = await writeFile(path, md)
+      mtimeRef.current = await writeDocFile(path, md)
       savedRef.current = md
       setDoc({ path, savedContent: md })
+      rewatch(path)
       // 文档已写入，图片失败只报错，不能把「已保存」说成失败
       try {
         await flushPendingImages(dirname(path))
@@ -312,12 +331,13 @@ export default function App() {
         setDoc({ path, savedContent: text })
         setMode('wysiwyg')
         setEditorKey((v) => v + 1)
+        rewatch(path)
         await pushRecentFile(path)
       } catch (e) {
         showError(e)
       }
     },
-    [showError],
+    [showError, rewatch],
   )
 
   const newDoc = useCallback(() => {
@@ -468,7 +488,10 @@ export default function App() {
     localStorage.setItem('inkmark.sidebarWidth', String(sidebarWidth))
   }, [sidebarWidth])
 
-  /** 窗口重新获得焦点时检查文件是否被外部改过（同 Typora） */
+  /** switchTab（定义在下面）要用它补查外部改动；用 ref 打破与 checkExternalChange 的循环依赖 */
+  const checkExternalChangeRef = useRef<(() => Promise<void>) | null>(null)
+
+  /** 文件被外部改过时的处理：本地干净就直接跟进，脏就弹冲突。监听事件与窗口聚焦都走它 */
   const checkExternalChange = useCallback(async () => {
     const path = pathRef.current
     if (!path || mtimeRef.current == null) return
@@ -488,6 +511,20 @@ export default function App() {
       showError(e)
     }
   }, [loadDoc, showError, freshMarkdown])
+  checkExternalChangeRef.current = checkExternalChange
+
+  // 外部改动实时监听（Rust notify 常驻监听当前文件；MarkText 用 chokidar，思路一样）。
+  // 窗口聚焦时的 mtime 复查保留做兜底 —— 监听失败或被平台吞掉时仍然能发现外部改动
+  useEffect(() => {
+    const p = listen('inkmark://file-changed', () => {
+      // 自己刚写盘的文件不要当外部改动（fs 事件常早于我们记下新 mtime）
+      if (Date.now() - selfWriteAtRef.current < 1500) return
+      void checkExternalChangeRef.current?.()
+    })
+    return () => {
+      void p.then((f) => f())
+    }
+  }, [])
 
   /** 冲突：重新加载外部版本 */
   const reloadFromDisk = useCallback(async () => {
@@ -554,8 +591,12 @@ export default function App() {
       setDoc({ path: stash.path, savedContent: stash.savedContent })
       setSelText('')
       setEditorKey((v) => v + 1)
+      // 只监听「当前 tab」的文件（MarkText 用 chokidar 常驻监听；我们按 tab 切换重新挂），
+      // 切过来再补查一次 mtime，补上在别的 tab 期间发生的改动
+      rewatch(stash.path)
+      if (stash.path) void checkExternalChangeRef.current?.()
     },
-    [stashCurrent],
+    [stashCurrent, rewatch],
   )
 
   /** 新开一个空白 tab 并切过去 */
@@ -751,6 +792,36 @@ export default function App() {
   }, [])
 
   /** 菜单「文件 → 导出 → 图片…」：把正文渲染成 PNG（html2canvas，按需加载不进主包） */
+  /**
+   * 导入 Word/LaTeX/HTML/EPUB：Pandoc 转成 markdown 后存成 .md 并打开（同 Typora 的「文件 → 导入」）。
+   * 默认文件名放源文件旁边、同名（只换扩展名）
+   */
+  const importViaPandoc = useCallback(
+    async (format: 'docx' | 'latex' | 'html' | 'epub') => {
+      try {
+        const src = await openFileWithFilters([...IMPORT_FILTERS[format]])
+        if (!src) return
+        const md = await importPandoc(format, src)
+        const target = await saveFileDialog(
+          undefined,
+          `${dirname(src)}/${basename(src).replace(/\.[^.]+$/, '')}.md`,
+        )
+        if (!target) return
+        selfWriteAtRef.current = Date.now()
+        await writeFile(target, md)
+        await openInTab(target)
+      } catch (e) {
+        const msg = String(e)
+        showError(
+          msg.includes('PANDOC_MISSING')
+            ? '需要安装 Pandoc 以继续…（导入功能需要 Pandoc ≥ v2.0，装完重启 inkmark）'
+            : msg,
+        )
+      }
+    },
+    [showError, openInTab],
+  )
+
   /** 导出 Word/EPUB/LaTeX：走系统 Pandoc；没装就弹 Typora 的安装指引 */
   const exportViaPandoc = useCallback(
     async (format: 'docx' | 'epub' | 'latex') => {
@@ -873,9 +944,10 @@ export default function App() {
       if (!path) return
       pathRef.current = path
       const md = await freshMarkdown()
-      mtimeRef.current = await writeFile(path, md)
+      mtimeRef.current = await writeDocFile(path, md)
       savedRef.current = md
       setDoc({ path, savedContent: md })
+      rewatch(path)
       try {
         await flushPendingImages(dirname(path))
       } catch (e) {
@@ -1314,6 +1386,14 @@ export default function App() {
           return void exportPdf()
         case 'export-image':
           return void exportImage()
+        case 'import-docx':
+          return void importViaPandoc('docx')
+        case 'import-latex':
+          return void importViaPandoc('latex')
+        case 'import-html':
+          return void importViaPandoc('html')
+        case 'import-epub':
+          return void importViaPandoc('epub')
         case 'export-word':
           return void exportViaPandoc('docx')
         case 'export-epub':

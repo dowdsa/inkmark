@@ -75,6 +75,10 @@ mod id {
     pub const OPEN_THEME_FOLDER: &str = "open-theme-folder";
     pub const EXPORT_PDF: &str = "export-pdf";
     pub const EXPORT_IMAGE: &str = "export-image";
+    pub const IMPORT_DOCX: &str = "import-docx";
+    pub const IMPORT_LATEX: &str = "import-latex";
+    pub const IMPORT_HTML: &str = "import-html";
+    pub const IMPORT_EPUB: &str = "import-epub";
     pub const EXPORT_WORD: &str = "export-word";
     pub const EXPORT_EPUB: &str = "export-epub";
     pub const EXPORT_LATEX: &str = "export-latex";
@@ -106,6 +110,18 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
     let recent = Submenu::with_items(app, "最近使用的文件", true, &[lk(todo("（空）")?)])?;
     let i_export_html = item(EXPORT_HTML, "HTML", None)?;
     let i_export_plain = item(EXPORT_HTML_PLAIN, "HTML（不含样式）", None)?;
+    // 「导入」子菜单：这些格式都要系统 Pandoc（同 Typora）
+    let import = Submenu::with_items(
+        app,
+        "导入",
+        true,
+        &[
+            lk(item(IMPORT_DOCX, "Word (.docx)…", None)?),
+            lk(item(IMPORT_LATEX, "LaTeX (.tex)…", None)?),
+            lk(item(IMPORT_HTML, "HTML…", None)?),
+            lk(item(IMPORT_EPUB, "EPUB…", None)?),
+        ],
+    )?;
     let export = Submenu::with_items(
         app,
         "导出",
@@ -132,6 +148,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
             lk(item(OPEN, "打开…", Some("CmdOrCtrl+O"))?),
             lk(item(OPEN_QUICKLY, "快速打开…", Some("CmdOrCtrl+P"))?),
             lk(item(OPEN_FOLDER, "打开文件夹…", Some("CmdOrCtrl+Shift+O"))?),
+            lk(import.clone()),
             lk(sep()),
             lk(recent.clone()),
             lk(sep()),
