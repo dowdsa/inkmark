@@ -1,0 +1,353 @@
+/**
+ * 外壳层（应用界面，非编辑区）—— 自写，替代原先来自 Typora 的 base-control.css + window.css。
+ *
+ * 覆盖：侧栏骨架与 tab、文件树、大纲、底部 footer（新建文件/打开文件夹）、
+ * 状态栏、下拉菜单（状态栏字数弹出 / 侧栏菜单 / 右键菜单）、空态、侧栏搜索输入框。
+ * 配色全部走 CSS 变量（主题 theme-*.css 给值），所以浅深色都成立。
+ *
+ * App.css 里有大量针对这些组件的补充/覆盖规则（点击区修补、打印隐藏等）——
+ * 那边的规则与本文件不冲突，改观感时两处都要看。
+ */
+
+/* ── 侧栏骨架 ── */
+#typora-sidebar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: var(--sidebar-width, 270px);
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+  text-align: left;
+  background-color: var(--side-bar-bg-color);
+  border-right: 1px solid var(--window-border);
+  z-index: 1;
+  padding: 0;
+  margin: 0;
+  transition: 0.2s;
+}
+
+/* tab 条：文件 / 大纲 / 查找 */
+.info-panel-tab-wrapper {
+  width: 100%;
+  display: flex;
+  height: 12px;
+  margin-top: 4px;
+}
+
+.info-panel-tab {
+  width: 84px;
+  display: block;
+  text-align: center;
+  line-height: 2.4;
+  cursor: pointer;
+  margin-top: 18px;
+  opacity: 0.8;
+  color: var(--control-text-color);
+}
+
+.info-panel-tab-title {
+  line-height: 1.2rem;
+  padding-bottom: 0.4rem;
+}
+
+/* 选中态：body 上的 active-tab-* 决定哪个 tab 加粗并出 4px 下划线 */
+.active-tab-files #info-panel-tab-file,
+.active-tab-outline #info-panel-tab-outline,
+.active-tab-search #info-panel-tab-search {
+  font-weight: 700;
+  opacity: 1;
+  color: var(--text-color);
+}
+
+.active-tab-files #info-panel-tab-file .info-panel-tab-border,
+.active-tab-outline #info-panel-tab-outline .info-panel-tab-border,
+.active-tab-search #info-panel-tab-search .info-panel-tab-border {
+  height: 4px;
+  background-color: currentColor;
+}
+
+/* 侧栏内容区（文件树/大纲/搜索都在里面滚动） */
+.sidebar-content {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: auto;
+  background: inherit;
+  position: relative;
+}
+
+/* 侧栏底部 footer（新建文件 / 打开文件夹）：
+   文件树风格下才显示（同 Typora 的 use-file-tree-style） */
+.sidebar-footer {
+  border-top: 1px solid var(--window-border);
+  flex: 0 0;
+  width: 100%;
+  background: inherit;
+  z-index: 2;
+  display: none;
+  font-size: 13px;
+  line-height: 30px;
+  padding: 4px 8px;
+}
+
+.use-file-tree-style .sidebar-footer {
+  display: block;
+}
+
+.sidebar-footer .sidebar-footer-item {
+  padding-top: 2px;
+}
+
+/* ── 文件树节点 ── */
+.file-node-content {
+  padding-top: 4px;
+  cursor: default;
+  color: var(--control-text-color);
+  white-space: nowrap;
+  padding-right: 32px;
+  line-height: 22px;
+}
+
+.file-node-content:hover {
+  color: var(--text-color);
+  background: var(--item-hover-bg-color);
+}
+
+/* 文件树节点里的 svg（箭头/图标）：默认藏起，悬停或激活时亮 */
+.file-node-open-state {
+  visibility: hidden;
+  width: 10px;
+  display: inline-block;
+}
+
+.file-node-icon {
+  display: inline-block;
+  margin-right: 4px;
+}
+
+.file-node-content:hover .file-node-open-state,
+.file-library-node.active .file-node-open-state,
+.file-library-node.active > .file-node-content {
+  visibility: visible;
+}
+
+/* 激活的文件（当前打开） */
+.file-library-node.active > .file-node-content {
+  background: var(--active-file-bg-color);
+  color: var(--active-file-text-color);
+}
+
+/* 空态文案（没有打开的文件夹 / 没有文件 / 大纲为空…） */
+.empty-file-placehoder {
+  padding: 24px;
+  color: var(--control-text-color);
+  opacity: 0.6;
+  font-size: 13px;
+}
+
+/* ── 大纲 ── */
+.outline-content {
+  padding: 3px 18px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  max-width: 100%;
+}
+
+.outline-content ul,
+.outline-content li {
+  user-select: none;
+  list-style: none;
+}
+
+/* ── 下拉菜单（状态栏字数弹出 / 侧栏菜单 / 右键菜单共用 .dropdown-menu）── */
+.dropdown-menu {
+  position: absolute;
+  min-width: 160px;
+  background: var(--bg-color);
+  border: 1px solid var(--window-border);
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  padding: 4px 0;
+  margin: 0;
+  z-index: 30;
+}
+
+.dropdown-menu li {
+  font-size: 13px;
+  list-style: none;
+}
+
+.dropdown-menu li > a {
+  display: block;
+  padding: 5px 14px;
+  color: var(--text-color);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.dropdown-menu li > a:hover,
+.dropdown-menu li > a:focus {
+  background: var(--item-hover-bg-color);
+  color: var(--text-color);
+  outline: none;
+}
+
+.dropdown-menu li.divider {
+  border-top: 1px solid var(--window-border);
+  margin: 4px 0;
+}
+
+.dropdown-menu .menuitem-group-label {
+  padding: 4px 14px 2px;
+  font-size: 12px;
+  color: var(--control-text-color);
+}
+
+.dropdown-menu table {
+  width: 100%;
+  border: none;
+}
+
+.dropdown-menu td {
+  border: none;
+  padding: 3px 14px;
+}
+
+/* ── 状态栏 ── */
+.ty-footer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: block;
+  color: inherit;
+  font-size: 12px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-right: 4px;
+  z-index: 4;
+  height: 30px;
+  box-sizing: border-box;
+  background: var(--bg-color);
+  border-top: 1px solid var(--window-border);
+  transition: 0.2s;
+}
+
+.footer-item {
+  line-height: 30px;
+  cursor: pointer;
+}
+
+.footer-item-left {
+  float: left;
+}
+
+.footer-item-right {
+  float: right;
+}
+
+.footer-item:hover {
+  background: var(--item-hover-bg-color);
+  color: var(--item-hover-text-color);
+}
+
+/* 字数统计弹出面板（点状态栏的 N 词 弹出的那个） */
+#footer-word-count-info {
+  right: 4px;
+  bottom: 32px;
+  min-width: 180px;
+}
+
+#footer-word-count-info li {
+  padding: 2px 10px;
+  font-size: 12.5px;
+}
+
+/* ── 侧栏搜索（文件夹全文搜索）── */
+.form-control {
+  width: 100%;
+  padding: 4px 8px;
+  font-size: 13px;
+  color: var(--text-color);
+  background: var(--bg-color);
+  border: 1px solid var(--window-border);
+  border-radius: 3px;
+  box-sizing: border-box;
+}
+
+.form-control:focus {
+  border-color: var(--primary-color);
+  outline: none;
+}
+
+.ty-search-item {
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.ty-search-item:hover {
+  background: var(--item-hover-bg-color);
+}
+
+.ty-search-item-summary {
+  line-height: 20px;
+  padding-top: 6px;
+  font-size: 13.5px;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ty-search-item-summary .file-list-item-parent-loc {
+  color: var(--control-text-color);
+  font-size: 12px;
+}
+
+.ty-search-item-line {
+  padding: 3px 0 3px 12px;
+  white-space: pre;
+  font-size: 13px;
+  overflow: hidden;
+  word-break: normal;
+  color: var(--control-text-color);
+}
+
+/* ── 侧栏调宽把手 ── */
+.typora-sidebar-resizer {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  bottom: 0;
+  width: 4px;
+  cursor: col-resize;
+  z-index: 3;
+}
+
+.typora-sidebar-resizer:hover .typora-sidebar-resizer-bar {
+  background: var(--primary-color);
+  opacity: 0.5;
+}
+
+.typora-sidebar-resizer-bar {
+  width: 2px;
+  height: 100%;
+  margin: 0 auto;
+}
+
+/* 侧栏藏起来时把内容区顶满（Typora 的 .sidebar-open 逻辑反过来） */
+.typora-content {
+  position: absolute;
+  top: 0;
+  bottom: 30px;
+  left: 0;
+  right: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  transition: 0.2s;
+  background-color: inherit;
+}
+
+.sidebar-open .typora-content {
+  left: var(--sidebar-width, 270px);
+}

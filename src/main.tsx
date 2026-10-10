@@ -1,6 +1,7 @@
 import './styles/content.css' // 自写的内容层排版（原先来自 Typora 的 base.css）
-import './typora/base-control.css' // 外壳（侧栏/状态栏/对话框）—— 下一轮替换
-import './typora/window.css' // 外壳布局 —— 下一轮替换
+import './styles/content.css' // 自写的内容层排版（原先来自 Typora 的 base.css）
+import './styles/chrome.css' // 自写的外壳层（原先来自 Typora 的 base-control.css + window.css）
+
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";

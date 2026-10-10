@@ -214,12 +214,10 @@ export function LicensePanel() {
       <p className="preference-item-hint">
         自用项目，仓库里没有 LICENSE 文件。要开源的话自己挑一个（MIT 就够）。
       </p>
-      <p className="about-content-slogon">Typora 的资源（重要）</p>
+      <p className="about-content-slogon">开源许可</p>
       <p className="preference-item-hint">
-        src/typora/ 下的 CSS（base / base-control / window / megamenu / codemirror / themes 及配套字体、
-        cubes.png）抄自本机 Typora 1.12.4（typora.io 官方版），**是专有资源、未开源**：仅限本人自用，仓库不要公开分发。
-        要公开就得把这批文件换成自己写的或 OFL 授权的（比如参照 github.css 的数值重写一份）。
-        主题里用到的字体（Open Sans / PT Serif / Merriweather / Lato / Raleway）本身是 OFL 授权。
+        界面排版、主题与外壳样式均为本项目自写。图表库用 npm 的 mermaid（MIT）/
+        flowchart.js（MIT）/ js-sequence-diagrams（BSD-2），公式用 KaTeX（MIT）。
       </p>
       <p className="about-content-slogon">依赖</p>
       <p className="preference-item-hint">

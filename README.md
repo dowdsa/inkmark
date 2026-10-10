@@ -2,7 +2,7 @@
 
 对标 Typora 的自用桌面 Markdown 编辑器（WYSIWYG）。目标：编辑体验与 Typora 一致，中文 IME 与大文档性能超过 Typora。
 
-个人自用项目，无云端、无协作。**仓库不可公开分发**：`src/typora/` 里是 Typora 的专有 CSS/字体资源（见下「许可」）。
+个人自用项目，无云端、无协作。界面排版、主题与图表库均为自写或 npm 合规依赖，**仓库可公开分发**。
 
 ## 功能
 
@@ -73,5 +73,6 @@ npm run shots    # → site/assets/editor-{light,dark}.png
 
 ## 许可
 
-仓库**没有 LICENSE 文件**（自用项目）。`src/typora/` 下是本机 Typora（**1.12.4**，typora.io 官方版）安装目录里的专有资源（CSS/字体/图案，字体本身是 OFL），
-**此仓库不可公开分发**；要公开需把这批文件换成自写或 OFL 授权的。
+仓库**没有 LICENSE 文件**（自用项目）。界面排版、主题与外壳样式均为自写；
+图表库用 npm 的 mermaid（MIT）/ flowchart.js（MIT）/ js-sequence-diagrams（BSD-2），公式用 KaTeX（MIT）。
+要开源的话自己挑一个 LICENSE（MIT 就够）。

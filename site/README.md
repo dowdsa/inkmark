@@ -61,14 +61,7 @@ npm run shots                     # → site/assets/editor-{light,dark}.png
 脚本在 `scripts/ui-probe/shots.cjs`：会把扩展语法开关、图表开关打开，侧栏切到大纲，
 镜头对准「代码块 + 扩展语法 + mermaid 图」那一段。
 
-## ⚠️ 公开分发前必须处理的事
+## 公开分发
 
-官网本身不含任何第三方专有资源，可以随便公开。但**安装包目前不能公开分发**：
-
-- `src/typora/` 里有从本机 Typora 拷贝的专有资源（`base.css`、`window.css`、主题 CSS、
-  以及从 `app.asar` 拷出来的 `diagram.min.js`）。公开分发安装包 = 分发这些文件。
-- 要公开得先替换：字体本身是 OFL（可留）；CSS 需要自己写或换成许可兼容的；
-  `diagram.min.js` 换成 npm 的 `flowchart.js` / `js-sequence-diagrams` 自己打包并附许可证声明。
-- 若是自用/小范围分发，按你自己的判断处理。
-
-细节见仓库根目录 `AGENTS.md` 第 2 节「许可红线」。
+安装包与仓库均已替换掉 Typora 的专有资源（CSS/字体/图表库），**可以公开分发**。
+细节见仓库根目录 `AGENTS.md` 第 2 节「许可红线」（已拆除）。
