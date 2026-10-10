@@ -190,6 +190,17 @@ export function watchFile(path: string): Promise<void> {
   return invoke('watch_file', { path })
 }
 
+/** 检查更新：从指定 URL 拉一个 JSON（{version, url, notes}），失败返回 null */
+export interface UpdateInfo {
+  version: string
+  url: string
+  notes?: string
+}
+
+export function checkUpdate(url: string): Promise<UpdateInfo | null> {
+  return invoke<UpdateInfo>('check_update', { url }).catch(() => null)
+}
+
 /** 侧栏「重命名」：同目录改名（目标已存在会被 Rust 拒绝） */
 export function renamePath(oldPath: string, newPath: string): Promise<void> {
   return invoke('rename_path', { old: oldPath, new: newPath })

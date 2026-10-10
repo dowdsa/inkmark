@@ -29,6 +29,8 @@ encoding_rs = "0.8"
 trash = "5"
 # 外部改动实时监听（MarkText 用 chokidar 常驻监听；这里是它的 Tauri 对应物）
 notify = "6"
+# 检查更新：拉一个 JSON 就走，ureq 是最轻的合规选项（~100KB，同步，零配置）
+ureq = { version = "2", features = ["json"] }
 
 # 原生「导出 PDF」：按平台直接调引擎的打印到 PDF，而不是弹系统打印对话框。
 # Typora 在 Electron 里用的就是 webContents.printToPDF（Chromium 打印引擎）。

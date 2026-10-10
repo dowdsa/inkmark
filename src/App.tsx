@@ -2,7 +2,8 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import './App.css'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { listen } from '@tauri-apps/api/event'
-import { openPath, revealItemInDir } from '@tauri-apps/plugin-opener'
+import { openPath, openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
+import { version } from '../package.json'
 import { MarkdownEditor, type MarkdownEditorHandle } from './editor/MarkdownEditor'
 import { SourceEditor, type SourceEditorHandle } from './editor/SourceEditor'
 import { EDITOR_KEYS, eventKey } from './shortcuts'
@@ -45,6 +46,7 @@ import {
   watchFile,
   IMPORT_FILTERS,
   importPandoc,
+  checkUpdate,
   openFileWithFilters,
   setDirty,
   statMtime,
@@ -121,6 +123,11 @@ export default function App() {
     null | 'prefs' | 'about' | 'shortcuts' | 'license' | 'link'
   >(null)
   const [linkUrl, setLinkUrl] = useState('')
+  // ── 检查更新 ──
+  // 部署官网后把这里改成真实的 latest.json 地址
+  const UPDATE_URL = 'https://inkmark.local/latest.json'
+  const [updateInfo, setUpdateInfo] = useState<{ version: string; url: string; notes?: string } | null>(null)
+  const [updateStatus, setUpdateStatus] = useState<'idle' | 'checking' | 'latest'>('idle')
   // 查找/替换面板
   const [searchOpen, setSearchOpen] = useState(false)
   const [replaceMode, setReplaceMode] = useState(false)
@@ -792,6 +799,50 @@ export default function App() {
   }, [])
 
   /** 菜单「文件 → 导出 → 图片…」：把正文渲染成 PNG（html2canvas，按需加载不进主包） */
+  /** 版本比较：a > b 返回 true */
+  const isNewer = (a: string, b: string): boolean => {
+    const pa = a.split('.').map(Number)
+    const pb = b.split('.').map(Number)
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const d = (pa[i] ?? 0) - (pb[i] ?? 0)
+      if (d !== 0) return d > 0
+    }
+    return false
+  }
+
+  /**
+   * 检查更新：silent=true 时启动自动检查（拉不到就算了，不打扰）；
+   * silent=false 时手动检查（弹「已是最新」或「有新版本」）。
+   */
+  const doCheckUpdate = useCallback(
+    async (silent: boolean) => {
+      if (silent) {
+        // 启动自动检查：跳过的版本不再提示
+        const skipped = localStorage.getItem('inkmark.updateSkipped')
+        const info = await checkUpdate(UPDATE_URL)
+        if (info && isNewer(info.version, version) && info.version !== skipped) {
+          setUpdateInfo(info)
+        }
+      } else {
+        setUpdateStatus('checking')
+        const info = await checkUpdate(UPDATE_URL)
+        if (info && isNewer(info.version, version)) {
+          setUpdateInfo(info)
+          setUpdateStatus('idle')
+        } else {
+          setUpdateStatus('latest')
+        }
+      }
+    },
+    [version],
+  )
+
+  // 启动后 2 秒静默检查（不延迟启动速度）
+  useEffect(() => {
+    const t = setTimeout(() => void doCheckUpdate(true), 2000)
+    return () => clearTimeout(t)
+  }, [doCheckUpdate])
+
   /**
    * 导入 Word/LaTeX/HTML/EPUB：Pandoc 转成 markdown 后存成 .md 并打开（同 Typora 的「文件 → 导入」）。
    * 默认文件名放源文件旁边、同名（只换扩展名）
@@ -1343,6 +1394,8 @@ export default function App() {
           return setDialog('shortcuts')
         case 'about':
           return setDialog('about')
+        case 'check-update':
+          return void doCheckUpdate(false)
         case 'close':
           return closeTab(activeIdRef.current)
         case 'toggle-sidebar':
@@ -1625,6 +1678,44 @@ export default function App() {
           onClose={() => setQuickOpen(false)}
         />
       )}
+      {/* ── 检查更新 ── */}
+      {updateInfo && (
+        <div className="modal-overlay" onMouseDown={() => setUpdateInfo(null)}>
+          <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
+            <p>发现新版本 <strong>{updateInfo.version}</strong>（当前 {version}）</p>
+            {updateInfo.notes && <p className="preference-item-hint">{updateInfo.notes}</p>}
+            <div className="modal-buttons">
+              <button
+                onClick={() => {
+                  void openUrl(updateInfo.url).catch(showError)
+                  setUpdateInfo(null)
+                }}
+              >
+                前往下载
+              </button>
+              <button
+                className="modal-cancel"
+                onClick={() => {
+                  localStorage.setItem('inkmark.updateSkipped', updateInfo.version)
+                  setUpdateInfo(null)
+                }}
+              >
+                跳过此版本
+              </button>
+              <button onClick={() => setUpdateInfo(null)}>稍后提醒</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {updateStatus === 'checking' && (
+        <div className="update-toast">正在检查更新…</div>
+      )}
+      {updateStatus === 'latest' && (
+        <div className="update-toast" onClick={() => setUpdateStatus('idle')}>
+          已是最新版本（{version}）
+        </div>
+      )}
+
       {pendingAction && (
         <div className="modal-overlay">
           <div className="modal">

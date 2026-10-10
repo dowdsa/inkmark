@@ -249,6 +249,20 @@ fn import_pandoc(format: String, source: String) -> Result<String, String> {
     String::from_utf8(out.stdout).map_err(|e| format!("Pandoc 输出不是合法 UTF-8: {e}"))
 }
 
+/// 检查更新：从指定 URL 拉一个 JSON（{version, url, notes}），原样返回给前端。
+/// 拉不到不炸（网络错误返回 Err，前端静默忽略）。比较版本、弹提示、开浏览器都是前端的事。
+#[tauri::command]
+fn check_update(url: String) -> Result<serde_json::Value, String> {
+    let res = ureq::get(&url)
+        .timeout(std::time::Duration::from_secs(10))
+        .call()
+        .map_err(|e| format!("检查更新失败: {e}"))?;
+    let json: serde_json::Value = res
+        .into_json()
+        .map_err(|e| format!("解析更新信息失败: {e}"))?;
+    Ok(json)
+}
+
 /// 侧栏「重命名」：同目录改名。目标已存在就拒绝，不静默覆盖
 #[tauri::command]
 fn rename_path(old: String, new: String) -> Result<(), String> {
@@ -894,7 +908,8 @@ pub fn run() {
             delete_path,
             export_pandoc,
             import_pandoc,
-            watch_file
+            watch_file,
+            check_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

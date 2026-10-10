@@ -75,6 +75,7 @@ mod id {
     pub const OPEN_THEME_FOLDER: &str = "open-theme-folder";
     pub const EXPORT_PDF: &str = "export-pdf";
     pub const EXPORT_IMAGE: &str = "export-image";
+    pub const CHECK_UPDATE: &str = "check-update";
     pub const IMPORT_DOCX: &str = "import-docx";
     pub const IMPORT_LATEX: &str = "import-latex";
     pub const IMPORT_HTML: &str = "import-html";
@@ -294,6 +295,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
         &[
             lk(item(SHORTCUTS, "快捷键", None)?),
             lk(item(ABOUT, "关于…", None)?),
+            lk(item(CHECK_UPDATE, "检查更新…", None)?),
             lk(sep()),
             lk(item(LICENSE, "许可与出处", None)?),
         ],
