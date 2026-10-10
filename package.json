@@ -9,6 +9,7 @@
     "dev": "vite",
     "preview": "vite preview",
     "probe": "node scripts/ui-probe/checks.cjs",
+    "shots": "node scripts/ui-probe/shots.cjs",
     "tauri": "tauri",
     "test": "node --test \"test/*.test.ts\""
   },

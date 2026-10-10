@@ -49,6 +49,8 @@ src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命�
 src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导入导出
                             / 外部改动监听（notify）+ 10 个单测
 src/typora/                 Typora 的 CSS 与资源（含图表库 diagram.min.js，勿公开）
+site/                       官网（静态单页，零依赖）：index.html + 真机截图 + 部署说明（site/README.md）
+scripts/ui-probe/shots.cjs  用探针那套生成官网截图（npm run shots）
 ```
 
 **数据流**：`content`（markdown 字符串）是唯一真相，但它现在是**去抖后的**（大文档性能，见坑 2）。
@@ -64,6 +66,7 @@ npm install                       # 依赖（node_modules 曾被环境重置，�
 npm run dev                       # 只跑 Vite（改 UI 时够用；改完 CSS 记得重启，见坑 6）
 npx tsc --noEmit && npm run build # 前端检查
 npm test                          # 解析层单测（node 内置 runner，零依赖；锁 GFM 补丁 + 扩展语法 round-trip）
+npm run shots                     # 重新生成官网截图（需先 npm run dev）
 cd src-tauri && cargo test        # 9 个 Rust 单测
 npm run tauri dev                 # 完整桌面端（需要 cargo 在 PATH：source ~/.cargo/env）
 npm run probe                     # 无头 Chromium 里自查界面（另开一个终端先跑 npm run dev）

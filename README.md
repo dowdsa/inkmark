@@ -46,6 +46,18 @@ cd src-tauri && cargo test # 10 个 Rust 单测
 npm run build:win          # 交叉编译 Windows 安装包 → 自动投递到 D:\临时文件
 ```
 
+## 官网
+
+`site/` 是官网源码（静态单页，零依赖、无外部请求）：功能、真机截图、下载与安装说明。
+部署与「下载地址怎么配」见 `site/README.md`；截图可以用探针基础设施重新生成：
+
+```bash
+npm run dev      # 另开终端
+npm run shots    # → site/assets/editor-{light,dark}.png
+```
+
+> ⚠️ 公开分发安装包前要先处理 `src/typora/` 的专有资源（`site/README.md` 有清单）。
+
 ## 文档
 
 | 文件 | 内容 |
