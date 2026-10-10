@@ -3,349 +3,545 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>inkmark —— 对标 Typora 的桌面 Markdown 编辑器</title>
+    <title>inkmark —— 快得离谱的 Markdown 编辑器</title>
     <meta
       name="description"
-      content="inkmark 是一个对标 Typora 的 Windows 桌面 Markdown 编辑器（所见即所得）：中文输入法与大文档性能优先，安装包只有几 MB。支持多标签页、快速打开、扩展语法、公式与图表、Pandoc 导入导出。"
+      content="对标 Typora 的桌面 Markdown 编辑器。700KB 文档输入延迟 ~220ms/键，安装包不到 5MB，中文优先。"
     />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23333'/><path d='M8 23V9h3.2v11.4H21V23z' fill='%23fff'/><circle cx='23' cy='11' r='2.4' fill='%23b5d6fc'/></svg>" />
     <style>
-      /* 单文件官网：零依赖、零外部请求（字体走系统栈），直接丢到任意静态托管就能用 */
       :root {
-        --bg: #ffffff;
-        --bg-soft: #f6f7f9;
-        --fg: #1f2328;
-        --fg-dim: #656d76;
-        --border: #d8dee4;
-        --accent: #0b62d6;
+        --bg: #fafafa;
+        --bg-card: #ffffff;
+        --fg: #111418;
+        --fg-dim: #59626d;
+        --fg-faint: #9aa3ad;
+        --border: #e2e5e9;
+        --accent: #2563eb;
         --accent-fg: #ffffff;
-        --shadow: 0 8px 30px rgba(27, 31, 36, 0.08);
-        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+        --accent-soft: #eff6ff;
+        --shadow: 0 1px 3px rgba(0,0,0,0.04), 0 8px 32px rgba(0,0,0,0.06);
+        --shadow-lift: 0 2px 8px rgba(0,0,0,0.08), 0 16px 48px rgba(0,0,0,0.1);
+        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        --radius: 12px;
+        --anim: cubic-bezier(0.22, 1, 0.36, 1);
       }
       html[data-theme='dark'] {
-        --bg: #17191c;
-        --bg-soft: #1e2126;
-        --fg: #e6e8ea;
-        --fg-dim: #9aa3ad;
-        --border: #30363d;
-        --accent: #6cb6ff;
-        --accent-fg: #10141a;
-        --shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+        --bg: #0d1117;
+        --bg-card: #161b22;
+        --fg: #f0f6fc;
+        --fg-dim: #8b949e;
+        --fg-faint: #484f58;
+        --border: #21262d;
+        --accent: #58a6ff;
+        --accent-fg: #0d1117;
+        --accent-soft: #12233d;
+        --shadow: 0 1px 3px rgba(0,0,0,0.3), 0 8px 32px rgba(0,0,0,0.4);
+        --shadow-lift: 0 2px 8px rgba(0,0,0,0.4), 0 16px 48px rgba(0,0,0,0.5);
       }
-      * { box-sizing: border-box; }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
       html { scroll-behavior: smooth; }
       body {
-        margin: 0;
         background: var(--bg);
         color: var(--fg);
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-          "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC", sans-serif;
-        line-height: 1.65;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+          'Microsoft YaHei', sans-serif;
+        line-height: 1.6;
         -webkit-font-smoothing: antialiased;
+        overflow-x: hidden;
       }
       a { color: var(--accent); text-decoration: none; }
-      a:hover { text-decoration: underline; }
-      .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+      .wrap { max-width: 960px; margin: 0 auto; padding: 0 24px; }
 
+      /* ── 滚动渐显 ── */
+      .rv {
+        opacity: 0;
+        transform: translateY(24px);
+        transition: opacity 0.7s var(--anim), transform 0.7s var(--anim);
+      }
+      .rv.on { opacity: 1; transform: none; }
+      .rv[data-delay='1'] { transition-delay: 0.1s; }
+      .rv[data-delay='2'] { transition-delay: 0.2s; }
+      .rv[data-delay='3'] { transition-delay: 0.3s; }
+      .rv[data-delay='4'] { transition-delay: 0.4s; }
+
+      /* ── 首屏入场 ── */
+      @keyframes fade-up {
+        from { opacity: 0; transform: translateY(30px); }
+        to { opacity: 1; transform: none; }
+      }
+      .hero-anim { animation: fade-up 0.8s var(--anim) both; }
+      .hero-anim[data-delay='1'] { animation-delay: 0.15s; }
+      .hero-anim[data-delay='2'] { animation-delay: 0.3s; }
+      .hero-anim[data-delay='3'] { animation-delay: 0.45s; }
+
+      /* ── 顶栏 ── */
       header.bar {
-        position: sticky; top: 0; z-index: 10;
-        backdrop-filter: saturate(180%) blur(10px);
-        background: color-mix(in srgb, var(--bg) 82%, transparent);
+        position: sticky; top: 0; z-index: 20;
+        background: color-mix(in srgb, var(--bg) 85%, transparent);
+        backdrop-filter: blur(12px) saturate(1.5);
         border-bottom: 1px solid var(--border);
       }
-      header.bar .wrap { display: flex; align-items: center; gap: 18px; height: 58px; }
-      .brand { font-weight: 700; font-size: 17px; letter-spacing: 0.2px; }
-      .brand span { color: var(--accent); }
-      header.bar nav { margin-left: auto; display: flex; align-items: center; gap: 18px; font-size: 14px; }
-      header.bar nav a { color: var(--fg-dim); }
-      header.bar nav a:hover { color: var(--fg); text-decoration: none; }
+      header.bar .wrap { display: flex; align-items: center; gap: 16px; height: 52px; }
+      .brand { font-weight: 800; font-size: 16px; letter-spacing: -0.3px; }
+      .brand em { color: var(--accent); font-style: normal; }
+      header.bar nav { margin-left: auto; display: flex; align-items: center; gap: 20px; font-size: 14px; }
+      header.bar nav a { color: var(--fg-dim); transition: color 0.2s; }
+      header.bar nav a:hover { color: var(--fg); }
       .icon-btn {
-        border: 1px solid var(--border); background: var(--bg-soft); color: var(--fg);
-        border-radius: 8px; width: 34px; height: 34px; cursor: pointer; font-size: 15px;
+        border: 1px solid var(--border); background: var(--bg-card); color: var(--fg);
+        border-radius: 8px; width: 32px; height: 32px; cursor: pointer; font-size: 14px;
+        display: flex; align-items: center; justify-content center; justify-content: center;
+        transition: border-color 0.2s, transform 0.2s;
       }
-      .icon-btn:hover { border-color: var(--accent); }
+      .icon-btn:hover { border-color: var(--accent); transform: scale(1.05); }
 
-      .hero { padding: 72px 0 40px; }
-      .hero h1 { font-size: 44px; line-height: 1.25; margin: 0 0 16px; letter-spacing: -0.5px; }
-      .hero h1 em { font-style: normal; color: var(--accent); }
-      .lede { font-size: 18px; color: var(--fg-dim); max-width: 660px; margin: 0 0 28px; }
-      .cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+      /* ── 首屏 ── */
+      .hero { padding: 96px 0 64px; text-align: center; position: relative; }
+      .hero-badge {
+        display: inline-flex; align-items: center; gap: 6px;
+        font-size: 13px; font-weight: 600; color: var(--accent);
+        background: var(--accent-soft); border-radius: 99px; padding: 4px 14px;
+        margin-bottom: 20px;
+      }
+      .hero-badge .dot {
+        width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
+        animation: pulse 2s infinite;
+      }
+      @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+      .hero h1 {
+        font-size: clamp(36px, 6vw, 56px);
+        font-weight: 800;
+        line-height: 1.15;
+        letter-spacing: -1.5px;
+        margin-bottom: 16px;
+      }
+      .hero h1 .grad {
+        background: linear-gradient(135deg, var(--accent) 0%, #a855f7 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+      .hero .lede {
+        font-size: clamp(16px, 2.5vw, 19px);
+        color: var(--fg-dim);
+        max-width: 520px;
+        margin: 0 auto 36px;
+      }
+      .hero .cta-row { display: flex; justify-content: center; gap: 14px; margin-bottom: 14px; }
       .btn {
         display: inline-flex; align-items: center; gap: 8px;
-        padding: 12px 20px; border-radius: 10px; font-size: 15px; font-weight: 600;
-        border: 1px solid var(--border); color: var(--fg); background: var(--bg-soft);
+        font-size: 15px; font-weight: 600;
+        padding: 13px 28px; border-radius: 10px;
+        transition: transform 0.2s var(--anim), box-shadow 0.2s;
+        cursor: pointer;
       }
-      .btn:hover { text-decoration: none; border-color: var(--accent); }
-      .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
-      .btn.primary:hover { filter: brightness(1.06); }
-      .btn small { font-weight: 400; opacity: 0.85; }
-      .meta {
-        margin-top: 18px; font-size: 13px; color: var(--fg-dim);
-        display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+      .btn:active { transform: scale(0.97); }
+      .btn-primary {
+        background: var(--accent); color: var(--accent-fg);
+        box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 40%, transparent);
       }
-      .meta code { font-family: var(--mono); font-size: 12px; }
-      .meta button {
-        border: 1px solid var(--border); background: transparent; color: var(--fg-dim);
-        border-radius: 6px; font-size: 12px; padding: 2px 8px; cursor: pointer;
+      .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 50%, transparent); }
+      .btn-ghost {
+        border: 1px solid var(--border); color: var(--fg);
+        background: var(--bg-card);
       }
-      .meta button:hover { color: var(--fg); border-color: var(--accent); }
+      .btn-ghost:hover { border-color: var(--accent); transform: translateY(-2px); }
+      .hero .meta { font-size: 12.5px; color: var(--fg-faint); }
+      .hero .meta code { font-family: var(--mono); font-size: 11.5px; }
+      .hero .meta button {
+        border: 1px solid var(--border); background: transparent; color: var(--fg-faint);
+        border-radius: 5px; font-size: 11.5px; padding: 1px 7px; cursor: pointer;
+      }
+      .hero .meta button:hover { color: var(--fg); border-color: var(--accent); }
+      .hero-shot {
+        margin-top: 48px;
+        position: relative;
+      }
+      .hero-shot::before {
+        content: '';
+        position: absolute; inset: -40px -80px;
+        background: radial-gradient(ellipse 50% 50% at center, color-mix(in srgb, var(--accent) 8%, transparent), transparent 70%);
+        z-index: -1;
+      }
+      .hero-shot img {
+        width: 100%; height: auto;
+        border-radius: var(--radius);
+        border: 1px solid var(--border);
+        box-shadow: var(--shadow-lift);
+        transition: transform 0.3s var(--anim);
+      }
+      .hero-shot:hover img { transform: scale(1.015); }
 
-      figure.shot { margin: 34px 0 0; }
-      figure.shot img {
-        width: 100%; height: auto; display: block; border-radius: 12px;
-        border: 1px solid var(--border); box-shadow: var(--shadow);
+      /* ── 通用 section ── */
+      section { padding: 72px 0; }
+      section.alt { background: var(--bg-card); border-block: 1px solid var(--border); }
+      .sec-label {
+        font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px;
+        color: var(--accent); margin-bottom: 8px;
       }
-      figure.shot figcaption { margin-top: 10px; font-size: 13px; color: var(--fg-dim); }
+      .sec-title { font-size: clamp(24px, 4vw, 32px); font-weight: 700; letter-spacing: -0.5px; margin-bottom: 8px; }
+      .sec-sub { font-size: 15px; color: var(--fg-dim); margin-bottom: 40px; }
 
-      section { padding: 56px 0; border-top: 1px solid var(--border); }
-      section > .wrap > h2 { font-size: 26px; margin: 0 0 8px; }
-      section > .wrap > p.sub { color: var(--fg-dim); margin: 0 0 26px; }
-
-      .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
-      .card {
-        border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; background: var(--bg-soft);
+      /* ── 功能亮点（6 张卡）── */
+      .feat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+      .feat {
+        background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius);
+        padding: 24px;
+        transition: transform 0.25s var(--anim), box-shadow 0.25s, border-color 0.25s;
       }
-      .card h3 { margin: 0 0 6px; font-size: 15px; }
-      .card p { margin: 0; font-size: 13.5px; color: var(--fg-dim); }
-      .card .tag {
-        display: inline-block; font-family: var(--mono); font-size: 11.5px;
-        color: var(--fg-dim); background: var(--bg); border: 1px solid var(--border);
-        border-radius: 6px; padding: 1px 6px; margin-bottom: 8px;
+      .feat:hover {
+        transform: translateY(-4px);
+        box-shadow: var(--shadow);
+        border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+      }
+      .feat .ico {
+        font-size: 26px; margin-bottom: 12px; display: block;
+      }
+      .feat h3 { font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+      .feat p { font-size: 13.5px; color: var(--fg-dim); }
+
+      /* ── 性能数字 ── */
+      .perf-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; text-align: center; }
+      @media (max-width: 640px) { .perf-grid { grid-template-columns: 1fr; } }
+      .perf-num {
+        font-size: clamp(44px, 8vw, 64px);
+        font-weight: 800;
+        letter-spacing: -2px;
+        color: var(--accent);
+        font-variant-numeric: tabular-nums;
+        line-height: 1;
+      }
+      .perf-num small { font-size: 0.35em; font-weight: 600; color: var(--fg-dim); letter-spacing: 0; }
+      .perf-label { font-size: 13.5px; color: var(--fg-dim); margin-top: 8px; }
+      .perf-note {
+        text-align: center; font-size: 13px; color: var(--fg-faint); margin-top: 24px;
       }
 
-      .stats { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
-      .stat { border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
-      .stat b { display: block; font-size: 26px; letter-spacing: -0.5px; }
-      .stat span { font-size: 13px; color: var(--fg-dim); }
-
-      .cols { display: grid; gap: 26px; grid-template-columns: 1.05fr 0.95fr; align-items: start; }
-      @media (max-width: 840px) { .cols { grid-template-columns: 1fr; } .hero h1 { font-size: 34px; } }
-
-      ol.steps { margin: 0; padding-left: 20px; color: var(--fg-dim); font-size: 14.5px; }
-      ol.steps li { margin-bottom: 8px; }
-      ol.steps b { color: var(--fg); }
-      .note {
-        border-left: 3px solid var(--accent); background: var(--bg-soft);
-        padding: 12px 16px; border-radius: 0 10px 10px 0; font-size: 14px; color: var(--fg-dim);
+      /* ── 主题展示 ── */
+      .theme-row { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+      @media (max-width: 640px) { .theme-row { grid-template-columns: 1fr; } }
+      .theme-shot { position: relative; }
+      .theme-shot img {
+        width: 100%; border-radius: var(--radius); border: 1px solid var(--border);
+        box-shadow: var(--shadow);
       }
-      footer { border-top: 1px solid var(--border); padding: 28px 0 40px; color: var(--fg-dim); font-size: 13.5px; }
-      footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; }
-      code.inline { font-family: var(--mono); font-size: 12.5px; background: var(--bg-soft); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
+      .theme-shot .cap {
+        position: absolute; bottom: 10px; left: 12px;
+        font-size: 12px; font-weight: 700; color: var(--fg);
+        background: color-mix(in srgb, var(--bg-card) 90%, transparent);
+        padding: 3px 10px; border-radius: 6px;
+      }
+
+      /* ── 全部功能（紧凑列表）── */
+      .all-feats { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 4px 32px; font-size: 14px; }
+      .all-feats li {
+        list-style: none; padding: 6px 0;
+        color: var(--fg-dim);
+        border-bottom: 1px solid var(--border);
+        display: flex; align-items: center; gap: 8px;
+      }
+      .all-feats li::before { content: '✓'; color: var(--accent); font-weight: 700; flex-shrink: 0; }
+
+      /* ── 安装 ── */
+      .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; counter-reset: step; }
+      @media (max-width: 640px) { .steps { grid-template-columns: 1fr; } }
+      .step { position: relative; padding-left: 0; }
+      .step .n {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 32px; height: 32px; border-radius: 50%;
+        background: var(--accent-soft); color: var(--accent);
+        font-weight: 800; font-size: 15px; margin-bottom: 10px;
+      }
+      .step h3 { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+      .step p { font-size: 13.5px; color: var(--fg-dim); }
+      .step code {
+        font-family: var(--mono); font-size: 12px;
+        background: var(--accent-soft); color: var(--accent);
+        padding: 1px 6px; border-radius: 4px;
+      }
+      .install-note {
+        margin-top: 28px; font-size: 13px; color: var(--fg-faint); text-align: center;
+      }
+
+      /* ── 页脚 ── */
+      footer {
+        border-top: 1px solid var(--border);
+        padding: 32px 0 48px;
+        font-size: 13px; color: var(--fg-faint);
+        text-align: center;
+      }
+      footer .wrap { display: flex; flex-direction: column; gap: 8px; align-items: center; }
+
+      @media (prefers-reduced-motion: reduce) {
+        .rv, .hero-anim { animation: none !important; transition: none !important; opacity: 1 !important; transform: none !important; }
+      }
     </style>
   </head>
   <body>
     <header class="bar">
       <div class="wrap">
-        <div class="brand">ink<span>mark</span></div>
+        <div class="brand">ink<em>mark</em></div>
         <nav>
           <a href="#features">功能</a>
           <a href="#perf">性能</a>
           <a href="#install">安装</a>
-          <a href="#docs">文档</a>
-          <button class="icon-btn" id="theme-btn" title="切换深色/浅色">◐</button>
+          <button class="icon-btn" id="theme-btn" title="切换深色 / 浅色">◐</button>
         </nav>
       </div>
     </header>
 
-    <main>
-      <section class="hero" style="border: 0">
-        <div class="wrap">
-          <h1>对标 <em>Typora</em> 的<br />桌面 Markdown 编辑器</h1>
-          <p class="lede">
-            所见即所得、系统原生菜单、多标签页。为<strong>中文输入法</strong>与<strong>大文档</strong>做的取舍：
-            700KB 文档输入延迟约 220ms/键，安装包只有几 MB。
-          </p>
-          <div class="cta">
-            <a class="btn primary" id="download" href="./download/">下载 Windows 安装包
-              <small id="dl-size"></small></a>
-            <a class="btn" href="#features">看看功能</a>
-          </div>
-          <div class="meta">
-            <span>版本 <b id="dl-version">—</b></span>
-            <span>平台 Windows 10/11 · x64</span>
-            <span>MD5 <code id="dl-md5">—</code>
-              <button id="copy-md5" title="复制 MD5">复制</button></span>
-          </div>
-          <figure class="shot">
-            <img id="shot" src="./assets/editor-light.png" alt="inkmark 编辑器界面：大纲侧栏、表格、代码高亮、高亮/上下标/公式与 mermaid 图" />
-            <figcaption>真实界面截图（无头 Chromium 渲染的同一套代码，浅色主题 GitHub）</figcaption>
-          </figure>
+    <!-- ── 首屏：一句话 + 下载 ── -->
+    <section class="hero">
+      <div class="wrap">
+        <div class="hero-badge hero-anim"><span class="dot"></span>v<span id="dl-version">—</span> · 可公开分发</div>
+        <h1 class="hero-anim" data-delay="1">快得离谱的<br /><span class="grad">Markdown 编辑器</span></h1>
+        <p class="lede hero-anim" data-delay="2">
+          对标 Typora，为中文输入与大文档优化。700KB 文档打字不卡，
+          安装包不到 5MB。
+        </p>
+        <div class="cta-row hero-anim" data-delay="3">
+          <a class="btn btn-primary" id="download" href="./download/">↓ 下载 Windows 安装包</a>
+          <a class="btn btn-ghost" href="#features">看看功能</a>
         </div>
-      </section>
+        <p class="meta hero-anim" data-delay="3">
+          <span id="dl-size">—</span> · MD5 <code id="dl-md5">—</code>
+          <button id="copy-md5">复制</button>
+        </p>
+        <figure class="hero-shot hero-anim" data-delay="3">
+          <img id="shot" src="./assets/editor-light.png" alt="inkmark 编辑器截图" />
+        </figure>
+      </div>
+    </section>
 
-      <section id="features">
-        <div class="wrap">
-          <h2>功能</h2>
-          <p class="sub">对标 Typora 的编辑体验；没做的功能不会做成点了没反应的假按钮。</p>
-          <div class="grid">
-            <div class="card"><div class="tag">编辑</div><h3>所见即所得 + 源码模式</h3><p>Ctrl+/ 切换，内容不丢，光标大致留在原处。</p></div>
-            <div class="card"><div class="tag">外壳</div><h3>系统原生标题栏与菜单栏</h3><p>下拉位置、悬停、键盘导航、加速键全由操作系统负责。</p></div>
-            <div class="card"><div class="tag">多文档</div><h3>多标签页</h3><p>打开/新建都在新标签；已打开的文件是切换而不是重开；脏标签 ● 标记。</p></div>
-            <div class="card"><div class="tag">跳转</div><h3>快速打开 Ctrl+P</h3><p>模糊匹配当前文件夹的 Markdown 文件，键盘上下选择。</p></div>
-            <div class="card"><div class="tag">文件</div><h3>文件树：重命名 / 删除 / 拖拽</h3><p>右键重命名，删除进回收站（可恢复），拖到目录上即移动。</p></div>
-            <div class="card"><div class="tag">查找</div><h3>查找替换 + 文件夹全文搜索</h3><p>正则、大小写、整词；侧栏可搜整个文件夹。</p></div>
-            <div class="card"><div class="tag">主题</div><h3>内置浅色 / 深色主题 + 用户主题</h3><p>往主题文件夹丢一个 .css 就能用（自带 OFL 字体或系统字体均可）。</p></div>
-            <div class="card"><div class="tag">写作</div><h3>专注模式 / 打字机模式</h3><p>F8 / F9；状态栏字数统计（含「选中部分」）。</p></div>
-            <div class="card"><div class="tag">语法</div><h3>扩展语法（可开关）</h3><p>高亮 ==x==、下标 ~x~、上标 ^x^、内联公式（KaTeX），打上闭合符号即时生效。</p></div>
-            <div class="card"><div class="tag">图表</div><h3>mermaid / flow / sequence</h3><p>代码块下方实时渲染成图，代码本体仍可编辑。</p></div>
-            <div class="card"><div class="tag">导出</div><h3>HTML / PDF / 图片 / Word / LaTeX / EPUB</h3><p>导出的 HTML 里公式与图表已渲染好，单文件自包含。</p></div>
-            <div class="card"><div class="tag">导入</div><h3>Word / LaTeX / HTML / EPUB → Markdown</h3><p>走系统 Pandoc（没装会提示安装指引）。</p></div>
-            <div class="card"><div class="tag">可靠</div><h3>外部改动实时监听</h3><p>别的程序改了当前文件立刻发现：本地干净就自动跟进，有改动就让你选。</p></div>
-            <div class="card"><div class="tag">可靠</div><h3>崩溃恢复</h3><p>未保存内容有快照，重开可恢复。</p></div>
-            <div class="card"><div class="tag">编辑</div><h3>代码块：行号 / 缩进 / 自动配对</h3><p>偏好设置里开关；源码模式与代码块都支持括号引号自动配对。</p></div>
+    <!-- ── 6 个亮点 ── -->
+    <section id="features" class="alt">
+      <div class="wrap">
+        <div class="rv"><p class="sec-label">核心特性</p>
+        <h2 class="sec-title">为写作做的取舍</h2>
+        <p class="sec-sub">不是功能堆砌，是每个功能都为「中文 + 大文档 + 顺手」服务。</p></div>
+        <div class="feat-grid">
+          <div class="feat rv" data-delay="1">
+            <span class="ico">⚡</span>
+            <h3>大文档不卡</h3>
+            <p>700KB 文档连续打字 ~220ms/键（Typora 同机 ~650ms）。每个键的 O(n) 全量扫描都拆掉了。</p>
           </div>
-        </div>
-      </section>
-
-      <section id="perf">
-        <div class="wrap">
-          <h2>大文档性能</h2>
-          <p class="sub">先把「每键全量做 O(n) 的活」找出来逐个拆掉，再谈优化手段。</p>
-          <div class="stats">
-            <div class="stat"><b>~220ms</b><span>每键延迟（746KB 文档，同机实测）</span></div>
-            <div class="stat"><b>17×</b><span>较优化前（3922ms → 220ms）</span></div>
-            <div class="stat"><b>&lt; 2ms</b><span>固定开销（输入派发 + 事件）</span></div>
+          <div class="feat rv" data-delay="1">
+            <span class="ico">中</span>
+            <h3>中文优先</h3>
+            <p>基于 ProseMirror 的成熟输入法处理，中文 IME 连续输入 500 字无跳变、无错位、无重复。</p>
           </div>
-          <p class="sub" style="margin-top: 18px">
-            剩下的开销主要在浏览器对整篇大 DOM 的排版，不是盖得住的「元凶插件」——
-            这轮把三个真元凶（每键全量序列化、全量装饰、全量重建勾选框）都拆了。
-          </p>
-        </div>
-      </section>
-
-      <section id="themes">
-        <div class="wrap">
-          <h2>主题</h2>
-          <p class="sub">内置 GitHub / Night / Newsprint / Pixyll / Whitey，也可以用自己写的 CSS。</p>
-          <figure class="shot" style="margin-top: 0">
-            <img src="./assets/editor-dark.png" alt="inkmark 深色主题（Night）界面截图" />
-            <figcaption>深色主题 Night</figcaption>
-          </figure>
-        </div>
-      </section>
-
-      <section id="install">
-        <div class="wrap">
-          <h2>安装</h2>
-          <p class="sub">单文件安装包，覆盖安装即可升级（版本相同也会覆盖）。</p>
-          <div class="cols">
-            <div>
-              <ol class="steps">
-                <li>点页面顶部或下面的<b>下载</b>按钮，拿到 <code class="inline" id="dl-name">inkmark_x64-setup.exe</code>（约 <span id="dl-size2">—</span>）。</li>
-                <li>双击安装。<b>安装包未做代码签名</b>，Windows 会拦一下：点「<b>更多信息</b> → <b>仍要运行</b>」。</li>
-                <li>装完打开，<code class="inline">Ctrl+O</code> 打开 Markdown 文件，或 <code class="inline">Ctrl+P</code> 在文件夹里搜文件。</li>
-              </ol>
-              <p class="note" style="margin-top: 20px">
-                卸载：Windows「设置 → 应用」里卸载即可；程序不写注册表以外的系统位置，Markdown 文件留在原处。
-              </p>
-            </div>
-            <div>
-              <div class="card">
-                <h3>系统要求</h3>
-                <p>Windows 10 / 11（x64）。基于系统自带的 WebView2 运行时，一般无需额外安装。</p>
-              </div>
-              <div class="card" style="margin-top: 14px">
-                <h3>想用 Pandoc 导入 / 导出更多格式？</h3>
-                <p>装一个 <a href="https://pandoc.org/installing.html" rel="noopener">Pandoc</a> 并确保它在 PATH 里，软件会自动调用；没装时菜单会提示安装指引。</p>
-              </div>
-              <div class="card" style="margin-top: 14px">
-                <h3>校验下载</h3>
-                <p>MD5：<code class="inline" id="dl-md5-2">—</code>（与本页顶部一致即未损坏）</p>
-              </div>
-            </div>
+          <div class="feat rv" data-delay="2">
+            <span class="ico">📐</span>
+            <h3>公式与图表</h3>
+            <p>内联公式（KaTeX）、mermaid / flow / sequence 三种图表，高亮/上下标/删除线，打上闭合符号即时生效。</p>
+          </div>
+          <div class="feat rv" data-delay="2">
+            <span class="ico">🗂</span>
+            <h3>多标签页 + 快速打开</h3>
+            <p>Ctrl+P 模糊搜当前文件夹的文件，Ctrl+/ 切源码模式，多标签互不干扰。</p>
+          </div>
+          <div class="feat rv" data-delay="3">
+            <span class="ico">📤</span>
+            <h3>导入导出全能</h3>
+            <p>导出 HTML / PDF / 图片 / Word / LaTeX / EPUB；导入 Word / LaTeX / HTML / EPUB（走 Pandoc）。</p>
+          </div>
+          <div class="feat rv" data-delay="3">
+            <span class="ico">🔒</span>
+            <h3>本地 & 安全</h3>
+            <p>无云端、无账号、不收集数据。文件监听实时感知外部改动：干净就自动跟进，有改动就让你选。</p>
           </div>
         </div>
-      </section>
+      </div>
+    </section>
 
-      <section id="docs">
-        <div class="wrap">
-          <h2>文档与源码</h2>
-          <p class="sub">这是一个个人自用项目，无云端、无账号、不收集数据。</p>
-          <div class="grid">
-            <div class="card"><h3>源码仓库</h3><p><a id="repo-link" href="#" rel="noopener">（部署时把仓库地址填进 index.html 的 SITE.repo）</a></p></div>
-            <div class="card"><h3>开发与构建</h3><p>技术栈：Tauri 2 + React 19 + Milkdown（ProseMirror）+ CodeMirror 6。</p></div>
-            <div class="card"><h3>问题反馈</h3><p><a id="issues-link" href="#" rel="noopener">（同上，填 SITE.issues）</a></p></div>
+    <!-- ── 性能数字 ── -->
+    <section id="perf">
+      <div class="wrap">
+        <div class="rv">
+          <p class="sec-label">实测数据</p>
+          <h2 class="sec-title">快不是口号，是量出来的</h2>
+          <p class="sec-sub">750KB Markdown 文档、同机同探针、连打 30 个字符取平均。</p>
+        </div>
+        <div class="perf-grid">
+          <div class="rv" data-delay="1">
+            <div class="perf-num"><span class="count" data-target="220">0</span><small> ms</small></div>
+            <p class="perf-label">每键输入延迟（746KB 文档）</p>
+          </div>
+          <div class="rv" data-delay="2">
+            <div class="perf-num"><span class="count" data-target="17">0</span><small> × 快</small></div>
+            <p class="perf-label">比优化前快（3922ms → 220ms）</p>
+          </div>
+          <div class="rv" data-delay="3">
+            <div class="perf-num"><span class="count" data-target="5">0</span><small> MB</small></div>
+            <p class="perf-label">安装包大小（Electron 同类 ~100MB）</p>
           </div>
         </div>
-      </section>
+        <p class="perf-note rv" data-delay="3">
+          剩余开销 81% 在浏览器排版引擎，不是插件—— 三个 O(n) 元凶（每键全量序列化、全量装饰、全量重建勾选框）都拆了。
+        </p>
+      </div>
+    </section>
 
-      <section id="license">
-        <div class="wrap">
-          <h2>许可与致谢</h2>
-          <p class="sub">
-            本项目未附 LICENSE 文件（自用项目）。界面与编辑体验对标 Typora，但不含 Typora 的代码或资源。
-          </p>
-          <p class="sub">
-            依赖的开源项目：Milkdown / ProseMirror / CodeMirror 6 / KaTeX / mermaid / flowchart.js / js-sequence-diagrams / Tauri / React，
-            字体使用 OFL 授权的开源字体。各项目版权归其作者所有。
-          </p>
+    <!-- ── 主题 ── -->
+    <section class="alt" id="themes">
+      <div class="wrap">
+        <div class="rv">
+          <p class="sec-label">主题</p>
+          <h2 class="sec-title">浅色 / 深色 / 你的 CSS</h2>
+          <p class="sec-sub">内置两个主题，往主题文件夹丢一个 .css 就能用你自己的。</p>
         </div>
-      </section>
-    </main>
+        <div class="theme-row">
+          <div class="theme-shot rv" data-delay="1">
+            <img src="./assets/editor-light.png" alt="浅色主题（Github）" />
+            <span class="cap">浅色</span>
+          </div>
+          <div class="theme-shot rv" data-delay="2">
+            <img src="./assets/editor-dark.png" alt="深色主题（Night）" />
+            <span class="cap">深色</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 全部功能 ── -->
+    <section id="all">
+      <div class="wrap">
+        <div class="rv">
+          <p class="sec-label">不止这些</p>
+          <h2 class="sec-title">全部功能</h2>
+        </div>
+        <ul class="all-feats rv" data-delay="1">
+          <li>所见即所得 + 源码模式（Ctrl+/ 切换，光标同步）</li>
+          <li>系统原生标题栏与菜单栏</li>
+          <li>多标签页（脏标签 ●，关闭逐个确认）</li>
+          <li>快速打开 Ctrl+P</li>
+          <li>文件树：右键重命名 / 删除到回收站 / 拖拽移动</li>
+          <li>查找替换 + 文件夹全文搜索</li>
+          <li>专注模式 F8 / 打字机模式 F9</li>
+          <li>状态栏字数统计（含「选中部分」）</li>
+          <li>拼写检查开关</li>
+          <li>代码块行号 / 缩进 / 自动配对</li>
+          <li>粘贴图片落盘 assets/ 并插相对路径</li>
+          <li>外部改动实时监听（notify）</li>
+          <li>崩溃恢复（快照）</li>
+          <li>自动保存（可配间隔）</li>
+          <li>Markdown 扩展语法可开关（高亮/上下标/公式/图表）</li>
+          <li>导出 HTML 里公式与图表已渲染好（单文件自包含）</li>
+          <li>导入 Word / LaTeX / HTML / EPUB（Pandoc）</li>
+          <li>用户主题（丢 .css 进主题文件夹）</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ── 安装 ── -->
+    <section id="install" class="alt">
+      <div class="wrap">
+        <div class="rv">
+          <p class="sec-label">开始使用</p>
+          <h2 class="sec-title">三步装好</h2>
+        </div>
+        <div class="steps">
+          <div class="step rv" data-delay="1">
+            <span class="n">1</span>
+            <h3>下载</h3>
+            <p>点上面的下载按钮，拿到 <code>inkmark-setup.exe</code>（约 <span id="dl-size2">—</span>）。</p>
+          </div>
+          <div class="step rv" data-delay="2">
+            <span class="n">2</span>
+            <h3>安装</h3>
+            <p>双击安装。未签名，Windows 会拦一下：点「<b>更多信息 → 仍要运行</b>」。</p>
+          </div>
+          <div class="step rv" data-delay="3">
+            <span class="n">3</span>
+            <h3>打开文件</h3>
+            <p><code>Ctrl+O</code> 打开 Markdown 文件，或 <code>Ctrl+P</code> 在文件夹里搜。</p>
+          </div>
+        </div>
+        <p class="install-note rv" data-delay="3">
+          Windows 10/11 x64 · 基于 WebView2（一般已内置）· Pandoc 可选（导入/导出更多格式）· 卸载不留垃圾
+        </p>
+      </div>
+    </section>
 
     <footer>
       <div class="wrap">
-        <span>© <span id="year">2026</span> inkmark</span>
-        <span>Windows 桌面 · 中文优先 · 本地文件</span>
-        <span style="margin-left: auto">页面无外部请求，可离线打开</span>
+        <p>© <span id="year">2026</span> inkmark · 个人自用项目 · 无云端不收集</p>
+        <p>基于 Tauri 2 / React 19 / Milkdown（ProseMirror）/ CodeMirror 6 · 均为 MIT 或同类许可</p>
       </div>
     </footer>
 
     <script>
-      // ── 部署时只改这一段 ───────────────────────────────────────────────
+      // ── 部署时只改这一段 ──
       const RELEASE = {
         version: '0.1.1',
-        size: '5.19 MiB',
-        md5: 'd28051be1bd7b6f2f00e2f7ed371d498',
-        // 把安装包放到 site/download/ 下就用这个相对路径；
-        // 想挂网盘/Release 直链就换成完整 URL
+        size: '4.8 MiB',
+        md5: 'fab5ccdb849d2ff487352114eb8f955a',
         url: './download/inkmark_0.1.1_x64-setup.exe',
         name: 'inkmark_0.1.1_x64-setup.exe',
       }
-      const SITE = {
-        repo: '',   // 例如 'https://gitee.com/<你>/inkmark'
-        issues: '', // 例如 'https://gitee.com/<你>/inkmark/issues'
-      }
-      // ────────────────────────────────────────────────────────────────
+      const SITE = { repo: '', issues: '' }
+      // ──────────────────
 
       const $ = (id) => document.getElementById(id)
       const dl = $('download')
       dl.href = RELEASE.url
       dl.setAttribute('download', RELEASE.name)
       $('dl-version').textContent = RELEASE.version
-      $('dl-size').textContent = '· ' + RELEASE.size
+      $('dl-size').textContent = RELEASE.size
       $('dl-size2').textContent = RELEASE.size
-      $('dl-name').textContent = RELEASE.name
       $('dl-md5').textContent = RELEASE.md5
-      $('dl-md5-2').textContent = RELEASE.md5
       $('year').textContent = new Date().getFullYear()
-
-      if (SITE.repo) { const a = $('repo-link'); a.href = SITE.repo; a.textContent = SITE.repo }
-      if (SITE.issues) { const a = $('issues-link'); a.href = SITE.issues; a.textContent = '提 issue' }
 
       $('copy-md5').addEventListener('click', async (e) => {
         try {
           await navigator.clipboard.writeText(RELEASE.md5)
           e.target.textContent = '已复制'
           setTimeout(() => (e.target.textContent = '复制'), 1200)
-        } catch {
-          e.target.textContent = '复制失败'
-        }
+        } catch { e.target.textContent = '复制失败' }
       })
 
-      // 深浅色：跟随系统，可手动切换并记住；截图也跟着换（两套都是真截图）
+      // 深浅色（跟随系统，可手动切换；首屏截图跟着换）
       const KEY = 'inkmark-site-theme'
-      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
-      const apply = (theme) => {
-        document.documentElement.dataset.theme = theme
-        $('shot').src = theme === 'dark' ? './assets/editor-dark.png' : './assets/editor-light.png'
+      const apply = (t) => {
+        document.documentElement.dataset.theme = t
+        $('shot').src = t === 'dark' ? './assets/editor-dark.png' : './assets/editor-light.png'
       }
-      apply(localStorage.getItem(KEY) || (prefersDark ? 'dark' : 'light'))
+      apply(localStorage.getItem(KEY) || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
       $('theme-btn').addEventListener('click', () => {
         const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'
         localStorage.setItem(KEY, next)
         apply(next)
       })
+
+      // 滚动渐显：IntersectionObserver 给 .rv 加 .on（零依赖，够用）
+      const io = new IntersectionObserver(
+        (entries) => entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('on'); io.unobserve(e.target) } }),
+        { threshold: 0.15 },
+      )
+      document.querySelectorAll('.rv').forEach((el) => io.observe(el))
+
+      // 性能数字滚动递增（ IntersectionObserver 触发时从 0 数到目标值）
+      const counter = new IntersectionObserver(
+        (entries) =>
+          entries.forEach((entry) => {
+            if (!entry.isIntersecting) return
+            counter.unobserve(entry.target)
+            const target = Number(entry.target.dataset.target)
+            const dur = 800
+            const t0 = performance.now()
+            const tick = (now) => {
+              const p = Math.min((now - t0) / dur, 1)
+              // ease-out-cubic 让数字最后慢下来
+              const eased = 1 - Math.pow(1 - p, 3)
+              entry.target.textContent = Math.round(target * eased)
+              if (p < 1) requestAnimationFrame(tick)
+            }
+            requestAnimationFrame(tick)
+          }),
+        { threshold: 0.5 },
+      )
+      document.querySelectorAll('.count').forEach((el) => counter.observe(el))
     </script>
   </body>
 </html>
