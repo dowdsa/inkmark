@@ -102,6 +102,9 @@ sudo apt update && sudo apt install -y \
       帮助→许可与出处、侧栏「查找」tab 的文件夹全文搜索
 - [x] 侧边栏文件树（懒加载 / 自然排序 / 打开文件夹 / 在文件管理器中显示 / 拖宽）——更早完成
 > 图表围栏补齐：```mermaid 之外，```flow（flowchart.js）与 ```sequence（js-sequence）也已渲染（用 Typora 自带的 diagram.min.js，渲染同源）
+> 2026-10-10 修：**标签里带 `<br>` 的 mermaid 图全都不显示**（表现为「图表渲染超时」）。
+> 根因是 mermaid 的 htmlLabels 输出 HTML 写法（`<br>` 不闭合），我们按严格 XML 解析失败就退化成源码，
+> 而那条提前 return 的分支没撤 4 秒看门狗，把真因盖成了超时。修法见 AGENTS.md 第 6 节第 10 条。
 - [x] **快速打开（Ctrl+P）**：文件菜单「快速打开…」+ `src/QuickOpen.tsx`（模糊匹配/键盘导航/无文件夹时退化到最近文件）。
       打印让出 Ctrl+P（Typora 官方快捷键表：打印无默认加速键，之前是我们自己加的）
 - [x] **侧栏文件树右键菜单**：重命名（行内输入，目标已存在会被拒）、删除（移到系统回收站，可恢复）、
@@ -114,6 +117,9 @@ sudo apt update && sudo apt install -y \
 - [x] 工程文档：`AGENTS.md`（项目记忆）、`docs/TYPORA_PARITY.md` 方向变更、本文档、`BUILD.md`
 
 ### 下一步（建议顺序）
+
+> 通读全库后列的**未修 bug 清单**在 `AGENTS.md` 第 6.5 节（分「会丢数据 / 功能不对 / 工程性」三档，都带文件行号），
+> 排期时从那里挑，别重新找。
 
 1. **人工验收**：按 `docs/REGRESSION.md` 跑一遍 —— 重点是**中文 IME**（PRD 最高优先级，Agent 代不了）
    和 Windows 上原生菜单/主题/导出的实际观感

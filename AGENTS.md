@@ -104,6 +104,72 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
 8. **`src/typora/` 的资源不要"清理"**：主题 CSS 引用的字体/`cubes.png`/`night/*.css` 都要在，
    缺一个 `vite build` 就会因为 `@import` 解析失败而挂掉。
 9. **`getRecentFiles()` 返回值当边界数据校验**（已做）：形状不对会让整个菜单渲染崩掉。
+10. **mermaid 的 SVG 不能只按 `image/svg+xml` 解析**：标签里有 `<br>` 时 mermaid 走 htmlLabels，
+    输出的是 **HTML 写法**（`<br>` 不闭合），严格 XML 解析报 `Opening and ending tag mismatch: br`，
+    于是**所有带换行的流程图都退化成源码**（跟图多大无关，`A["上<br/>下"] --> B` 就能触发）。
+    正解在 `syntaxExtensions.ts` 的 `parseDiagramSvg`：XML 失败就按 `text/html` 再解析一次取 `<svg>`，
+    并摘掉 `<script>` 再入文档。**另一个连带教训**：那条解析失败的路径当时直接 `return`，没撤 4 秒看门狗，
+    结果用户看到的永远是「图表渲染超时」，真因被盖掉——**任何提前 return 的分支都要撤自己的定时器**。
+11. **这台机器上 playwright 没了**（`~/.npm/_npx` 和 `~/.cache/ms-playwright` 都被重置，`npm run probe` 跑不起来）。
+    临时验 UI 的零依赖办法：`google-chrome --headless=new --remote-debugging-port=9333 --user-data-dir=/tmp/... --proxy-server=direct://`
+    + Node 自带 WebSocket 说 CDP（`Target.createTarget` → `Target.attachToTarget{flatten:true}` → `Runtime.evaluate`）。
+    **别用 `--dump-dom` 验异步渲染**：它在 load 事件就返回，setTimeout 里的东西全丢；
+    也别用 `--virtual-time-budget`：虚拟时间会让 `setTimeout` 提前触发，异步竞态的结论是假的（我就被它骗过一次）。
+    另外 `flow-app-test.html` 那种测试页要放在项目根目录（Vite 才认），把 `harness.cjs` 的 `stubScript()` 注进 `<head>`，
+    并且**轮询 `window.__evtId` 非空再发 `__menu()`**——桩的 `listen` 注册是 async 的，早发会丢事件。
+
+## 6.5 已知 bug（未修，下次动手从这里挑）
+
+> 2026-10-10 全库通读时逐个定位的，都带出处。分三档：**会错数据 / 会错功能 / 不影响使用**。
+
+**A. 会丢数据或写坏文件（优先）**
+1. **侧栏拖拽移动 / 重命名的路径判断只认 `/`**（`src/Sidebar.tsx:126`、`:287` 用 `startsWith(dragging + '/')`；
+   `src-tauri/src/lib.rs:311` 的兜底路径硬编码 `/nonexistent`）。Windows 安装包已经在发，
+   树里的路径是反斜杠时「不能拖进自己的子目录」这条守卫会失效。`src/paths.ts` 本身两种分隔符都认，问题在这几处手写比较。
+2. **`write_file` 的临时文件名是固定的 `{path}.inkmark-tmp`**（`lib.rs:65`）。同一文件并发保存会互相踩；
+   Windows 上目标被别的程序锁住时 rename 直接失败。
+3. **读进去是 GB18030、写出来永远是 UTF-8**（`lib.rs:51` vs `lib.rs:63`），BOM 也会被吃掉：
+   用记事本 ANSI 存的 md 文件，打开再保存就静默转码了。自用可以接受，但要心里有数。
+
+**B. 功能不对/不一致**
+4. **`mermaidPlugin` 的增量重扫只补 `mermaid` 块**（`src/editor/syntaxExtensions.ts:519-529`）：
+   新敲一个 ` ```flow ` / ` ```sequence ` 围栏、或改动已有 flow/sequence 块的内容，图不会出现，
+   要重开文件才显示（只有事务步数 >8 触发全量重扫时才补回来）。顺带：flow/sequence 的 widget 放在
+   块尾 `after`，mermaid 的 stale 清理按 `find(pos, pos+nodeSize)` 找，两类放置位置也不一致。
+5. **查找面板开着时，WYSIWYG 每键全量重扫全文**（`src/editor/MarkdownEditor.tsx:152-155`）：
+   `searchPlugin` 是唯一没用 state-field 增量映射的装饰器插件（taskCheckbox/mermaid 都改了）——大文档上的明显热点。
+   同一处还有第二个问题：`SearchState.current` 只由 meta 更新，文档编辑后它可能指向错的匹配。
+6. **导出 HTML 丢公式和图表**（`MarkdownEditor.tsx:381` 的 `toHTML()` 是裸 `DOMSerializer`）：
+   math 节点 `parseDOM: []` 只序列化成带 `data-value` 的空 span，mermaid/flow 是装饰器根本不在 schema 里。
+7. **源码模式的 `exec()` 只认 `undo`/`redo`/`select-all`**（`src/editor/SourceEditor.tsx:165-178`）：
+   其余命令静默无反应，目前靠 `update_menu` 的 `canEdit` 把菜单灰掉兜住——新增编辑器命令时容易漏这一处。
+8. **所见即所得的「替换」插的是纯文本**（`MarkdownEditor.tsx:517`、`:528` 用 `insertText`）：
+   替换串里写 `**x**` 不会重新解析成格式，Typora 会。
+9. **侧栏全局搜索结果点击：所见即所得只选中第一个匹配**（`src/App.tsx:819-820` 走 `findNext(false)`），
+   源码模式才跳到准确行。已在 REGRESSION 里记为「与 Typora 的已知差异」，但定位能力本身是缺的。
+10. **模式切换的光标映射是近似的**（`src/caret.ts:6-7` 自己写着 TODO）：重复内容或大量富文本会落到附近位置；
+    精确方案要 serializer 级位置表，原计划留到性能/IME 那轮做，没做。
+
+**C. 工程性问题（不影响功能，但会骗人）**
+11. **`read_dir_tree_shows_dirs_first_and_filters_unsupported` 少了 `#[test]`**（`lib.rs:447`）：
+    11 个测试函数只挂了 10 个，这个**从来没跑过**。所以文档里「10 个单测」的说法要理解成「在跑的有 10 个，还有 1 个是死的」。
+12. **`remarkSyntax` 的 GFM 单波浪线补丁依赖 micromark 扩展的内部形状**（`syntaxExtensions.ts:144-154`
+    整体替换 `text[126]` 数组槽位）：升级 `micromark-extension-gfm` 可能**静默失效**，
+    失效后 `~2~` 会被保存成 `~~2~~`。目前没有测试兜底，升级后要专门验一次。
+13. **搜索/索引的截断是静默的**：`list_markdown_files` 上限 5000（`lib.rs:227`）、
+    `search_in_folder` 上限 500 文件 / 200 命中（`lib.rs:648`），都不带「结果不全」标志，用户以为搜过了。
+    另外 `search_in_folder` 用 `read_to_string`，非 UTF-8 的文件被静默跳过（`lib.rs:671`）。
+14. **Linux 的「导出 PDF」其实还是系统打印对话框**（`lib.rs:765`，GTK FFI 那步当时明确没做）；
+    **macOS 连 `print_to_pdf` 分支都没有**，真要上 macOS 得先补。
+15. **`PANDOC_MISSING` 是后端和前端的魔法字符串协议**（`lib.rs:161`），且所有错误都是中文展示字符串：
+    改文案会把判断一起改坏，没有错误类型。
+16. **`App.css` 有两套偏好面板规则**（`.pref-row` 在 `:581` 和 `:877` 各一份），另有 `.mermaid-diagram`、
+    `.copy-button`、`[aria-selected]`、`.searchpanel-search-option-btn.select` 四组重复选择器。
+    **改样式必须改后面那一份**，改前面那份会被静默覆盖。
+17. **菜单 id 要四处手工对齐**：`src-tauri/src/menu.rs` 的 `mod id` ↔ `src/App.tsx` 的 `onMenu()` ↔
+    `src/shortcuts.ts` 的 `EDITOR_KEYS` ↔ `src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键表（第四份是纯文案，最容易被忘）。
+18. **探针条数文档过期**：`docs/REGRESSION.md` 和 `scripts/ui-probe/README.md` 写「62 条」，
+    `checks.cjs` 实际有 70 处 `c.ok()`。
 
 ## 7. 已知未做（别当 bug）
 

@@ -356,6 +356,24 @@ function simpleHash(s: string): string {
   return h.toString(36)
 }
 
+/**
+ * 把 mermaid 产出的 SVG 字符串解析成可插入文档的元素。
+ * 不能只用 image/svg+xml：mermaid 的 htmlLabels（标签里有 `<br>` 时走这条路）输出的是
+ * **HTML 写法**，`<br>` 不闭合，严格 XML 解析会报 "Opening and ending tag mismatch: br"，
+ * 于是所有带换行标签的图都退化成源码。所以 XML 失败就按 HTML 再解析一次。
+ * DOMParser 本身不执行脚本，但摘掉 `<script>` 再入文档，免得把字符串当 HTML 解析时留下隐患。
+ */
+function parseDiagramSvg(svg: string): Element | null {
+  const xml = new DOMParser().parseFromString(svg, 'image/svg+xml')
+  const el =
+    xml.documentElement && !xml.querySelector('parsererror') && xml.documentElement.nodeName === 'svg'
+      ? xml.documentElement
+      : new DOMParser().parseFromString(svg, 'text/html').querySelector('svg')
+  if (!el) return null
+  el.querySelectorAll('script').forEach((s) => s.remove())
+  return el
+}
+
 function mermaidDeco(nodeStart: number, after: number, code: string): Decoration {
   return Decoration.widget(
     after,
@@ -389,16 +407,17 @@ function mermaidDeco(nodeStart: number, after: number, code: string): Decoration
       mermaid
         .render(id, code)
         .then(({ svg }: { svg: string }) => {
-          // SVG 来自用户自己文档里的 mermaid 代码（本地自用，无远程内容）；
-          // 用 DOMParser 解析而不是 innerHTML，解析失败就显示源码
-          const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml')
-          if (parsed.querySelector('parsererror')) {
-            div.textContent = code
+          // 三条落地路径都要先撤销看门狗，否则它会把结果盖成「渲染超时」（以前这条 .then
+          // 里解析失败就直接 return，看门狗没撤，用户看到的永远是超时，真因被吃掉）
+          clearTimeout(timer)
+          const el = parseDiagramSvg(svg)
+          if (!el) {
+            div.classList.add('mermaid-error')
+            div.textContent = '图表渲染失败：SVG 解析不出来——请截图反馈'
             return
           }
-          clearTimeout(timer)
-          // documentElement 就是 <svg> 本身（append 时浏览器自动 adoptNode）
-          div.replaceChildren(parsed.documentElement)
+          // append 时浏览器自动 adoptNode
+          div.replaceChildren(el)
         })
         .catch((e: unknown) => {
           clearTimeout(timer)
