@@ -4,12 +4,13 @@
   "version": "0.1.1",
   "type": "module",
   "scripts": {
-    "dev": "vite",
     "build": "tsc && vite build",
+    "build:win": "tauri build --target x86_64-pc-windows-msvc --runner cargo-xwin --bundles nsis && cp -v src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe /mnt/d/临时文件/",
+    "dev": "vite",
     "preview": "vite preview",
-    "tauri": "tauri",
     "probe": "node scripts/ui-probe/checks.cjs",
-    "build:win": "tauri build --target x86_64-pc-windows-msvc --runner cargo-xwin --bundles nsis && cp -v src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe /mnt/d/临时文件/"
+    "tauri": "tauri",
+    "test": "node --test \"test/*.test.ts\""
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.3",

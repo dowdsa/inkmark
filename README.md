@@ -37,6 +37,7 @@ npm install                # 装依赖
 npm run dev                # 只跑 Vite（改 UI 够用；这台机器 file watcher 不生效，改完要重启）
 npm run tauri dev          # 完整桌面端（需要 cargo 在 PATH：source ~/.cargo/env）
 npm run probe              # 无头 Chromium 62 条行为断言（另开终端先跑 npm run dev）
+npm test                   # 解析层单测（node 内置 runner，零依赖）
 npx tsc --noEmit           # 前端类型检查
 cd src-tauri && cargo test # 10 个 Rust 单测
 npm run build:win          # 交叉编译 Windows 安装包 → 自动投递到 D:\临时文件

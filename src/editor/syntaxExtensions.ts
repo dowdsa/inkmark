@@ -1,16 +1,8 @@
 /**
- * Typora 的「Markdown 扩展语法」开关（偏好设置 → Markdown 语法）：
- *   高亮 ==x== / 下标 ~x~ / 上标 ^x^ / 内联公式 $x$（KaTeX）。
- * 默认全关（Typora 出厂行为）。开关在编辑器创建时读，改动由 App 重挂编辑器生效
- * （同 Typora 的「重启后生效」）。
- *
- * 实现路线（都是 remark/mdast 层，不碰 micromark tokenizer）：
- * - 高亮：micromark-extension-mark（pandoc ==x==）+ mdast-util-mark，现成。
- * - 上下标：mdast 层切分 text 节点（~x~ / ^x^）。需要先关掉 GFM 的单波浪线删除线
- *   （否则 ~x~ 会被 GFM 抢走；Typora 的删除线本来就是 ~~x~~ 双波浪线）。
- *   单上标 ^x^ 没有冲突，不用动 GFM。
- * - 行内公式：remark-math + KaTeX node view。$$块级$$ 也一并注册了 math_block，
- *   不然文档里碰到 $$ 会因为 schema 没有对应节点而解析失败。
+ * Typora 的「Markdown 扩展语法」开关（偏好设置 → Markdown 语法）的**界面/渲染侧**：
+ *   schema（高亮/上下标 mark、行内&块级公式 node）、KaTeX node view、图表 widget。
+ * remark/mdast 层的实现（语法解析与序列化）在 `syntaxRemark.ts` —— 那边浏览器无关，能被单测直接跑。
+ * 默认全关（Typora 出厂行为）。开关在编辑器创建时读，改动由 App 重挂编辑器生效（同 Typora 的「重启后生效」）。
  */
 import { $inputRule, $markSchema, $nodeSchema, $prose, $remark, $view } from '@milkdown/kit/utils'
 import { markRule } from '@milkdown/kit/prose'
@@ -18,163 +10,28 @@ import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
 import type { Node as PMNode } from '@milkdown/kit/prose/model'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import { NodeSelection } from '@milkdown/kit/prose/state'
-import { pandocMark } from 'micromark-extension-mark'
-import { pandocMarkFromMarkdown, pandocMarkToMarkdown } from 'mdast-util-mark'
-import { gfmStrikethrough } from 'micromark-extension-gfm-strikethrough'
-import type { Processor } from 'unified'
-import remarkMath from 'remark-math'
 import katex from 'katex'
 import mermaid from 'mermaid'
 import diagramJsUrl from '../typora/diagram.min.js?url'
 import 'katex/dist/katex.min.css'
+import {
+  syntaxRemarkPlugins,
+  type SyntaxSwitches,
+} from './syntaxRemark'
 
-// 单波浪线删除线的关闭版：Typora 的删除线只有 ~~x~~，GFM 默认连 ~x~ 也算，
-// 会把文档里的 ~2~ 在保存时归一成 ~~2~~（脏写）。无条件打补丁，~x~ 留着给下标。
-const gfmStrikethroughNoSingleTilde = gfmStrikethrough({ singleTilde: false })
+export type { SyntaxSwitches }
 
-export interface SyntaxSwitches {
-  highlight: boolean
-  subscript: boolean
-  superscript: boolean
-  math: boolean
-  diagram: boolean
-}
+/** 下标/上标 transformer 需要的 mdast 节点形状（由 syntaxRemark 导出） */
+type MdastNode = { type: string; value?: string; children?: MdastNode[] }
 
-type MdastNode = {
-  type: string
-  value?: string
-  children?: MdastNode[]
-}
-
-/** 把 text 节点里的 ~x~ / ^x^ 切成 subscript / superscript 节点（mdast 层，在 GFM 之后跑） */
-function splitSubSup(value: string, sub: boolean, sup: boolean): MdastNode[] | null {
-  // 一次扫完两个语法；[^~\n] 保证 ~~ 不会误配（GFM 的双波浪线已在 micromark 层处理掉，
-  // 剩下未被认领的 ~~ 片段不该被单个 ~ 规则拆开）
-  const pattern = new RegExp(
-    [
-      sub ? '~([^~\\n]+)~' : null,
-      sup ? '\\^([^^\\n]+)\\^' : null,
-    ]
-      .filter(Boolean)
-      .join('|'),
-    'g',
-  )
-  if (!pattern.source) return null
-  let out: MdastNode[] | null = null
-  let last = 0
-  for (const m of value.matchAll(pattern)) {
-    const idx = m.index ?? 0
-    if (idx > last) (out ??= []).push({ type: 'text', value: value.slice(last, idx) })
-    ;(out ??= []).push({
-      type: m[1] != null ? 'subscript' : 'superscript',
-      children: [{ type: 'text', value: m[1] ?? m[2] ?? '' }],
-    })
-    last = idx + m[0].length
-  }
-  if (!out) return null
-  if (last < value.length) out.push({ type: 'text', value: value.slice(last) })
-  return out
-}
-
-/** 递归重写 mdast：text 节点里的 ~x~ / ^x^ → subscript / superscript 节点 */
-function transformSubSup(tree: MdastNode, sub: boolean, sup: boolean) {
-  const walk = (node: MdastNode) => {
-    if (!node.children) return
-    for (let i = 0; i < node.children.length; i++) {
-      const child = node.children[i]
-      if (child.type === 'text' && child.value) {
-        const parts = splitSubSup(child.value, sub, sup)
-        if (parts) {
-          node.children.splice(i, 1, ...parts)
-          i += parts.length - 1
-          continue
-        }
-      }
-      walk(child)
-    }
-  }
-  walk(tree)
-}
-
-/** sub/sup 序列化回 ~x~ / ^x^（mdast-util-mark 只管 ==x==，这两个得自己写）。
-    形状照抄 mdast-util-gfm-strikethrough 的 handleDelete：tracker + state.enter，
-    标记要在进入 phrasing 上下文【之前】 move，不然会被 unsafe 规则转义成 \~ */
-const constructsWithoutSubSup = [
-  'autolink',
-  'destinationLiteral',
-  'destinationRaw',
-  'reference',
-  'titleQuote',
-  'titleApostrophe',
-]
-
-function subSupHandler(marker: string, construct: string) {
-  return function (node: MdastNode, _parent: unknown, state: any, info: any) {
-    const tracker = state.createTracker(info)
-    const exit = state.enter(construct)
-    let value = tracker.move(marker)
-    value += state.containerPhrasing(node, { ...tracker.current(), before: marker, after: marker })
-    value += tracker.move(marker)
-    exit()
-    return value
-  }
-}
-
-const subSupToMarkdown = {
-  unsafe: [
-    { character: '~', inConstruct: ['phrasing'], notInConstruct: constructsWithoutSubSup },
-    { character: '^', inConstruct: ['phrasing'], notInConstruct: constructsWithoutSubSup },
-  ],
-  handlers: {
-    subscript: subSupHandler('~', 'subscript'),
-    superscript: subSupHandler('^', 'superscript'),
-  },
-}
-
-/** 按开关组装的 remark 插件：注册 micromark/mdast 扩展 + GFM 单波浪线补丁 */
+/** 按开关组装的 remark 插件（真正的实现在 syntaxRemark.ts，那边能被单测直接跑） */
 export function remarkSyntax(switches: SyntaxSwitches) {
-  return $remark('inkmarkSyntax', () => {
-    return function (this: Processor) {
-      // SAFETY: remark 的 Data 类型没有索引签名，但 micromarkExtensions 等字段就是
-      // remark 官方文档约定的数组字段（remark-gfm 自己也是这么往里推的）
-      const data = this.data() as unknown as Record<string, unknown[]>
-      const add = (field: string, value: unknown) => {
-        ;(data[field] ??= []).push(value)
-      }
-      // 无条件打单波浪线补丁（见上方常量注释）。gfm 扩展是 attach 时就推进 data 的
-      // 合并对象，单波浪线是闭包选项，只能从外部把 strikethrough 的 tokenizer 整个换掉。
-      // 注意 gfm 的合并扩展里 text[126] 是【数组】，整体替换成单个 construct 即可
-      const exts = (data.micromarkExtensions ??= [])
-      for (const ext of exts) {
-        const e = ext as { text?: Record<number, unknown> }
-        if (e?.text?.[126]) {
-          const patched = gfmStrikethroughNoSingleTilde.text
-          if (patched) e.text[126] = patched[126]
-        }
-      }
-      if (switches.highlight) {
-        add('micromarkExtensions', pandocMark())
-        add('fromMarkdownExtensions', pandocMarkFromMarkdown)
-        add('toMarkdownExtensions', pandocMarkToMarkdown)
-      }
-      if (switches.subscript || switches.superscript) {
-        add('toMarkdownExtensions', subSupToMarkdown)
-      }
-      if (switches.math) {
-        // remark-math 是完整的 unified 插件（自带 fromMarkdown/toMarkdown 注册）
-        ;(remarkMath as (this: Processor) => void).call(this)
-      }
-    }
-  })
+  return $remark('inkmarkSyntax', () => syntaxRemarkPlugins(switches)[0])
 }
 
 /** 下标/上标的 mdast transformer（在 parse 后跑） */
 export function subSupTransformer(switches: SyntaxSwitches) {
-  return $remark('inkmarkSubSupTransform', () => {
-    return () => (tree: MdastNode) => {
-      transformSubSup(tree, switches.subscript, switches.superscript)
-    }
-  })
+  return $remark('inkmarkSubSupTransform', () => syntaxRemarkPlugins(switches)[1])
 }
 
 /** 高亮 ==x== → <mark>（Typora 的 mark 样式 base.css 自带） */
@@ -462,11 +319,14 @@ function fenceDiagramDeco(pos: number, code: string, lang: string): Decoration {
         try {
           if (lang === 'flow') {
             // Typora 打包的 flowchart.js 暴露的是 flowchart.parse(code)，不是 new Chart
+            // SAFETY: diagram.min.js（UMD）运行时才挂到 window 上的全局，TS 无从得知形状；
+            // 下面用 `!` 断言它是加载成功后才取的（ensureDiagramLib 已 resolve）
             const w = window as unknown as {
               flowchart?: { parse: (s: string) => { drawSVG: (el: HTMLElement) => void } }
             }
             w.flowchart!.parse(code).drawSVG(host)
           } else {
+            // SAFETY: 同上，js-sequence 的全局 Diagram 也是运行时挂的
             const w = window as unknown as { Diagram?: { parse: (s: string) => { drawSVG: (el: HTMLElement, o?: unknown) => void } } }
             const diagram = w.Diagram!.parse(code)
             diagram.drawSVG(host)

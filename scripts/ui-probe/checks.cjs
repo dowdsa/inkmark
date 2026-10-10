@@ -306,7 +306,6 @@ const { openApp, checker } = require('./harness.cjs')
     }
     console.log('⑤h 前侧栏:', await page.evaluate(() => ({
       sidebarChildren: [...(document.querySelector('#typora-sidebar')?.children ?? [])].map((c) => c.id || c.className).slice(0, 5),
-      sidebarHTML: (document.querySelector('#typora-sidebar')?.innerHTML ?? '').slice(0, 200),
     })))
     await page.evaluate(() => document.querySelector('#info-panel-tab-file')?.click())
     await page.waitForTimeout(400)
@@ -447,6 +446,46 @@ const { openApp, checker } = require('./harness.cjs')
 
     // ⑦ 没有未预期的运行时报错
     c.ok('无 pageerror', app.realErrors().length === 0, app.realErrors().slice(0, 2).join(' | '))
+
+    // ⑦b 安全：markdown 里的原始 HTML / javascript: 链接不该有执行面。
+    // 这是「不需要 DOMPurify」的实测依据（MarkText 需要它是因为它把 HTML 直接插进 DOM）——
+    // 用独立实例 + 恶意文档跑，顺便锁住：升级 Milkdown 若改了 HTML 处理方式，这里会红
+    const evil = [
+      '# 恶意文档',
+      '',
+      '<script>window.__pwned = 1</script>',
+      '',
+      '<img src=x onerror="window.__pwned=2">',
+      '',
+      '[点我](javascript:window.__pwned=3)',
+      '',
+      '普通段落：正文。',
+      '',
+    ].join('\n')
+    const sec = await openApp({ chromium, docText: evil, prefs: { 'inkmark.syntax.diagram.v2': '0' } })
+    try {
+      await sec.loadDemo()
+      c.ok(
+        'HTML 注入不执行：编辑器里没有 script / onerror 元素',
+        (await sec.page.evaluate(() => document.querySelectorAll('#write script, #write [onerror]').length)) === 0,
+        String(await sec.page.evaluate(() => window.__pwned ?? '未执行')),
+      )
+      c.ok(
+        'javascript: 链接渲染成空 href（Milkdown 的 sanitizeLinkHref 挡住）',
+        (await sec.page.evaluate(() => document.querySelector('#write a')?.getAttribute('href') ?? '')) === '',
+      )
+      await sec.page.evaluate(() => (window.__calls.length = 0))
+      await sec.menu('export-html')
+      await sec.page.waitForTimeout(1000)
+      const evilHtml = await sec.page.evaluate(() =>
+        window.__calls.filter((c) => c[0] === 'write_file').map((c) => String(c[1].content)).pop() ?? '')
+      c.ok(
+        '导出的 HTML 里没有可执行内容（script / javascript: 都被转义）',
+        !/<script/i.test(evilHtml) && !/javascript:/i.test(evilHtml),
+      )
+    } finally {
+      await sec.close()
+    }
   } catch (e) {
     // finally 里的 process.exit 会把异常吞掉（曾经 masking 了一个右键点击失败），必须显式记一笔
     c.ok('探针自身无异常', false, String(e).slice(0, 300))

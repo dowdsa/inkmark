@@ -29,7 +29,9 @@ function bigDoc(targetBytes = 1_000_000) {
 ;(async () => {
   const chars = Number(process.argv[2] || 30)
   const text = bigDoc()
-  const app = await openApp({ chromium, docText: text })
+  // 图表开关默认开（Typora 行为）：1MB 文档里那 186 个 mermaid 围栏会先渲 186 张图、
+  // 把首屏和按键测量全带偏 —— 这里测的是打字延迟，不是渲图，所以关掉它
+  const app = await openApp({ chromium, docText: text, prefs: { 'inkmark.syntax.diagram.v2': '0' } })
   try {
     await app.loadDemo()
     const size = await app.page.evaluate(() => document.querySelector('#write')?.innerText.length ?? 0)

@@ -1,0 +1,186 @@
+/**
+ * Markdown 扩展语法的 remark/mdast 层。
+ *
+ * **刻意保持浏览器无关**（不 import katex / mermaid / CSS / milkdown），这样
+ * `test/parse.test.ts` 能在 node 里用真的 remark 管线跑它 —— 锁住两件事：
+ *   ① 各个语法开关的 parse + stringify round-trip；
+ *   ② GFM 单波浪线补丁（升级 micromark 后这补丁可能静默失效，见 AGENTS.md 6.5.12）。
+ * 界面/渲染相关的（schema、node view、图表 widget）留在 syntaxExtensions.ts。
+ *
+ * 实现路线（都在 remark/mdast 层，不碰 micromark tokenizer）：
+ * - 高亮：micromark-extension-mark（pandoc ==x==）+ mdast-util-mark，现成。
+ * - 上下标：mdast 层切分 text 节点（~x~ / ^x^）。要先关掉 GFM 的单波浪线删除线
+ *   （否则 ~x~ 被 GFM 抢走；Typora 的删除线本来就只有 ~~x~~）。
+ * - 行内公式：remark-math（自带 fromMarkdown/toMarkdown 注册）。
+ */
+import { pandocMark } from 'micromark-extension-mark'
+import { pandocMarkFromMarkdown, pandocMarkToMarkdown } from 'mdast-util-mark'
+import { gfmStrikethrough } from 'micromark-extension-gfm-strikethrough'
+import type { Processor } from 'unified'
+import remarkMath from 'remark-math'
+
+// 单波浪线删除线的关闭版：Typora 的删除线只有 ~~x~~，GFM 默认连 ~x~ 也算，
+// 会把文档里的 ~2~ 在保存时归一成 ~~2~~（脏写）。无条件打补丁，~x~ 留着给下标。
+const gfmStrikethroughNoSingleTilde = gfmStrikethrough({ singleTilde: false })
+
+export interface SyntaxSwitches {
+  highlight: boolean
+  subscript: boolean
+  superscript: boolean
+  math: boolean
+  diagram: boolean
+}
+
+export type MdastNode = {
+  type: string
+  value?: string
+  children?: MdastNode[]
+}
+
+/** 把 text 节点里的 ~x~ / ^x^ 切成 subscript / superscript 节点（mdast 层，在 GFM 之后跑） */
+export function splitSubSup(value: string, sub: boolean, sup: boolean): MdastNode[] | null {
+  // 两个开关都关就直接退出。注意不能用 `if (!pattern.source)` 当护栏：
+  // `new RegExp('').source` 是 '(?:)'（真值），会让 matchAll 在每个位置匹配空串，
+  // 把每个 text 节点切成一堆空的 superscript 节点 —— 单测 parse.test.ts 抓出来的
+  if (!sub && !sup) return null
+  // 用**命名捕获组**区分两个分支：不能靠 m[1] != null 猜 —— 只启用上标时 m[1] 正是上标内容，
+  // 会被误判成 subscript（单测抓出来的：只开上标时 ^x^ 解析成 subscript，而 subscript
+  // schema 没注册 → 整篇解析失败）
+  const branches: string[] = []
+  if (sub) branches.push('~(?<sub>[^~\\n]+)~')
+  if (sup) branches.push('\\^(?<sup>[^^\\n]+)\\^')
+  const pattern = new RegExp(branches.join('|'), 'g')
+  let out: MdastNode[] | null = null
+  let last = 0
+  for (const m of value.matchAll(pattern)) {
+    const idx = m.index ?? 0
+    if (idx > last) (out ??= []).push({ type: 'text', value: value.slice(last, idx) })
+    const isSub = m.groups?.sub != null
+    ;(out ??= []).push({
+      type: isSub ? 'subscript' : 'superscript',
+      children: [{ type: 'text', value: (isSub ? m.groups?.sub : m.groups?.sup) ?? '' }],
+    })
+    last = idx + m[0].length
+  }
+  if (!out) return null
+  if (last < value.length) out.push({ type: 'text', value: value.slice(last) })
+  return out
+}
+
+/** 递归重写 mdast：text 节点里的 ~x~ / ^x^ → subscript / superscript 节点 */
+export function transformSubSup(tree: MdastNode, sub: boolean, sup: boolean) {
+  const walk = (node: MdastNode) => {
+    if (!node.children) return
+    for (let i = 0; i < node.children.length; i++) {
+      const child = node.children[i]
+      if (child.type === 'text' && child.value) {
+        const parts = splitSubSup(child.value, sub, sup)
+        if (parts) {
+          node.children.splice(i, 1, ...parts)
+          i += parts.length - 1
+          continue
+        }
+      }
+      walk(child)
+    }
+  }
+  walk(tree)
+}
+
+/** sub/sup 序列化回 ~x~ / ^x^（mdast-util-mark 只管 ==x==，这两个得自己写）。
+    形状照抄 mdast-util-gfm-strikethrough 的 handleDelete：tracker + state.enter，
+    标记要在进入 phrasing 上下文【之前】move，不然会被 unsafe 规则转义成 \~ */
+const constructsWithoutSubSup = [
+  'autolink',
+  'destinationLiteral',
+  'destinationRaw',
+  'reference',
+  'titleQuote',
+  'titleApostrophe',
+]
+
+function subSupHandler(marker: string, construct: string) {
+  return function (node: MdastNode, _parent: unknown, state: any, info: any) {
+    const tracker = state.createTracker(info)
+    const exit = state.enter(construct)
+    let value = tracker.move(marker)
+    value += state.containerPhrasing(node, { ...tracker.current(), before: marker, after: marker })
+    value += tracker.move(marker)
+    exit()
+    return value
+  }
+}
+
+export const subSupToMarkdown = {
+  unsafe: [
+    { character: '~', inConstruct: ['phrasing'], notInConstruct: constructsWithoutSubSup },
+    { character: '^', inConstruct: ['phrasing'], notInConstruct: constructsWithoutSubSup },
+  ],
+  handlers: {
+    subscript: subSupHandler('~', 'subscript'),
+    superscript: subSupHandler('^', 'superscript'),
+  },
+}
+
+/**
+ * 往 remark processor 上注册扩展语法（micromark/mdast 扩展 + GFM 单波浪线补丁）。
+ * 必须由调用方在 remark-gfm **之后** 执行 —— 两个补丁要改的正是 gfm 推进 data 的那些对象。
+ */
+export function registerSyntaxExtensions(processor: Processor, switches: SyntaxSwitches) {
+  // SAFETY: remark 的 Data 类型没有索引签名，但 micromarkExtensions 等字段就是
+  // remark 官方文档约定的数组字段（remark-gfm 自己也是这么往里推的）
+  const data = processor.data() as unknown as Record<string, unknown[]>
+  const add = (field: string, value: unknown) => {
+    ;(data[field] ??= []).push(value)
+  }
+  // 补丁一：解析侧 —— gfm 扩展是 attach 时就推进 data 的合并对象，单波浪线是闭包选项，
+  // 只能从外部把 strikethrough 的 tokenizer 整个换成 singleTilde:false 的版本。
+  // 注意 gfm 的合并扩展里 text[126] 是【数组】，整体替换成单个 construct 即可
+  for (const ext of data.micromarkExtensions ?? []) {
+    const e = ext as { text?: Record<number, unknown> }
+    if (e?.text?.[126]) {
+      const patched = gfmStrikethroughNoSingleTilde.text
+      if (patched) e.text[126] = patched[126]
+    }
+  }
+  // 注：序列化时字面 `~` 仍会被转义成 `\~`（mdast-util-to-markdown 的**内置默认** unsafe
+  // 表里就有 `~`，而 options.unsafe 只能增不能减默认项）。这是语义无损的噪音（重新解析
+  // 回来仍是 `~`），所以不修；不要以为打了解析侧补丁就顺带解决了它
+  if (switches.highlight) {
+    add('micromarkExtensions', pandocMark())
+    add('fromMarkdownExtensions', pandocMarkFromMarkdown)
+    add('toMarkdownExtensions', pandocMarkToMarkdown)
+  }
+  if (switches.subscript || switches.superscript) {
+    add('toMarkdownExtensions', subSupToMarkdown)
+  }
+  if (switches.math) {
+    // remark-math 是完整的 unified 插件（自带 fromMarkdown/toMarkdown 注册）
+    ;(remarkMath as (this: Processor) => void).call(processor)
+  }
+}
+
+/**
+ * 下标/上标的 mdast transformer（在 parse 之后跑，把 text 里的 ~x~ / ^x^ 拆成节点）。
+ * 与 registerSyntaxExtensions 配对使用 —— `syntaxRemarkPlugins()` 按正确顺序返回两者。
+ */
+export function syntaxTransformer(switches: SyntaxSwitches) {
+  return () => (tree: MdastNode) => {
+    transformSubSup(tree, switches.subscript, switches.superscript)
+  }
+}
+
+/**
+ * App 与单测共用的注册入口：按正确顺序返回两个 remark 插件。
+ * 单测直接跑这个（和线上完全同一条路径），避免「测试跑的是副本」那种漂移。
+ */
+export function syntaxRemarkPlugins(
+  switches: SyntaxSwitches,
+): [((this: Processor) => void), (() => (tree: MdastNode) => void)] {
+  return [
+    function (this: Processor) {
+      registerSyntaxExtensions(this, switches)
+    },
+    syntaxTransformer(switches),
+  ]
+}

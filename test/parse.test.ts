@@ -1,0 +1,123 @@
+/**
+ * Markdown 扩展语法的解析层单测（node 内置 test runner，零新增依赖）。
+ *
+ * 跑的是 `src/editor/syntaxRemark.ts` 里**真的**注册函数，不是复制的逻辑 —— 所以
+ * 这里能锁住 AGENTS.md 6.5.12 那个风险：GFM 单波浪线补丁依赖 micromark 扩展的内部形状，
+ * 升级 `micromark-extension-gfm` 后可能静默失效（失效后文档里的 ~2~ 会被保存成 ~~2~~）。
+ *
+ * 跑法：npm test
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { remark } from 'remark'
+import remarkGFM from 'remark-gfm'
+import remarkStringify from 'remark-stringify'
+import type { Processor } from 'unified'
+import { syntaxRemarkPlugins, type SyntaxSwitches } from '../src/editor/syntaxRemark.ts'
+
+const sw = (patch: Partial<SyntaxSwitches> = {}): SyntaxSwitches => ({
+  highlight: false,
+  subscript: false,
+  superscript: false,
+  math: false,
+  diagram: false,
+  ...patch,
+})
+
+/** 和 App 里一样的管线：remark-gfm 之后注册扩展语法（两个插件都上），最后 stringify */
+function pipeline(switches: SyntaxSwitches) {
+  const [register, transform] = syntaxRemarkPlugins(switches)
+  return remark()
+    .use(remarkGFM)
+    .use(function (this: Processor) {
+      register.call(this)
+    })
+    .use(transform)
+    .use(remarkStringify)
+}
+
+/** 第一段里行内节点的类型序列（必须 runSync：transformer 只在 run/process 阶段跑，parse 不算） */
+function inlineTypes(switches: SyntaxSwitches, md: string): string[] {
+  const proc = pipeline(switches)
+  const tree = proc.runSync(proc.parse(md))
+  const para = tree.children[0] as { children: { type: string }[] }
+  return para.children.map((c) => c.type)
+}
+
+/** parse → stringify → 再 parse，返回两轮的结果（检查幂等） */
+function roundTrip(switches: SyntaxSwitches, md: string): [string, string] {
+  const proc = pipeline(switches)
+  const once = String(proc.processSync(md)).trimEnd()
+  const twice = String(proc.processSync(once)).trimEnd()
+  return [once, twice]
+}
+
+test('GFM 单波浪线补丁：开关全关时 ~2~ 是字面文本（不是删除线）', () => {
+  // 这条是给 6.5.12 上的保险：补丁失效时 GFM 会把 ~2~ 认成删除线，
+  // 保存时归一成 ~~2~~，把用户的文档改脏
+  assert.deepEqual(inlineTypes(sw(), 'H~2~O'), ['text'])
+  // 保存时字面 ~ 仍会转义成 \~（mdast-util-to-markdown 的内置默认 unsafe 表里就有 `~`，
+  // options.unsafe 只能增不能减默认项）。这是语义无损的噪音：重新解析回来还是 H~2~O，
+  // 且第二次保存稳定（幂等）—— 所以按现状锁定，别当 bug 修
+  const [once, twice] = roundTrip(sw(), 'H~2~O')
+  assert.equal(once, 'H\\~2\\~O')
+  assert.equal(twice, 'H\\~2\\~O')
+})
+
+test('双波浪线始终是删除线（补丁没把 GFM 的删除线一起干掉）', () => {
+  assert.deepEqual(inlineTypes(sw(), '~~删除~~'), ['delete'])
+  assert.deepEqual(inlineTypes(sw({ subscript: true }), '~~删除~~'), ['delete'])
+})
+
+test('高亮 ==x== → mark，且能原样写回', () => {
+  assert.deepEqual(inlineTypes(sw({ highlight: true }), '==重点=='), ['mark'])
+  assert.deepEqual(roundTrip(sw({ highlight: true }), '==重点=='), ['==重点==', '==重点=='])
+})
+
+test('下标 ~x~ → subscript，且能原样写回（单波浪线归下标）', () => {
+  assert.deepEqual(inlineTypes(sw({ subscript: true }), 'H~2~O'), [
+    'text',
+    'subscript',
+    'text',
+  ])
+  assert.deepEqual(roundTrip(sw({ subscript: true }), 'H~2~O'), ['H~2~O', 'H~2~O'])
+})
+
+test('上标 ^x^ → superscript，且能原样写回', () => {
+  assert.deepEqual(inlineTypes(sw({ superscript: true }), 'X^2^'), ['text', 'superscript'])
+  assert.deepEqual(roundTrip(sw({ superscript: true }), 'X^2^'), ['X^2^', 'X^2^'])
+})
+
+test('行内公式 $x$ → inlineMath，且能原样写回', () => {
+  assert.deepEqual(inlineTypes(sw({ math: true }), '$E=mc^2$'), ['inlineMath'])
+  assert.deepEqual(roundTrip(sw({ math: true }), '$E=mc^2$'), ['$E=mc^2$', '$E=mc^2$'])
+})
+
+test('三个语法混排 + 中文：round-trip 稳定、不互相吃', () => {
+  const switches = sw({ highlight: true, subscript: true, superscript: true })
+  const md = '中文 ==高亮== 与 H~2~O 与 X^2^ 混排'
+  assert.deepEqual(inlineTypes(switches, md), [
+    'text',
+    'mark',
+    'text',
+    'subscript',
+    'text',
+    'superscript',
+    'text',
+  ])
+  const [once, twice] = roundTrip(switches, md)
+  assert.equal(once, md)
+  assert.equal(twice, md)
+})
+
+test('下标关着时 ~x~ 不会被拆（开关只对该语法生效）', () => {
+  assert.deepEqual(inlineTypes(sw({ superscript: true }), 'H~2~O'), ['text'])
+})
+
+test('字面波浪线/插入符不会被打包成语法，也不会被转义搞乱', () => {
+  // 单个散落的 ~ 与 ^ 不该配成下标/上标
+  assert.deepEqual(inlineTypes(sw({ subscript: true, superscript: true }), '单价约 5~8 元'), ['text'])
+  assert.deepEqual(inlineTypes(sw({ subscript: true, superscript: true }), 'a ^ b'), ['text'])
+  // 含 $ 但不是公式（math 关）时保持字面
+  assert.deepEqual(inlineTypes(sw(), '售价 $5 美元'), ['text'])
+})

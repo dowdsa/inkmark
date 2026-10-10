@@ -10,7 +10,8 @@
 cd src-tauri && cargo test          # 10 个单测：原子写 / BOM / GB18030 / mtime / 自然排序 / 目录树 / 快照 / 图片落盘 / 重命名 / 快速打开索引
 npx tsc --noEmit && npm run build   # 类型检查 + 前端构建
 source ~/.cargo/env && (cd src-tauri && cargo check --target x86_64-pc-windows-msvc)   # 交叉编译目标能不能编过
-npm run probe                        # 无头 Chromium 62 条行为断言（需先 npm run dev）
+npm test                             # 解析层单测（node 内置 runner；升级 remark 系依赖后必跑）
+npm run probe                        # 无头 Chromium 行为断言（需先 npm run dev）
 ```
 
 ## 1. 中文 IME（最高优先级，**必须人工**）

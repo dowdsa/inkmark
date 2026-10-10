@@ -104,12 +104,33 @@ read_dir_tree(root) -> FileNode[]        // 二期文件树
   2. **focusPlugin 全量 node decoration**：给每个顶层块挂 `md-end-block` 让 ProseMirror 每键重建整棵 ViewDesc → 专注模式关着时只给当前块挂 `md-focus`（1 个 decoration，标题 H1~H6 角标不受影响）。
   3. **taskCheckbox 全量重建装饰集**：widget key 带位置导致文档前部打字时后面所有 checkbox DOM 全毁重建 → 改为 state field + `DecorationSet.map` 增量映射，只重扫变更区间。
   实测（746KB 文档、同机同探针 `node scripts/ui-probe/perf.cjs 30`）：3922ms/键 → ~220ms/键（~17 倍）。
-- 剩余开销是 ProseMirror 核心每键 O(顶层块数) 的 ViewDesc 更新 + 大 DOM 布局。若还要再快：按块（block）做渲染懒加载的 ProseMirror 方案，而非引入 CodeMirror 双模式（那是 MarkText 的老路）。
+- **实测分解（2026-10-10，750KB / 88K 字符对照）**：固定开销 ~2ms/键（CDP 输入派发 + 浏览器事件，
+  用 493 字符小文档量得），其余随文档规模近似线性增长（88K 字符 20ms/键 → 750K 字符 200ms/键）。
+  CPU profile 显示这 200ms 里 **81% 是浏览器内部（`(program)`：布局/绘制），我们的 JS 只占 18%**。
+- **所以「Muya 式 partialRender」不搬到 ProseMirror**：Muya（MarkText 自研引擎）用
+  `partialRender(blocks, startKey, endKey)` 只重渲受影响的块，解决的是**更新路径**；
+  但瓶颈是**浏览器对整篇大 DOM 的重排**，那和更新路径无关 —— Muya 也是同一套 DOM 布局，
+  换引擎解决不了。ProseMirror 侧能做的增量优化我们已经做完（去抖序列化 + 两个装饰插件改增量映射）。
+- **试过并否掉**：给顶层块加 `content-visibility: auto` + `contain-intrinsic-size`（浏览器原生跳过
+  屏外块的布局/绘制）—— 实测只降 7%（200.8 → 186.8ms），却要付出滚动条长度失真、屏外内容
+  find-in-page/几何查询变形的代价，不值，已回滚。
+- 当前成绩：750KB ~200ms/键，优于 Typora 同机记录的 1MB 650ms（约 3 倍）。再要快得上块级虚拟化
+  （社区没有成熟的 ProseMirror 方案），属重写级改动，不做。
 
 ### 3.3 粘贴图片
 
 - 前端监听 paste 事件拦截 image blob → IPC 传二进制给 Rust → 写入当前文件同目录 `./assets/`（带时间戳文件名）→ 前端插入相对路径。
 - 复制到非保存中的文件（新文档未保存）时暂存内存，首次保存时统一落盘。
+
+### 3.4.1 扩展语法的分层与单测（2026-10-10）
+
+- `syntaxRemark.ts`（remark/mdast 层，**不 import katex/mermaid/CSS/milkdown**）+ `syntaxExtensions.ts`（界面/渲染层）。
+  拆开是为了能被单测直接跑：`test/parse.test.ts` 用 node 内置 runner（`npm test`，零新增依赖），
+  走的是 `syntaxRemarkPlugins()` —— 线上完全同一条注册路径，避免「测试跑副本」的漂移。
+- 单测锁：高亮/上下标/公式的 parse + stringify round-trip、GFM 单波浪线补丁、字面 `~`/`^` 不误配、幂等。
+- **单测第一天就抓出两个真 bug**（都在 `splitSubSup`）：① 护栏写成 `if (!pattern.source)`，
+  但 `new RegExp('').source === '(?:)'`（真值）→ 两个开关都关时会把每个 text 节点切成一堆空 superscript；
+  ② 靠 `m[1] != null` 猜类型 → 只开上标时 `^x^` 被误判成 subscript，App 里会整篇解析失败。均已修。
 
 ### 3.4 源码模式切换
 

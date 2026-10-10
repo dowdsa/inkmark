@@ -38,8 +38,9 @@ src/zoom.ts                 webview setZoom 缩放
 src/shortcuts.ts            编辑器快捷键表（和原菜单加速键同一批 id）
 src/editor/MarkdownEditor.tsx  Milkdown 装配 + 查找装饰器 + 专注/打字机插件 + 命令分发 exec()
 src/editor/SourceEditor.tsx    CodeMirror 源码模式（含 @codemirror/search）
-src/editor/syntaxExtensions.ts  Markdown 扩展语法（高亮/上下标/公式 KaTeX）+ 图表围栏（mermaid/flow/sequence，
-                                flow 与 sequence 用 Typora 的 diagram.min.js 同源渲染）+ GFM 单波浪线补丁
+src/editor/syntaxExtensions.ts  Markdown 扩展语法的界面/渲染侧（schema、KaTeX node view、图表 widget）
+src/editor/syntaxRemark.ts     同上但只管 remark/mdast 层 —— **刻意浏览器无关**，所以单测能直接跑它
+test/parse.test.ts             解析层单测（node 内置 runner，npm test）：语法开关 round-trip + GFM 单波浪线补丁
 src/editor/taskCheckbox.ts     任务列表勾选框（widget 装饰器，state field 增量映射）
 src/types/                     本地 d.ts 覆盖（micromark-extension-mark / mdast-util-mark 没有可用类型）
 src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要同步这里
@@ -60,6 +61,7 @@ Milkdown 变化 → `changeNotifyPlugin`（O(1) 通知）→ 去抖序列化 →
 npm install                       # 依赖（node_modules 曾被环境重置，装不上先看这个）
 npm run dev                       # 只跑 Vite（改 UI 时够用；改完 CSS 记得重启，见坑 6）
 npx tsc --noEmit && npm run build # 前端检查
+npm test                          # 解析层单测（node 内置 runner，零依赖；锁 GFM 补丁 + 扩展语法 round-trip）
 cd src-tauri && cargo test        # 9 个 Rust 单测
 npm run tauri dev                 # 完整桌面端（需要 cargo 在 PATH：source ~/.cargo/env）
 npm run probe                     # 无头 Chromium 里自查界面（另开一个终端先跑 npm run dev）
@@ -156,9 +158,14 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
 **C. 工程性问题（不影响功能，但会骗人）**
 11. **`read_dir_tree_shows_dirs_first_and_filters_unsupported` 少了 `#[test]`**（`lib.rs:447`）：
     11 个测试函数只挂了 10 个，这个**从来没跑过**。所以文档里「10 个单测」的说法要理解成「在跑的有 10 个，还有 1 个是死的」。
-12. **`remarkSyntax` 的 GFM 单波浪线补丁依赖 micromark 扩展的内部形状**（`syntaxExtensions.ts:144-154`
-    整体替换 `text[126]` 数组槽位）：升级 `micromark-extension-gfm` 可能**静默失效**，
-    失效后 `~2~` 会被保存成 `~~2~~`。目前没有测试兜底，升级后要专门验一次。
+12. **`remarkSyntax` 的 GFM 单波浪线补丁依赖 micromark 扩展的内部形状**（`syntaxRemark.ts` 里整体替换
+    `text[126]` 数组槽位）：升级 `micromark-extension-gfm` 可能**静默失效**，失效后 `~2~` 会被保存成 `~~2~~`。
+    **已有单测兜底**（`npm test` 的两条断言：`~2~` 必须是 text、`~~x~~` 必须仍是 delete）—— 升级依赖后跑 npm test。
+    **同一轮实测到的两件事**（别再当 bug 修）：
+    - 字面 `~` 保存时**仍会**转义成 `\~`：`~` 在 mdast-util-to-markdown 的**内置默认 unsafe 表**里，
+      `options.unsafe` 只能增不能减默认项，所以去不掉。语义无损（重新解析回来还是 `~`），单测按现状锁定。
+    - 只启用「上标」时 `^x^` 曾会被误判成 subscript（靠 `m[1] != null` 猜类型），
+      App 里会因 subscript schema 未注册而**整篇解析失败**；已改命名捕获组，单测锁住。
 13. **搜索/索引的截断是静默的**：`list_markdown_files` 上限 5000（`lib.rs:227`）、
     `search_in_folder` 上限 500 文件 / 200 命中（`lib.rs:648`），都不带「结果不全」标志，用户以为搜过了。
     另外 `search_in_folder` 用 `read_to_string`，非 UTF-8 的文件被静默跳过（`lib.rs:671`）。
