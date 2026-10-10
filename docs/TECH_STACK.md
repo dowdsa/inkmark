@@ -132,6 +132,16 @@ read_dir_tree(root) -> FileNode[]        // 二期文件树
   但 `new RegExp('').source === '(?:)'`（真值）→ 两个开关都关时会把每个 text 节点切成一堆空 superscript；
   ② 靠 `m[1] != null` 猜类型 → 只开上标时 `^x^` 被误判成 subscript，App 里会整篇解析失败。均已修。
 
+### 3.5.1 导出 HTML（公式与图表要渲进文件里）
+
+- 序列化（`DOMSerializer`）出来的是**结构**：公式只剩 `data-value` 空壳、图表（装饰器）根本不在文档里。
+  所以导出前跑 `src/export.ts` 的 `renderExportBody()`：DOMParser 解析 body → 就地替换
+  `.math-inline/.math-block`（KaTeX）与 `pre[data-language=mermaid|flow|sequence]`（渲成 SVG）→ 取回 HTML。
+- 图表渲染复用 `syntaxExtensions.ts` 导出的 `renderMermaidSvg()` / `renderFenceSvg()` ——
+  **和实时预览同一套实现**，不复制一份（两处漂移是这类功能最常见的坑）。
+- 内联 KaTeX CSS（`katex/dist/katex.css?inline`）做成单文件；字体文件不在旁边会回退系统字体（MarkText 同样限制）。
+- 思路来源：MarkText `muya/lib/utils/exportHtml.js`（它 markdown→marked 重渲一遍再渲图，我们只做后半段）。
+
 ### 3.4 源码模式切换
 
 - WYSIWYG ↔ 源码共用同一 ProseMirror 实例难度大；MVP 采用「切换时序列化 → 挂 CodeMirror 6 → 退出时重新解析」的朴素方案，保证正确性优先。

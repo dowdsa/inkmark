@@ -231,11 +231,26 @@ function parseDiagramSvg(svg: string): Element | null {
   return el
 }
 
+/** ```mermaid → 渲染成 <svg> 元素（解析不出 SVG 返回 null，真报错则 throw）。
+    实时预览的 widget 与导出 HTML **共用这一个实现**，避免两处渲染逻辑漂移 */
+export async function renderMermaidSvg(code: string): Promise<Element | null> {
+  ensureMermaid()
+  const id = `inkmark-mermaid-${++mermaidSeq}`
+  try {
+    const { svg } = await mermaid.render(id, code)
+    return parseDiagramSvg(svg)
+  } catch (e) {
+    // mermaid 渲染失败时会往 body 塞一个错误元素，清掉再往上抛
+    document.getElementById(id)?.remove()
+    document.getElementById(`d${id}`)?.remove()
+    throw e
+  }
+}
+
 function mermaidDeco(nodeStart: number, after: number, code: string): Decoration {
   return Decoration.widget(
     after,
     (view) => {
-      ensureMermaid()
       const div = document.createElement('div')
       div.className = 'mermaid-diagram'
       // Typora 行为：点图进入代码编辑（选中该代码块，编辑器会显示出来）
@@ -253,7 +268,6 @@ function mermaidDeco(nodeStart: number, after: number, code: string): Decoration
           // 位置已失效（文档刚变）就不处理
         }
       })
-      const id = `inkmark-mermaid-${++mermaidSeq}`
       // 渲染是异步的：4 秒还没出 SVG 就把诊断写在原地（远程排障用，用户截图即得）
       const timer = setTimeout(() => {
         if (!div.querySelector('svg')) {
@@ -261,26 +275,19 @@ function mermaidDeco(nodeStart: number, after: number, code: string): Decoration
           div.textContent = '图表渲染超时——请截图反馈'
         }
       }, 4000)
-      mermaid
-        .render(id, code)
-        .then(({ svg }: { svg: string }) => {
-          // 三条落地路径都要先撤销看门狗，否则它会把结果盖成「渲染超时」（以前这条 .then
-          // 里解析失败就直接 return，看门狗没撤，用户看到的永远是超时，真因被吃掉）
+      void renderMermaidSvg(code)
+        .then((el) => {
+          // 落地路径都要先撤看门狗，否则它会把结果盖成「渲染超时」
           clearTimeout(timer)
-          const el = parseDiagramSvg(svg)
           if (!el) {
             div.classList.add('mermaid-error')
             div.textContent = '图表渲染失败：SVG 解析不出来——请截图反馈'
             return
           }
-          // append 时浏览器自动 adoptNode
           div.replaceChildren(el)
         })
         .catch((e: unknown) => {
           clearTimeout(timer)
-          // mermaid 渲染失败时会往 body 塞一个错误元素，清掉
-          document.getElementById(id)?.remove()
-          document.getElementById(`d${id}`)?.remove()
           div.classList.add('mermaid-error')
           div.textContent = `图表渲染失败：${String(e).slice(0, 200)}`
         })
@@ -308,38 +315,44 @@ function ensureDiagramLib(): Promise<void> {
   return diagramScriptReady
 }
 
+/** ```flow / ```sequence → 渲染成 <svg> 元素（失败返回 null）。实时预览与导出共用 */
+export async function renderFenceSvg(lang: string, code: string): Promise<Element | null> {
+  await ensureDiagramLib()
+  const host = document.createElement('div')
+  if (lang === 'flow') {
+    // Typora 打包的 flowchart.js 暴露的是 flowchart.parse(code)，不是 new Chart
+    // SAFETY: diagram.min.js（UMD）运行时才挂到 window 上的全局，TS 无从得知形状；
+    // 下面用 `!` 断言它是加载成功后才取的（ensureDiagramLib 已 resolve）
+    const w = window as unknown as {
+      flowchart?: { parse: (s: string) => { drawSVG: (el: HTMLElement) => void } }
+    }
+    w.flowchart!.parse(code).drawSVG(host)
+  } else {
+    // SAFETY: 同上，js-sequence 的全局 Diagram 也是运行时挂的
+    const w = window as unknown as {
+      Diagram?: { parse: (s: string) => { drawSVG: (el: HTMLElement, o?: unknown) => void } }
+    }
+    w.Diagram!.parse(code).drawSVG(host)
+  }
+  // drawSVG 的输出里可能有 <script>（raphael 的旧用法），只取 svg
+  return host.querySelector('svg')
+}
+
 function fenceDiagramDeco(pos: number, code: string, lang: string): Decoration {
   return Decoration.widget(
     pos,
     () => {
       const div = document.createElement('div')
       div.className = 'mermaid-diagram diagram-flow'
-      void ensureDiagramLib().then(() => {
-        const host = document.createElement('div')
-        try {
-          if (lang === 'flow') {
-            // Typora 打包的 flowchart.js 暴露的是 flowchart.parse(code)，不是 new Chart
-            // SAFETY: diagram.min.js（UMD）运行时才挂到 window 上的全局，TS 无从得知形状；
-            // 下面用 `!` 断言它是加载成功后才取的（ensureDiagramLib 已 resolve）
-            const w = window as unknown as {
-              flowchart?: { parse: (s: string) => { drawSVG: (el: HTMLElement) => void } }
-            }
-            w.flowchart!.parse(code).drawSVG(host)
-          } else {
-            // SAFETY: 同上，js-sequence 的全局 Diagram 也是运行时挂的
-            const w = window as unknown as { Diagram?: { parse: (s: string) => { drawSVG: (el: HTMLElement, o?: unknown) => void } } }
-            const diagram = w.Diagram!.parse(code)
-            diagram.drawSVG(host)
-          }
-          // drawSVG 的输出里可能有 <script>（raphael 的旧用法），只留 svg
-          const svg = host.querySelector('svg')
+      void renderFenceSvg(lang, code)
+        .then((svg) => {
           if (svg) div.replaceChildren(svg)
           else div.textContent = code
-        } catch (e) {
+        })
+        .catch((e: unknown) => {
           div.classList.add('mermaid-error')
           div.textContent = `图表渲染失败：${String(e).slice(0, 120)}`
-        }
-      })
+        })
       return div
     },
     { key: `diagram-${lang}-${simpleHash(code)}`, side: 1 },

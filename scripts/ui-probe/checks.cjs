@@ -409,6 +409,25 @@ const { openApp, checker } = require('./harness.cjs')
       syntaxSaved.match(/扩展语法样例[^\n]*/)?.[0] ?? '无',
     )
 
+    // ⑤i-2 导出 HTML 要把公式与图表**渲染进去**（思路抄 MarkText 的 exportHtml.js；
+    // 此前导出文件里公式只剩空 span、图表根本不在 —— AGENTS.md 6.5.6）
+    await page.evaluate(() => (window.__calls.length = 0))
+    await app.menu('export-html')
+    await page.waitForTimeout(1800)
+    const exported = await page.evaluate(() =>
+      window.__calls.filter((c) => c[0] === 'write_file').map((c) => String(c[1].content)).pop() ?? '',
+    )
+    c.ok(
+      '导出的 HTML 里公式已渲染成 KaTeX',
+      exported.includes('katex') && exported.includes('application/x-tex'),
+      `${exported.length} 字符`,
+    )
+    c.ok(
+      '导出的 HTML 里图表已渲染成 SVG（不再是源码围栏）',
+      exported.includes('<svg') && !exported.includes('language-mermaid'),
+    )
+    c.ok('导出的 HTML 内联了 KaTeX 样式（单文件自包含）', exported.includes('.katex'))
+
     // ⑥ 导出的三条路
     await app.loadDemo()
     await app.menu('export-html')

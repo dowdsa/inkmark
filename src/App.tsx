@@ -52,6 +52,7 @@ import {
 } from './ipc'
 import type { FileNode, SearchHit, Snapshot } from './ipc'
 import { applyTheme, currentThemeId, themeCss } from './theme'
+import { KATEX_CSS, renderExportBody } from './export'
 import type { ThemeId } from './theme'
 
 // 自动保存间隔（毫秒），0 = 关闭；间隔从 ☰ 菜单设置，持久化在 localStorage
@@ -853,9 +854,11 @@ export default function App() {
       try {
         const path = await saveFileDialog(HTML_FILTERS)
         if (!path) return
+        // 公式与图表要现渲染进去（序列化出来只有空 span / 图表根本不在）—— 思路抄 MarkText 的 exportHtml.js
+        const rendered = await renderExportBody(body)
         const html = withStyles
-          ? `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<title>${htmlEscape(fileName)}</title>\n<style>\n${themeCss(themeId)}\n</style>\n</head>\n<body>\n<div id="write">\n${body}\n</div>\n</body>\n</html>\n`
-          : body
+          ? `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<title>${htmlEscape(fileName)}</title>\n<style>\n${KATEX_CSS}\n</style>\n<style>\n${themeCss(themeId)}\n</style>\n</head>\n<body>\n<div id="write">\n${rendered}\n</div>\n</body>\n</html>\n`
+          : rendered
         await writeFile(path, html)
       } catch (e) {
         showError(e)

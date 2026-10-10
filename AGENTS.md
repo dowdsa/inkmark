@@ -42,6 +42,7 @@ src/editor/syntaxExtensions.ts  Markdown 扩展语法的界面/渲染侧（schem
 src/editor/syntaxRemark.ts     同上但只管 remark/mdast 层 —— **刻意浏览器无关**，所以单测能直接跑它
 test/parse.test.ts             解析层单测（node 内置 runner，npm test）：语法开关 round-trip + GFM 单波浪线补丁
 src/editor/taskCheckbox.ts     任务列表勾选框（widget 装饰器，state field 增量映射）
+src/export.ts                  导出 HTML 的装配：把公式/图表渲染进导出文件 + 内联 KaTeX 样式（抄 MarkText 思路）
 src/types/                     本地 d.ts 覆盖（micromark-extension-mark / mdast-util-mark 没有可用类型）
 src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要同步这里
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
@@ -144,8 +145,17 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
 5. **查找面板开着时，WYSIWYG 每键全量重扫全文**（`src/editor/MarkdownEditor.tsx:152-155`）：
    `searchPlugin` 是唯一没用 state-field 增量映射的装饰器插件（taskCheckbox/mermaid 都改了）——大文档上的明显热点。
    同一处还有第二个问题：`SearchState.current` 只由 meta 更新，文档编辑后它可能指向错的匹配。
-6. **导出 HTML 丢公式和图表**（`MarkdownEditor.tsx:381` 的 `toHTML()` 是裸 `DOMSerializer`）：
-   math 节点 `parseDOM: []` 只序列化成带 `data-value` 的空 span，mermaid/flow 是装饰器根本不在 schema 里。
+6. ~~**导出 HTML 丢公式和图表**~~ **已修（2026-10-10）**：原来 `toHTML()` 是裸 `DOMSerializer`，
+   math 节点只序列化成带 `data-value` 的空 span、图表是装饰器根本不在 schema 里。
+   现在导出前走 `src/export.ts` 的 `renderExportBody()`：就地渲染公式（KaTeX）与图表
+   （mermaid/flow/sequence，用编辑器里**同一套**渲染函数），并内联 KaTeX 样式做成单文件。
+   注意点：
+   - 序列化出来的代码块形状是 `<pre data-language="mermaid"><code>…</code></pre>`
+     （语言在 `pre` 的 `data-language` 上，不是 `<code class="language-…">`）—— 两处都兼容；
+   - 导出文件里 KaTeX **字体不会跟着走**（内联 CSS 里的 `fonts/…` 相对路径不存在）→ 回退系统字体，
+     和 MarkText 同样的限制；
+   - 这个改动是抄 MarkText 的 `muya/lib/utils/exportHtml.js` 思路（它是 markdown→marked 重渲一遍，
+     我们是直接序列化 PM 文档，所以只做后半段）。
 7. **源码模式的 `exec()` 只认 `undo`/`redo`/`select-all`**（`src/editor/SourceEditor.tsx:165-178`）：
    其余命令静默无反应，目前靠 `update_menu` 的 `canEdit` 把菜单灰掉兜住——新增编辑器命令时容易漏这一处。
 8. **所见即所得的「替换」插的是纯文本**（`MarkdownEditor.tsx:517`、`:528` 用 `insertText`）：

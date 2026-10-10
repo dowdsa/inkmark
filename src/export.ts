@@ -1,0 +1,71 @@
+/**
+ * 导出 HTML 的装配（思路抄 MarkText 的 `muya/lib/utils/exportHtml.js`）。
+ *
+ * 用途：把编辑器序列化出来的 body HTML 补成「公式与图表已经渲染好」的内容 ——
+ * 否则导出的文件里公式只剩一个空 span、图表根本不在（AGENTS.md 6.5.6）。
+ *
+ * 我们和 MarkText 的差别：它是 markdown → marked 重新渲染一遍（顺便挂钩子渲图），
+ * 我们是直接序列化 ProseMirror 文档（结构本来就对），所以只做后半段：
+ * 就地替换公式与图表。图表走的是**编辑器里同一套渲染函数**，避免两处逻辑漂移。
+ */
+import katex from 'katex'
+import katexCss from 'katex/dist/katex.css?inline'
+import { renderFenceSvg, renderMermaidSvg } from './editor/syntaxExtensions'
+
+/** 会被渲染成图的围栏语言（与编辑器里的图表 widget 一致） */
+const DIAGRAM_LANGS = ['mermaid', 'flow', 'sequence']
+
+/** KaTeX 样式（内联进导出文件，做到单文件自包含；字体文件不在旁边会回退系统字体） */
+export const KATEX_CSS = katexCss
+
+/**
+ * body HTML → 公式与图表渲染好的 body HTML（异步：图表渲染是异步的）。
+ * 用 DOMParser 解析而不是 innerHTML：它不执行脚本。
+ */
+export async function renderExportBody(bodyHtml: string): Promise<string> {
+  const doc = new DOMParser().parseFromString(bodyHtml, 'text/html')
+  const body = doc.body
+
+  // ① 公式：编辑器里是 node view 渲染的，序列化出来只有 data-value 空壳
+  for (const el of Array.from(body.querySelectorAll('.math-inline, .math-block'))) {
+    const host = doc.createElement(el.classList.contains('math-block') ? 'div' : 'span')
+    host.className = el.classList.contains('math-block') ? 'math-block' : 'math-inline'
+    const value = (el as HTMLElement).dataset.value ?? ''
+    try {
+      katex.render(value, host, {
+        displayMode: el.classList.contains('math-block'),
+        throwOnError: false,
+      })
+    } catch {
+      host.textContent = value // 坏公式显示源码，不炸整个导出
+    }
+    el.replaceWith(host)
+  }
+
+  // ② 图表围栏：序列化出来是 <pre data-language="mermaid"><code>…</code></pre>
+  // （Milkdown 把语言放在 pre 的 data-language 属性上，不是 <code class="language-…">），
+  // 两种形状都兼容一下
+  for (const pre of Array.from(body.querySelectorAll('pre'))) {
+    const code = pre.querySelector('code')
+    const lang =
+      pre.getAttribute('data-language') ??
+      DIAGRAM_LANGS.find((l) => code?.classList.contains(`language-${l}`)) ??
+      ''
+    if (!DIAGRAM_LANGS.includes(lang)) continue
+    const source = code?.textContent ?? pre.textContent ?? ''
+    const host = doc.createElement('div')
+    host.className = 'mermaid-diagram'
+    try {
+      const svg =
+        lang === 'mermaid' ? await renderMermaidSvg(source) : await renderFenceSvg(lang, source)
+      if (svg) host.replaceChildren(svg)
+      else host.textContent = source // 解析不出 SVG：退回源码，不丢内容
+    } catch (e) {
+      host.classList.add('mermaid-error')
+      host.textContent = `图表渲染失败：${String(e).slice(0, 120)}`
+    }
+    pre.replaceWith(host)
+  }
+
+  return body.innerHTML
+}
