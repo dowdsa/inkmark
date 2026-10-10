@@ -612,6 +612,7 @@ function EditorInner({
         // 代码块：CodeMirror 内编辑 + 语法高亮（语言懒加载，用到才进包）
         ctx.update(codeBlockConfig.key, (prev) => ({
           ...prev,
+          copyText: '复制', // Typora locale 的 Copy；图标在 CSS 里隐藏（用户要求按钮只显示文字）
           languages: [...languages],
           extensions: [
             ...prev.extensions,

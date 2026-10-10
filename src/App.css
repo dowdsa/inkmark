@@ -402,6 +402,11 @@ button {
   display: none;
 }
 
+/* 复制按钮同样只留文字（Icon 把 copyIcon 渲染成 span.milkdown-icon） */
+.milkdown-code-block .copy-button .milkdown-icon {
+  display: none;
+}
+
 /* shortcut: 下拉绝对定位在代码块内，随内容滚动，靠近视口底部时会被 .editor-container 裁掉，够用即可 */
 .milkdown-code-block .language-picker {
   position: absolute;
