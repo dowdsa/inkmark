@@ -327,7 +327,23 @@
         border-color: var(--border-hover);
         box-shadow: 0 12px 40px rgba(0,0,0,0.15), 0 0 20px var(--accent-glow);
       }
-      .feat .ico { font-size: 30px; margin-bottom: 14px; display: block; }
+      .feat .ico-wrap {
+        width: 44px; height: 44px;
+        display: flex; align-items: center; justify-content: center;
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--accent) 10%, transparent);
+        border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
+        margin-bottom: 16px;
+        transition: background 0.3s, border-color 0.3s;
+      }
+      .feat:hover .ico-wrap {
+        background: color-mix(in srgb, var(--accent) 18%, transparent);
+        border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+      }
+      .feat .ico-wrap svg {
+        width: 22px; height: 22px;
+        color: var(--accent);
+      }
       .feat h3 { font-size: 17px; font-weight: 700; margin-bottom: 6px; }
       .feat p { font-size: 14px; color: var(--fg-dim); }
 
@@ -474,32 +490,32 @@
         </div>
         <div class="feat-grid">
           <div class="feat rv" data-delay="1">
-            <span class="ico">⚡</span>
+            <div class="ico-wrap"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg></div>
             <h3>大文档不卡</h3>
             <p>700KB 文档连续打字 ~220ms/键（Typora 同机 ~650ms）。每键的 O(n) 全量扫描全部拆掉。</p>
           </div>
           <div class="feat rv" data-delay="2">
-            <span class="ico">中</span>
+            <div class="ico-wrap"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg></div>
             <h3>中文优先</h3>
             <p>基于 ProseMirror 的成熟输入法处理，中文 IME 连续输入 500 字无跳变、无错位、无重复。</p>
           </div>
           <div class="feat rv" data-delay="3">
-            <span class="ico">📐</span>
+            <div class="ico-wrap"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 7V4H6l6 8-6 8h12v-3"/></svg></div>
             <h3>公式与图表</h3>
             <p>内联公式（KaTeX）、mermaid / flow / sequence 三种图表，高亮/上下标/删除线，打上闭合符号即时生效。</p>
           </div>
           <div class="feat rv" data-delay="4">
-            <span class="ico">🗂</span>
+            <div class="ico-wrap"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg></div>
             <h3>多标签页 + 快速打开</h3>
             <p>Ctrl+P 模糊搜当前文件夹的文件，Ctrl+/ 切源码模式，多标签互不干扰。</p>
           </div>
           <div class="feat rv" data-delay="5">
-            <span class="ico">📤</span>
+            <div class="ico-wrap"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg></div>
             <h3>导入导出全能</h3>
             <p>导出 HTML / PDF / 图片 / Word / LaTeX / EPUB；导入 Word / LaTeX / HTML / EPUB（走 Pandoc）。</p>
           </div>
           <div class="feat rv" data-delay="6">
-            <span class="ico">🔒</span>
+            <div class="ico-wrap"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1 1 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg></div>
             <h3>本地 & 安全</h3>
             <p>无云端、无账号、不收集数据。外部改动实时监听：干净就自动跟进，有改动就让你选。</p>
           </div>
