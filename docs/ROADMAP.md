@@ -101,7 +101,7 @@ sudo apt update && sudo apt install -y \
       打开主题文件夹（含用户 `*.css` 主题）、导出 PDF（系统打印）、导出图片 PNG（html2canvas）、
       帮助→许可与出处、侧栏「查找」tab 的文件夹全文搜索
 - [x] 侧边栏文件树（懒加载 / 自然排序 / 打开文件夹 / 在文件管理器中显示 / 拖宽）——更早完成
-> 图表围栏补齐：```mermaid 之外，```flow（flowchart.js）与 ```sequence（js-sequence）也已渲染（用 Typora 自带的 diagram.min.js，渲染同源）
+> 图表围栏补齐：```mermaid 之外，```flow（flowchart.js）与 ```sequence（@rokt33r/js-sequence-diagrams）也已渲染（都走 npm，见 `docs/TECH_STACK.md` 3.5）
 > 2026-10-10 修：**标签里带 `<br>` 的 mermaid 图全都不显示**（表现为「图表渲染超时」）。
 > 根因是 mermaid 的 htmlLabels 输出 HTML 写法（`<br>` 不闭合），我们按严格 XML 解析失败就退化成源码，
 > 而那条提前 return 的分支没撤 4 秒看门狗，把真因盖成了超时。修法见 AGENTS.md 第 6 节第 10 条。
@@ -113,6 +113,14 @@ sudo apt update && sudo apt install -y \
 - [x] **多标签页**：标签条（多于一个标签才显示，同 Typora）、新建/打开/快速打开/拖入都在新标签打开
       （当前标签是没碰过的空白文档则复用）、已打开的文件切换而不是重开、脏标签 ● 标记、
       关闭脏标签逐个弹确认、关最后一个标签 = 关窗口、关窗时多个脏标签逐个过一遍
+- [x] **检查更新**：启动后 2 秒静默检查 + 帮助菜单「检查更新…」（无加速键）。
+      清单地址在 `src/App.tsx` 的 `UPDATE_URL`（**默认是占位 `https://inkmark.local/latest.json`，部署官网后必须改成真实地址**），
+      由后端 `check_update` 命令代发请求（ureq，10 秒超时，拉不到返回 null）；版本比较是逐段数值比（`isNewer`）。
+      有新版本 → 模态框（前往下载 / 跳过此版本 / 稍后提醒），「跳过」写 `localStorage.inkmark.updateSkipped`，静默检查不再提示该版本；
+      手动检查另有「正在检查更新…」「已是最新版本（x.y.z）」两条 toast
+- [x] **专注模式补完 + 标题层级角标（2026-10-12）**：压暗规则在许可拆除第二步被删没跟着搬（`--blur-text-color` 有人定义没人用是证据），
+      现在 `App.css` 有完整的「非当前块压暗 / 图片与图 `opacity:.3` / 代码块非当前行压暗」；
+      角标 `h3~h6.md-focus::before` 在 `content.css`（h1/h2 原版就不标）。探针各加断言，防止又变成「只打类名没人管样式」
 - [x] Windows NSIS 安装包交叉编译（`npm run build:win`，产物自动投递到 `D:\临时文件`）
 - [x] 工程文档：`AGENTS.md`（项目记忆）、`docs/TYPORA_PARITY.md` 方向变更、本文档、`BUILD.md`
 

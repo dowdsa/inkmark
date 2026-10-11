@@ -6,6 +6,7 @@
 ```
 site/
 ├── index.html                 官网本体（部署时只改文件末尾的 RELEASE / SITE 两段常量）
+├── latest.json                应用「检查更新」读的清单（见下面「检查更新怎么接」）
 ├── assets/editor-light.png    界面截图（浅色）
 ├── assets/editor-dark.png     界面截图（深色）
 └── download/                  安装包放这里（默认下载地址指向它，见下）
@@ -34,7 +35,7 @@ cd site && python3 -m http.server 8080     # 然后打开 http://localhost:8080
 ```js
 const RELEASE = {
   version: '0.1.1',
-  size: '5.19 MiB',
+  size: '5.22 MiB',
   md5: '<安装包的 MD5>',
   url: './download/inkmark_0.1.1_x64-setup.exe',   // ← 或换成网盘/Release 直链
   name: 'inkmark_0.1.1_x64-setup.exe',
@@ -47,6 +48,23 @@ const SITE = { repo: 'https://gitee.com/<你>/inkmark', issues: '...' }
 - **挂外部**：`url` 换成完整直链（网盘/对象存储/Releases），就不用把二进制塞进仓库。
 
 出包后拿到 MD5：`md5sum /mnt/d/临时文件/inkmark_0.1.1_x64-setup.exe`。
+
+## 检查更新怎么接
+
+应用里的「检查更新」（启动 2 秒后静默一次 + 帮助菜单手动）读的就是 `site/latest.json`：
+
+```json
+{ "version": "0.1.2", "url": "https://<你的域名>/download/inkmark_0.1.2_x64-setup.exe", "notes": "这一版改了什么" }
+```
+
+三个字段：`version` 逐段数值比（`0.1.2 > 0.1.1`，比当前版本不高就不提示）、`url` 是模态框「前往下载」打开的地址、
+`notes` 可选。**`url` 必须是完整地址**——清单是应用直接读的，相对路径点了没地方去。
+
+部署后要额外做一件事：把 `src/App.tsx:128` 的 `UPDATE_URL` 从占位的
+`https://inkmark.local/latest.json` 改成这个文件的真实地址，然后重新打包。
+没改之前「检查更新」每次都会静默失败（拉不到就吞掉，不弹错误，这是设计），官网本身不受影响。
+
+发新版时的顺序：出包 → 拷进 `download/` → 更新 `latest.json` 和 `index.html` 的 `RELEASE` → 部署 → 重新打包（带新的 `UPDATE_URL`）。
 
 ## 截图怎么更新
 

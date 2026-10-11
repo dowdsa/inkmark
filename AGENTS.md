@@ -7,7 +7,7 @@
 ## 1. 项目是什么
 
 对标 Typora 的自用桌面 Markdown 编辑器（WYSIWYG）。目标：编辑体验与 Typora 一致，中文 IME 与大文档性能超过 Typora。
-个人自用、无云端、无协作。**当前处于「功能补齐完成（含多标签页/快速打开/扩展语法/图表围栏/Pandoc 导出），待人工验收」状态**（2026-10-10）。
+个人自用、无云端、无协作。**当前处于「功能补齐完成（含多标签页/快速打开/扩展语法/图表围栏/Pandoc 导入导出/官网/检查更新），待人工验收」状态**（2026-10-11）。
 
 - 版本 0.1.1；窗口 1200×800；identifier `com.lianhaoxiong.inkmark`
 - **仓库里没有 LICENSE 文件**（自用项目；要开源自己挑一个）
@@ -55,8 +55,9 @@ src/types/                     本地 d.ts 覆盖（micromark-extension-mark / m
 src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要同步这里
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
 src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导入导出
-                            / 外部改动监听（notify）+ 10 个单测
-site/                       官网（静态单页，零依赖）：index.html + 真机截图 + 部署说明（site/README.md）
+                            / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）+ 在跑的 10 个单测
+site/                       官网（静态单页，零依赖）：index.html + latest.json（检查更新的源）
+                            + 真机截图 + download/ 安装包 + 部署说明（site/README.md）
 scripts/ui-probe/shots.cjs  用探针那套生成官网截图（npm run shots）
 ```
 
@@ -74,7 +75,7 @@ npm run dev                       # 只跑 Vite（改 UI 时够用；改完 CSS 
 npx tsc --noEmit && npm run build # 前端检查
 npm test                          # 解析层单测（node 内置 runner，零依赖；锁 GFM 补丁 + 扩展语法 round-trip）
 npm run shots                     # 重新生成官网截图（需先 npm run dev）
-cd src-tauri && cargo test        # 9 个 Rust 单测
+cd src-tauri && cargo test        # 10 个在跑的 Rust 单测（第 11 个没挂 #[test]，见 6.5.11）
 npm run tauri dev                 # 完整桌面端（需要 cargo 在 PATH：source ~/.cargo/env）
 npm run probe                     # 无头 Chromium 里自查界面（另开一个终端先跑 npm run dev）
 npm run build:win                 # 交叉编译 Windows 安装包 → 自动投递到 D:\临时文件
@@ -94,7 +95,10 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
 - **菜单项 id 与 `src/App.tsx` 的 `onMenu()` switch 必须一致**（id 是动作名，不是文案），改一边必须改另一边；
   `src/shortcuts.ts` 的 `EDITOR_KEYS` 也共用同一批 id
 - 已删除：自绘标题栏 `Titlebar.tsx`、☰ 菜单 `Megamenu.tsx`、HTML 菜单栏 `Menubar.tsx`
-- 无边框模式那套 `#top-titlebar` / `#w-traffic-lights` CSS 也删了，但 `src/typora/` 里的原始 CSS 保留
+- 无边框模式那套 `#top-titlebar` / `#w-traffic-lights` CSS 也删了
+- `src/typora/` 目录**已经不存在了**（三步拆除见第 2 节）：排版/主题/外壳全是自写的
+  `src/styles/*.css`。现在对照 Typora 只有两个**仓库外的只读参照物**：本机 `/mnt/d/Typora/resources/`
+  （文案 `locales/zh-Hans.lproj/*.json` + 度量）和实测截图。**文档里凡是写「用 `src/typora/` 的原版 CSS」的都是旧话**
 
 ## 6. 必须注意的坑
 
@@ -112,14 +116,16 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
    按键被系统截走、不会传到 webview；截不到的（Linux 下）由 `src/shortcuts.ts` 的前端表兜底。
 4. **查找的两点差异**：正则只写一半时会静默不匹配（不报错，这是故意的）；点侧栏全局搜索结果时，
    所见即所得模式选中**第一个**匹配，源码模式跳到**准确行**。
-5. **导出图片**走 html2canvas 渲染 DOM，复杂 CSS 可能与屏幕有细微差别；PDF 是走系统打印对话框
-   （Windows 选「Microsoft Print to PDF」），Typora 那边是 Pandoc，我们没有。
+5. **导出图片**走 html2canvas 渲染 DOM，复杂 CSS 可能与屏幕有细微差别；**导出 PDF 在 Windows 上是原生的**
+   （`lib.rs:793` → WebView2 `ICoreWebView2_7::PrintToPdf`，与 Typora 在 Electron 里的 printToPDF 同一个 Chromium 引擎），
+   别再说它走系统打印对话框；Linux 才是仍回退对话框（见 6.5.14）。菜单里「打印」那一项才走 `window.print()`。
 6. **这台机器上 Vite 的 file watcher 不生效**：改完 CSS/TS 要重启 `npm run dev` 再验，否则你会被旧代码骗。
 7. **验证 UI 的办法**：`npm run probe`——在无头 Chromium 里加载 Vite 页面、给 Tauri IPC 打桩，
    可以截图、量 computed style、注入 `inkmark://menu` 事件验菜单。代码在 `scripts/ui-probe/`，
    四个必踩的坑（桩要按事件名分发、要返回形状正确的值、要实现 unregisterListener、改完要重启 Vite）写在那个目录的 README 里。
-8. **`src/typora/` 的资源不要"清理"**：主题 CSS 引用的字体/`cubes.png`/`night/*.css` 都要在，
-   缺一个 `vite build` 就会因为 `@import` 解析失败而挂掉。
+8. **`src/typora/` 目录已经不存在，别再照旧文档去找它**（见第 5 节末条）。现在 `src/styles/*.css` 全部自写，
+   而且**里面没有任何 `url()` / `@import`**（2026-10-11 grep 核实），所以过去那条「缺一个资源 `vite build` 就因 `@import` 解析失败挂掉」
+   的坑已经不存在了。唯一带外部资源的是 KaTeX 自己的字体（来自 `node_modules/katex`），它在导出 HTML 里不跟着走（6.5.6）。
 9. **`getRecentFiles()` 返回值当边界数据校验**（已做）：形状不对会让整个菜单渲染崩掉。
 10. **mermaid 的 SVG 不能只按 `image/svg+xml` 解析**：标签里有 `<br>` 时 mermaid 走 htmlLabels，
     输出的是 **HTML 写法**（`<br>` 不闭合），严格 XML 解析报 `Opening and ending tag mismatch: br`，
@@ -138,18 +144,20 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
 ## 6.5 已知 bug（未修，下次动手从这里挑）
 
 > 2026-10-10 全库通读时逐个定位的，都带出处。分三档：**会错数据 / 会错功能 / 不影响使用**。
+> **2026-10-11 复核过全部行号**（此后 lib.rs 因加了 `check_update`/`watch_file` 等命令，行号比旧记录偏了 40~90 行；改代码时以当前文件为准）。
 
 **A. 会丢数据或写坏文件（优先）**
 1. **侧栏拖拽移动 / 重命名的路径判断只认 `/`**（`src/Sidebar.tsx:126`、`:287` 用 `startsWith(dragging + '/')`；
-   `src-tauri/src/lib.rs:311` 的兜底路径硬编码 `/nonexistent`）。Windows 安装包已经在发，
+   `src-tauri/src/lib.rs:394` 的兜底路径硬编码 `/nonexistent`）。Windows 安装包已经在发，
    树里的路径是反斜杠时「不能拖进自己的子目录」这条守卫会失效。`src/paths.ts` 本身两种分隔符都认，问题在这几处手写比较。
-2. **`write_file` 的临时文件名是固定的 `{path}.inkmark-tmp`**（`lib.rs:65`）。同一文件并发保存会互相踩；
+2. **`write_file` 的临时文件名是固定的 `{path}.inkmark-tmp`**（`lib.rs:107`）。同一文件并发保存会互相踩；
    Windows 上目标被别的程序锁住时 rename 直接失败。
-3. **读进去是 GB18030、写出来永远是 UTF-8**（`lib.rs:51` vs `lib.rs:63`），BOM 也会被吃掉：
+3. **读进去是 GB18030、写出来永远是 UTF-8**（`read_file` `lib.rs:84` vs `write_file` `lib.rs:106`），BOM 也会被吃掉：
    用记事本 ANSI 存的 md 文件，打开再保存就静默转码了。自用可以接受，但要心里有数。
 
 **B. 功能不对/不一致**
-4. **`mermaidPlugin` 的增量重扫只补 `mermaid` 块**（`src/editor/syntaxExtensions.ts:519-529`）：
+4. **`mermaidPlugin` 的增量重扫只补 `mermaid` 块**（`src/editor/syntaxExtensions.ts:414-421`，
+   `nodesBetween` 那个分支里只判断了 `node.attrs.language === 'mermaid'`）：
    新敲一个 ` ```flow ` / ` ```sequence ` 围栏、或改动已有 flow/sequence 块的内容，图不会出现，
    要重开文件才显示（只有事务步数 >8 触发全量重扫时才补回来）。顺带：flow/sequence 的 widget 放在
    块尾 `after`，mermaid 的 stale 清理按 `find(pos, pos+nodeSize)` 找，两类放置位置也不一致。
@@ -171,13 +179,13 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
    其余命令静默无反应，目前靠 `update_menu` 的 `canEdit` 把菜单灰掉兜住——新增编辑器命令时容易漏这一处。
 8. **所见即所得的「替换」插的是纯文本**（`MarkdownEditor.tsx:517`、`:528` 用 `insertText`）：
    替换串里写 `**x**` 不会重新解析成格式，Typora 会。
-9. **侧栏全局搜索结果点击：所见即所得只选中第一个匹配**（`src/App.tsx:819-820` 走 `findNext(false)`），
+9. **侧栏全局搜索结果点击：所见即所得只选中第一个匹配**（`src/App.tsx:942-943` 走 `findNext(false)`），
    源码模式才跳到准确行。已在 REGRESSION 里记为「与 Typora 的已知差异」，但定位能力本身是缺的。
-10. **模式切换的光标映射是近似的**（`src/caret.ts:6-7` 自己写着 TODO）：重复内容或大量富文本会落到附近位置；
+10. **模式切换的光标映射是近似的**（`src/caret.ts:6-7` 自己标了 shortcut：「文本片段互相查找」，重复内容或大量富文本会落到附近位置）：
     精确方案要 serializer 级位置表，原计划留到性能/IME 那轮做，没做。
 
 **C. 工程性问题（不影响功能，但会骗人）**
-11. **`read_dir_tree_shows_dirs_first_and_filters_unsupported` 少了 `#[test]`**（`lib.rs:447`）：
+11. **`read_dir_tree_shows_dirs_first_and_filters_unsupported` 少了 `#[test]`**（`lib.rs:530`）：
     11 个测试函数只挂了 10 个，这个**从来没跑过**。所以文档里「10 个单测」的说法要理解成「在跑的有 10 个，还有 1 个是死的」。
 12. **`remarkSyntax` 的 GFM 单波浪线补丁依赖 micromark 扩展的内部形状**（`syntaxRemark.ts` 里整体替换
     `text[126]` 数组槽位）：升级 `micromark-extension-gfm` 可能**静默失效**，失效后 `~2~` 会被保存成 `~~2~~`。
@@ -187,20 +195,50 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
       `options.unsafe` 只能增不能减默认项，所以去不掉。语义无损（重新解析回来还是 `~`），单测按现状锁定。
     - 只启用「上标」时 `^x^` 曾会被误判成 subscript（靠 `m[1] != null` 猜类型），
       App 里会因 subscript schema 未注册而**整篇解析失败**；已改命名捕获组，单测锁住。
-13. **搜索/索引的截断是静默的**：`list_markdown_files` 上限 5000（`lib.rs:227`）、
-    `search_in_folder` 上限 500 文件 / 200 命中（`lib.rs:648`），都不带「结果不全」标志，用户以为搜过了。
-    另外 `search_in_folder` 用 `read_to_string`，非 UTF-8 的文件被静默跳过（`lib.rs:671`）。
-14. **Linux 的「导出 PDF」其实还是系统打印对话框**（`lib.rs:765`，GTK FFI 那步当时明确没做）；
-    **macOS 连 `print_to_pdf` 分支都没有**，真要上 macOS 得先补。
-15. **`PANDOC_MISSING` 是后端和前端的魔法字符串协议**（`lib.rs:161`），且所有错误都是中文展示字符串：
-    改文案会把判断一起改坏，没有错误类型。
-16. **`App.css` 有两套偏好面板规则**（`.pref-row` 在 `:581` 和 `:877` 各一份），另有 `.mermaid-diagram`、
-    `.copy-button`、`[aria-selected]`、`.searchpanel-search-option-btn.select` 四组重复选择器。
+13. **搜索/索引的截断是静默的**：`list_markdown_files` 上限 5000（`lib.rs:284`）、
+    `search_in_folder` 上限 500 文件 / 200 命中（`lib.rs:721`），都不带「结果不全」标志，用户以为搜过了。
+    另外 `search_in_folder` 用 `read_to_string`，非 UTF-8 的文件被静默跳过（`lib.rs:754`）。
+14. **Linux 的「导出 PDF」其实还是系统打印对话框**（Linux 分支 `lib.rs:849` 直接 `win.print()`，GTK FFI 那步当时明确没做）；
+    Windows 分支在 `lib.rs:793`（真原生 PrintToPdf）；**macOS 连 `print_to_pdf` 分支都没有**，真要上 macOS 得先补。
+15. **`PANDOC_MISSING` 是后端和前端的魔法字符串协议**（`lib.rs:203`、`lib.rs:238` 两处产出，前端 `App.tsx` 用 `msg.includes('PANDOC_MISSING')` 判断），
+    且所有错误都是中文展示字符串：改文案会把判断一起改坏，没有错误类型。
+16. **`App.css` 有两套偏好面板规则**（`.pref-row` 在 `:582` 和 `:878` 各一份），另有 `.mermaid-diagram`（`:53`/`:826`）、
+    `.copy-button`（`:368`/`:383`，后者是刻意的 opacity 叠加）、`[aria-selected]`（`:461`/`:465`）、
+    `.searchpanel-search-option-btn.select`（`:671`/`:675`）四组重复选择器。
     **改样式必须改后面那一份**，改前面那份会被静默覆盖。
 17. **菜单 id 要四处手工对齐**：`src-tauri/src/menu.rs` 的 `mod id` ↔ `src/App.tsx` 的 `onMenu()` ↔
     `src/shortcuts.ts` 的 `EDITOR_KEYS` ↔ `src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键表（第四份是纯文案，最容易被忘）。
-18. **探针条数文档过期**：`docs/REGRESSION.md` 和 `scripts/ui-probe/README.md` 写「62 条」，
-    `checks.cjs` 实际有 70 处 `c.ok()`。
+18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **87 处 `c.ok()`**（旧记录写 62/70/83/85 都过期了；
+    `docs/REGRESSION.md` 与 `scripts/ui-probe/README.md` 已不再写条数，将来要写就用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）。
+    **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：检查更新、侧栏拖宽、缩放、自动保存计时、
+    撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
+19. **「检查更新」（a466ef8 新增）当前是半接线状态**：`src/App.tsx:128` 的 `UPDATE_URL = 'https://inkmark.local/latest.json'`
+    是占位地址，官网没部署前每次启动都静默失败（`ipc/checkUpdate` 把错误吞成 `null`，这是设计）；
+    `site/latest.json` 的 `url` 也还是站内相对路径。**部署官网时这两处要一起换成真实地址**，
+    并且 `site/index.html` 末尾 `RELEASE` 的 `version/size/md5/url` 四处必须跟着每次出包同步
+    （2026-10-11 已按 `site/download/` 里那个包核对：5,473,923 字节 / md5 `d28051be1bd7b6f2f00e2f7ed371d498`）。
+
+**B（续）2026-10-12 注释清扫时发现并修掉的**
+20. ~~**专注模式（F8）没有压暗效果**~~ **已修（2026-10-12）**：那组 `.on-focus-mode .md-end-block:not(.md-focus)…{color:var(--blur-text-color)}`
+    规则原先在 `src/typora/` 的主题 CSS 里，许可拆除第二步（70a5641）删文件时**漏搬**，
+    当时仓库里只剩「恢复当前块正文色」的反向规则，而 `--blur-text-color` 在两套主题里都定义了却没人用——这就是漏搬的证据。
+    `focusPlugin` 该打的类都打对了、探针也只断言类名，所以自动化检查看不出来。
+    **教训：删「来源不明的 CSS」时，凡是变量还在、规则没了，就是漏搬**（`grep` 一下变量有没有人用即可）。
+    现在规则在 `App.css` 的「专注模式（F8）」一段（块本身 + 后代都压暗、图片/SVG 用 `opacity:.3`、
+    代码块按我们的 `.cm-activeLine` 压暗非当前行），探针加了**两条**断言：压暗必须真的量得出 `--blur-text-color`、关掉必须恢复。
+    两点没跟着做的（当时确认过）：
+    - 打字机模式**不受影响**——它靠 `typewriterPlugin` 的 JS 滚动居中；原版 `.ty-on-typewriter-mode #write>[cid]{margin-top/bottom:0}`
+      只是去首尾块边距，而我们根本不给块挂 `cid` 属性（`grep "'cid'" src/` 为空），所以那两条没搬不算缺失；
+    - 不要给整块设 `opacity` 来压暗——那会把伪元素一起弄淡（角标就是这种伪元素），Typora 原版也只动 `color`。
+21. ~~**`md-focus` 的标题角标从来没实现**~~ **已补（2026-10-12）**：同一条清扫里查到的——
+    `MarkdownEditor.tsx` 的注释写着「标题角标依赖 md-focus，所以这个类一直要打」，但当时全库**没有任何 `.md-focus` 的排版规则**
+    （`grep -rn "md-focus" src/ --include=*.css` 只剩专注模式那几条），也就是类一直打、样式从来没有，注释是空头承诺。
+    现在规则在 `src/styles/content.css` 的「标题层级角标」一段：`h3~h6.md-focus::before` 在左边距写 `h3`/`h4`/`h5`/`h6`
+    （原版 `base-control.css` 的度量：`left:-1.642857143rem`、9px、1px 边框、圆角 3px；h5/h6 的 `top:0`；列表里的标题 `opacity:0`）。
+    **h1/h2 故意不标**（字号差一眼认得出，标了是噪声），别"顺手补齐"。
+    两处配套才成立、下次改样式别拆掉：① `h1~h6` 必须有 `position:relative`，否则角标去钉 `#write` 的左边距；
+    ② 颜色走 `--heading-char-color`，该变量在两套主题里都给了值、`content.css:root` 留了回退（用户自写主题不给色也能看）。
+    探针有两条断言守着：光标进 h4 时 `::before` 的 `content` 必须是 `h4`、没在光标下的 h3 必须不出角标。
 
 ## 7. 已知未做（别当 bug）
 

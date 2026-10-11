@@ -56,7 +56,8 @@ npm run dev      # 另开终端
 npm run shots    # → site/assets/editor-{light,dark}.png
 ```
 
-> ⚠️ 公开分发安装包前要先处理 `src/typora/` 的专有资源（`site/README.md` 有清单）。
+> 专有资源（Typora 的 CSS/字体/图表库）已在 2026-10-10 全部换成自写代码与 npm 依赖，**本仓库与安装包都可以公开分发**。
+> 唯一还差的部署动作：把 `src/App.tsx` 的 `UPDATE_URL` 指到官网真实的 `latest.json`（现在是占位地址，「检查更新」在部署前不会有结果）。
 
 ## 文档
 

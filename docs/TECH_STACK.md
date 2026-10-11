@@ -192,7 +192,7 @@ inkmark/
 ├── docs/                    # 文档集：PRD / ROADMAP / TECH_STACK / TYPORA_PARITY / REGRESSION / BUILD
 ├── src/                     # 前端：App.tsx 状态中枢 + editor/ + ipc/ + 各面板组件
 ├── src-tauri/               # Rust：src/lib.rs（文件 IO 等命令）+ src/menu.rs（原生菜单）
-├── src/typora/              # Typora 的专有 CSS/字体/图案（勿公开分发）
+├── src/styles/              # 自写的 CSS：content.css（排版）+ chrome.css（外壳）+ theme-*.css（主题）
 ├── index.html
 ├── package.json
 └── tsconfig.json

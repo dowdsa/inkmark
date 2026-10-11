@@ -14,8 +14,11 @@
 > | 布局 | `.typora-content` 与 `#typora-sidebar` 的 top 改成 `var(--inkmark-menubar-h)`（24px），都从菜单栏下面开始 |
 >
 > 两点说明：
-> 1. 第 1、3 节描述的 `#top-titlebar` / `#megamenu-menu-sidebar` 结构**已不再使用**；相关 Typora CSS
->    仍留在 `src/typora/`（切回无缝模式时还能用）。下面第 2 节的尺寸表、第 6 节的字体度量仍然有效。
+> 1. 第 1、3 节描述的 `#top-titlebar` / `#megamenu-menu-sidebar` 结构**已不再使用**；
+>    原文抄来的 Typora CSS 也**不在仓库里了**——`src/typora/` 已在 2026-10-10 的三步许可拆除中整个删除
+>    （见 `AGENTS.md` 第 2 节），排版/主题/外壳全部换成自写的 `src/styles/content.css` + `chrome.css` + `theme-*.css`。
+>    要参照无缝模式的原版样式，只能去只读参照物 `/mnt/d/Typora/resources/` 里看，**不要再拷进仓库**。
+>    下面第 2 节的尺寸表、第 6 节的字体度量仍然有效（那些是实测数值，不依赖那些 CSS 文件）。
 > 2. 菜单栏用的是**系统原生菜单**（`src-tauri/src/menu.rs`，`Menu::with_items` + `app.set_menu`），
 >    不是 HTML 模拟。Windows 上由 OS 画在非客户区，下拉位置/悬停/键盘导航/加速键全归系统管，
 >    和 Typora 一致。**因此窗口必须 `decorations: true`** —— 无边框窗口在 Windows 上不显示菜单栏。
@@ -174,22 +177,31 @@ Tab（Windows/Linux 版布局，`info-panel-tab`）：左边一个「文件」�
    - ❌ 全局搜索（侧栏查找 tab）：未实现，tab 里是「全局搜索未实现」占位
    - ❌ 排序切换（按名称/日期/创建）、新建文件/文件夹（落盘）、重命名/删除：未实现
 3. **菜单功能补齐**：主题列表、偏好设置面板（完整项）、导出、打印、关于
-4. ◐ **编辑区功能（2026-10-10 补齐了图表）**：查找替换（`#md-searchpanel`）、快速打开（Ctrl+P）、专注模式、打字机模式、数学公式、mermaid 均已通；**本轮补上 ` ```flow `（flowchart.js）与 ` ```sequence `（js-sequence）两种围栏**——用 Typora 自带的 `lib.asar/diagram/diagram.min.js`（已拷到 `src/typora/diagram.min.js`，UMD 挂 `window.flowchart.parse()` / `window.Diagram`，和 Typora 渲染同一份库）。剩余：脚注、目录、front matter 渲染
+4. ◐ **编辑区功能（2026-10-10 补齐了图表）**：查找替换（`#md-searchpanel`）、快速打开（Ctrl+P）、专注模式、打字机模式、数学公式、mermaid 均已通；**本轮补上 ` ```flow ` 与 ` ```sequence ` 两种围栏**——渲染用 npm 包 `flowchart.js` + `@rokt33r/js-sequence-diagrams`（原先拷进来的 Typora `diagram.min.js` 已在许可拆除中删除，见第 8 节）。剩余：脚注、目录、front matter 渲染
 5. **主题系统**：按 `style/themes/` 逐套还原
 
-## 6. 样式已直接采用 Typora 的 CSS（2026-10-09）
+## 6. 样式：数值照 Typora，CSS 自写（2026-10-09 拷贝 → 2026-10-10 拆除）
 
-用户要求"严格按照 Typora 的样式"，所以不再手写近似样式，**直接拷贝 Typora 的样式表**到 `src/typora/`：
-`base.css`（排版+变量）、`base-control.css`（控件）、`window.css`（外壳）、`megamenu.css`（菜单）、
-`codemirror.css`、`themes/github.css`，在 `main.tsx` 里按 window.html 的 link 顺序引入（在 App.css 之前）。
+**这一节的来历**：2026-10-09 用户要求"严格按照 Typora 的样式"，当时确实把 Typora 的样式表
+（`base.css` / `base-control.css` / `window.css` / `megamenu.css` / `codemirror.css` / `themes/github.css`）
+整批拷进了 `src/typora/`。**2026-10-10 那批专有资源已全部删除**（见第 8 节），现在的是自写版本：
 
-配套改动（都是照 Typora 的定位模型）：
-- 编辑区根挂 **`id="write"`**（`<div id="write"><Milkdown/></div>`）——base.css 与主题的全部排版挂在 `#write` 上，实测 max-width 860px / margin 0 auto / padding 30px 全部来自主题原值
+| 现在在哪 | 对应 Typora 的哪部分 |
+|---|---|
+| `src/styles/content.css` | `base.css` 的内容层排版（`#write` 下的标题/段落/列表/表格/代码块/公式/图表/打印） |
+| `src/styles/theme-github.css` / `theme-night.css` | `themes/github.css`、`night/*`：CSS 变量契约 + 排版色值 |
+| `src/styles/chrome.css` | `base-control.css` + `window.css` 的外壳（侧栏 / tab / 文件树 / 状态栏 / 下拉菜单 / 搜索输入框） |
+
+**数值来源没变**：下面的度量、色值都是实测 Typora 得来的，只是那份文件不在仓库里了。
+要查原版规则去只读参照物 `/mnt/d/Typora/resources/`，**不要再拷进来**。
+
+配套改动（都是照 Typora 的定位模型，至今有效）：
+- 编辑区根挂 **`id="write"`**（`<div id="write"><Milkdown/></div>`）——排版全部挂在 `#write` 上，实测 max-width 860px / margin 0 auto / padding 30px 全部来自主题原值
 - 根元素带 Typora 的 body 状态类：`typora-node` / `no-collapse-outline` / **`pin-outline`**（不加它侧栏不显示！显示条件是 `.typora-node.pin-outline:not(.megamenu-opened):not(.typora-sourceview-on) #typora-sidebar`）/ **`show-footer`**（不加状态栏 display:none）/ `megamenu-opened` / `typora-sourceview-on` / `active-tab-*`
 - **不要带 `native-window`**：那条规则会 `#top-titlebar{display:none}`（Typora 的 native-window 模式是系统标题栏）
-- App.css 里删掉了全部手写外壳与排版，只留：`:root`（把我们的变量**别名到 Typora 的变量**，主题切换自动跟随）、`.typora-content`/`.ty-header`（Typora 的 `content` 元素选择器搬到 class 上，因为 React 的 JSX 类型不认 `<content>` 标签）、错误条、弹窗、任务勾选框、代码块组件工具条、`.source-editor`
+- App.css 里不写排版，只留：`:root`（把我们的变量**别名到主题 CSS 变量契约**，主题切换自动跟随）、`.typora-content`/`.ty-header`（Typora 的 `content` 元素选择器搬到 class 上，因为 React 的 JSX 类型不认 `<content>` 标签）、错误条、弹窗、任务勾选框、代码块组件工具条、`.source-editor`
 
-实测对齐（探针量 computed style/rect）：标题栏 x=270 宽 930 高 24；状态栏 x=270 高 30 fixed 底部；侧栏 270px #fafafa fixed；content absolute top0 bottom25px；`#write` max-width 860px；`--sidebar-width:270px`、`--side-bar-bg-color:#fafafa`、`--text-color:#333`、html 16px（**github.css 主题自己的规则，是正确值**，别拿 base.css 的 14px 默认值去"修"它）。
+实测对齐（探针量 computed style/rect）：标题栏 x=270 宽 930 高 24；状态栏 x=270 高 30 fixed 底部；侧栏 270px #fafafa fixed；content absolute top0 bottom25px；`#write` max-width 860px；`--sidebar-width:270px`、`--side-bar-bg-color:#fafafa`、`--text-color:#333`、html 16px（**这是浅色主题自己的规则，是正确值**，别拿 14px 的基础默认值去"修"它）。
 
 ## 6.5 渲染一致性（2026-10-09 实测审计）
 
@@ -202,14 +214,20 @@ Tab（Windows/Linux 版布局，`info-panel-tab`）：左边一个「文件」�
 - 代码块：主题的 `.md-fences` 四条规则（1px #e7eaed 边框、#f8f8f8 底、圆角 3px、0.9em、上下边距 15px/8px-6px）落不到我们的 `.milkdown-code-block` 上，已按原值补到组件容器
 
 **剩余的结构性差异**（要动 DOM/组件才对齐）：
-- `.md-focus`：Milkdown 的 focus 插件已经在块节点上挂了同名的 `md-focus`/`md-focus-container` 类 ✓（正好对上主题的 4 条规则），但样式细节没逐条核
+- `.md-focus`（2026-10-12 补齐）：`focusPlugin` 在块节点上挂 `md-focus`/`md-focus-container` 类，样式侧现在有两处——
+  ① 专注模式的压暗在 `App.css` 的「专注模式（F8）」一段（许可拆除时漏搬过一次，见 `AGENTS.md` 6.5.20）；
+  ② **标题层级角标**在 `content.css` 的「标题层级角标」一段：`h3~h6.md-focus::before` 在左边距写 `h3`/`h4`/`h5`/`h6`
+  （原版度量 `left:-1.642857143rem`、9px、1px 边框、圆角 3px，h5/h6 `top:0`，列表里的标题 `opacity:0`）。
+  **h1/h2 原版就不标**（字号差一眼认得出），别当缺失补。前提是 `h1~h6{position:relative}`，颜色读 `--heading-char-color`
 - 任务列表：Typora 是 `.md-task-list-item > input { margin-left:-1.3em }`（input 在文字流里）；我们是装饰器 + 绝对定位（视觉位置已对齐，机制不同）
 - 图片：Typora 是 `.md-image > .md-meta`（图片 alt 编辑框）；我们是裸 `<img>`
 - front matter（YAML）：Typora 渲染成 `pre.md-meta-block`；我们目前当普通代码块
 - `.md-toc` / `.md-tag` / `.md-lang`：TOC 标签等我们尚无对应功能
 - 代码块里的 CodeMirror 字体/行高：主题假定它继承 .md-fences，需要逐项核
 
-**教训**：换主题（Night/Newsprint/…）时这些 `.md-*` 类名的规则同样生效，所以给 Milkdown 节点补 Typora 的类名（如 md-focus 已经是）是长期正解；别在 App.css 里堆主题特定的补丁。
+**教训**：`.md-*` 这类规则要**按状态类写、颜色一律走 CSS 变量**（如专注模式的压暗用 `--blur-text-color`），
+这样换主题（Night/自写的用户主题）时同一条规则自动跟着调色板走；所以给 Milkdown 节点补 Typora 的类名（如 md-focus 已经是）是长期正解，
+但**别在 App.css 里堆主题特定的补丁**（写死色值的那种）。
 
 ## 6.6 两个「点击无反应」级别的坑
 
@@ -228,12 +246,18 @@ App.css 里曾有一个**重复的 `.modal button:first-child:hover {`**（脚�
 
 ## 7. 规矩
 
-- 文案一律查 `locales/zh-Hans.lproj/*.json`，不要自己意译（例：状态栏是「N 词」不是「N 字」；侧栏空态是「没有打开的文件夹」）
-- 尺寸/颜色一律用 `src/typora/` 里的原版 CSS，不要在 App.css 里给像素值覆盖
+- 文案一律查 `/mnt/d/Typora/resources/locales/zh-Hans.lproj/*.json`，不要自己意译（例：状态栏是「N 词」不是「N 字」；侧栏空态是「没有打开的文件夹」）
+- 尺寸/颜色一律照本文件的实测表（§2、§6）取值，写进 `src/styles/`；**不要再从 `/mnt/d/Typora/resources/` 往仓库里拷 CSS**，也不要在 App.css 里给像素值覆盖
 - 功能没实现的菜单项**禁用 + 标注未实现**，不要做成点了没反应的假按钮
-- 图标先按 Typora 的形状手写 SVG；要不要直接引入它的图标字体再评估（它是 Typora 的专有资源）
+- 图标按 Typora 的形状手写 SVG；**不要引入它的图标字体**（专有资源，许可拆除时已经清掉了）
 
-## 8. 许可注意
+## 8. 许可：已拆除，本仓库可公开分发
 
-`src/typora/` 下是 **Typora 的专有资源**（未开源）。仅限本人自用，**这个仓库不要公开/分发**；
-若要公开，得把这批 CSS 换成自己写的或 OFL 授权的主题（比如参照 github.css 的值手写一份）。
+`src/typora/` 里的 Typora 专有资源（CSS ~190KB、字体 ~500KB、图表库 `diagram.min.js` ~208KB）
+已在 2026-10-10 分三步全部换成自写代码或 npm 合规依赖，目录已删除（过程见提交记录，纪律见 `AGENTS.md` 第 2 节）。
+**现在这个仓库可以公开/分发。**
+
+长期约束（否则会把红线重新引进来）：
+- `/mnt/d/Typora/resources/` 只当**只读参照物**（查文案、量度量），文件不要往仓库里拷
+- 依赖只用 npm 上有开源许可证的包；新增可视化库先确认许可
+- 自写的 CSS 里如果要沿用 Typora 的具体数值，那是"度量"（不受版权保护的事实性数值），可以；**成段抄它的选择器和规则文本不行**
