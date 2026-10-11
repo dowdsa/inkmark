@@ -18,6 +18,8 @@
   --select-text-bg-color: #b5d6fc;
   --item-hover-bg-color: #f0f1f3;
   --window-border: #dddddd;
+  --blur-text-color: #c8c8c8; /* 专注模式压暗色 */
+  --heading-char-color: #cccccc; /* 标题层级角标 */
   --monospace: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 }
 
@@ -97,6 +99,60 @@ h5 {
 }
 h6 {
   font-size: 1rem;
+}
+
+/* ── 标题层级角标 ──
+   光标所在的小标题，在左边距浮一个小牌子写着它是第几级（h3~h6）。
+   为什么只标 h3~h6：h1/h2 字号差得一眼认得出，标了是噪声；h4 往上差别越来越小（h6 和正文同字号），
+   而所见即所得把 ### 语法藏了，不标就只能靠猜。类由 focusPlugin 打在当前块上（md-focus）。
+   度量取自 Typora 原版 base-control.css，颜色走主题变量。 */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  /* 角标要钉在标题自己的左边距上；不给 position 它会去找 #write */
+  position: relative;
+}
+
+h3.md-focus::before,
+h4.md-focus::before,
+h5.md-focus::before,
+h6.md-focus::before {
+  position: absolute;
+  left: -1.642857143rem;
+  top: 0.357142857rem;
+  padding: 0 2px;
+  border: 1px solid;
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 400;
+  line-height: normal;
+  color: var(--heading-char-color);
+}
+
+h3.md-focus::before {
+  content: 'h3';
+}
+h4.md-focus::before {
+  content: 'h4';
+}
+h5.md-focus::before {
+  content: 'h5';
+  top: 0;
+}
+h6.md-focus::before {
+  content: 'h6';
+  top: 0;
+}
+
+/* 列表里的标题左边距被项目符号占着，藏掉（同原版） */
+li > h3.md-focus:first-child::before,
+li > h4.md-focus:first-child::before,
+li > h5.md-focus:first-child::before,
+li > h6.md-focus:first-child::before {
+  opacity: 0;
 }
 
 p {

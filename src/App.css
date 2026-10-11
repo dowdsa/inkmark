@@ -1,6 +1,6 @@
 :root {
-  /* 桥接 Typora 的变量（base.css 定义 --bg-color/--text-color 等，github.css 定义主题色）：
-     这里只留别名，让后续规则与主题切换自动跟随 Typora 的调色板 */
+  /* 桥接主题的变量契约（--bg-color/--text-color 等在 src/styles/theme-*.css 里定义）：
+     这里只留别名，让后续规则与主题切换自动跟随调色板 */
   --bg: var(--bg-color);
   --text: var(--text-color);
   --text-dim: var(--control-text-color, #777);
@@ -12,8 +12,8 @@
   --font-ui: 'Helvetica Neue', Helvetica, Arial, 'Segoe UI Emoji', 'SF Pro',
     'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: var(--monospace, Consolas, 'Noto Sans Mono CJK SC', monospace);
-  /* Typora 的 base-control.css 里这条是自引用（--side-bar-menu-active-tint:var(--side-bar-menu-active-tint)），
-     等于没定义 —— 主题预览格的选中边框色在 Typora 那边也失效。这里补一个真实回退 */
+  /* Typora 原版 base-control.css 里这条是自引用（--side-bar-menu-active-tint:var(--side-bar-menu-active-tint)），
+     等于没定义 —— 主题预览格的选中边框色在 Typora 那边也失效（只读参照 /mnt/d/Typora/resources/）。这里补一个真实回退 */
   --side-bar-menu-active-tint: var(--primary-color, #0366d6);
 }
 
@@ -28,7 +28,7 @@ body,
   margin: 0;
 }
 
-/* 字体/字号/颜色/背景交给 base.css（html{font-size:14px} + body{font-size:1rem}），不要在这里覆盖 */
+/* 字体/字号/颜色/背景交给 src/styles/content.css（html{font-size:14px} + body{font-size:1rem}），不要在这里覆盖 */
 body {
   height: 100%;
   overflow: hidden;
@@ -38,8 +38,9 @@ button {
   font-family: var(--font-ui);
 }
 
-/* ── 窗口外壳的尺寸/结构/文案全部由 Typora 的 window.css + megamenu.css 提供（src/typora/），
-   我们只补 inkmark 自己的东西：错误条、弹窗、图标尺寸、任务勾选框、代码块组件工具条 ── */
+/* ── inkmark 自己的补充规则：错误条、弹窗、标签条、右键菜单、文件树交互、图标尺寸、任务勾选框、代码块工具条。
+   外壳与排版的底子不在这里（在 src/styles/chrome.css + content.css + theme-*.css）；
+   要参照 Typora 的原版度量只能去只读参照物 /mnt/d/Typora/resources/，不要往仓库里拷 ── */
 .errorbar {
   padding: 6px 16px;
   font-size: 13px;
@@ -289,7 +290,8 @@ button {
   gap: 8px;
 }
 
-/* 按 base-control.css 的 .btn：12px、padding 3px 10px；默认动作 .btn-default 用 item-hover 底色 */
+/* 弹窗按钮：字号 12px 同 Typora 原版 .btn，padding 这里是 4px 12px（原版 3px 10px，我们自己的弹窗用不惯那么挤）。
+   默认动作 .btn-default 用 item-hover 底色 */
 .modal button {
   padding: 4px 12px;
   font-size: 12px;
@@ -314,8 +316,8 @@ button {
   background: #025ec2;
 }
 
-/* Typora 的 base.css + themes/github.css 已接管 #write 的全部排版（标题/段落/列表/表格/引用/代码），
-   只保留 Milkdown 组件自己的样式 */
+/* #write 的全部排版（标题/段落/列表/表格/引用/代码）在 src/styles/content.css + theme-*.css 里，
+   这里不重复；只保留 Milkdown 组件自己的样式 */
 /* 任务列表：勾选框由 taskCheckbox 装饰器插在 li 内容开头，绝对定位到项目符号的位置 */
 .milkdown li[data-item-type='task'] {
   position: relative;
@@ -503,7 +505,8 @@ button {
   background: #f6f8fa;
 }
 
-/* ── 把 Typora 的 content 元素选择器（window.css 里 content { ... }）搬到我们的 class 上 ──
+/* ── 把 Typora 的 content 元素选择器（原版 window.css 里 content { ... }，见只读参照
+   /mnt/d/Typora/resources/，仓库里已不带那份文件）搬到我们的 class 上 ──
    Typora:
      window.css      content{ top:28px; bottom:25px; left:0; right:0 }
      base-control.css .pin-outline content{ left:var(--sidebar-width) }
@@ -618,7 +621,7 @@ button {
 
 /* ── 关于面板 ──
    ① h1 写死左对齐 + 满宽：用户截图里两个 h1（关于/帮助）莫名居中（本机 Chromium 复现不出来，
-      翻遍 src/typora/ 也没有任何规则会给 h1 设 text-align），与其猜环境差异，不如把它钉死；
+      在只读参照的 Typora 原版 CSS 里也找不到任何规则会给 h1 设 text-align），与其猜环境差异，不如把它钉死；
    ② 帮助表：.table 让它摊到 908px，两列变成 532/376，快捷键和说明之间空出 500px，看起来断成两块 */
 #about-content h1 {
   width: 100%;
@@ -633,10 +636,10 @@ button {
 }
 
 /* ── 查找/替换面板 ──
-   #md-searchpanel 的容器/行样式来自 window.css（照抄了 Typora 的 id/class），
-   这里只补它在这份子集里没有的那几条我们自己要的（定位、选项按钮、计数） */
-/* Typora 的 CSS 里 #md-searchpanel 默认 display:none（由 JS 切换），这里是显式开关；
-   替换模式需要更高的 max-height，否则第二行被 39px 截掉 */
+   id/class 照抄 Typora（#md-searchpanel / .ty-search-panel-row / .searchpanel-search-option-btn），
+   但样式全部是我们自己的：原版 window.css 的那份不在仓库（许可拆除，见 AGENTS.md 第 2 节）。
+   输入框的底子在 chrome.css 的 .form-control，面板本身是 React 条件挂载的，所以不需要 display:none */
+/* 显式开关；替换模式需要更高的 max-height，否则第二行被 39px 截掉 */
 .on-search-panel-open #md-searchpanel {
   display: block;
 }
@@ -722,10 +725,34 @@ button {
   opacity: 0.5;
 }
 
-/* ── 专注 / 打字机模式 ──
-   Typora 的 base-control.css 已按 .on-focus-mode / .ty-on-typewriter-mode 写好规则，
-   需要的 .md-end-block / .md-focus / .md-focus-container 类由 MarkdownEditor 的 focusPlugin 打上；
-   这里只补一条：没聚焦的块变淡后，光标所在块要恢复成正文色 */
+/* ── 专注模式（F8）──
+   类由 MarkdownEditor 的 focusPlugin 打：开着时每个顶层块得 md-end-block，当前块再加 md-focus / md-focus-container。
+   度量取自 Typora 原版 base-control.css（用 --blur-text-color，两套主题都定义了它）：
+   文字走 color 压暗、图片与图走 opacity 压暗，光标所在块恢复。
+   压暗同时给块本身和后代（原版只写 `*`，我们后代常常是裸文本、直接落在块上才看得见）。
+   不要改成给整块设 opacity —— 那会把伪元素一起弄淡（标题层级角标就是伪元素，见 content.css），伪元素一律走 color。 */
+.on-focus-mode .md-end-block:not(.md-focus):not(.md-focus-container),
+.on-focus-mode .md-end-block:not(.md-focus):not(.md-focus-container) * {
+  color: var(--blur-text-color);
+}
+
+.on-focus-mode #write img,
+.on-focus-mode #write svg {
+  opacity: 0.3;
+}
+
+.on-focus-mode #write .md-focus img,
+.on-focus-mode #write .md-focus svg,
+.on-focus-mode #write .md-focus-container img,
+.on-focus-mode #write .md-focus-container svg {
+  opacity: 1;
+}
+
+/* 代码块拿到焦点时：CodeMirror 6 里非当前行压暗（原版是 .CodeMirror-activeline，我们是 .cm-activeLine） */
+.on-focus-mode .milkdown-code-block.md-focus .cm-line:not(.cm-activeLine) {
+  color: var(--blur-text-color);
+}
+
 .on-focus-mode .md-focus,
 .on-focus-mode .md-focus * {
   color: var(--text-color) !important;

@@ -78,7 +78,39 @@ const { openApp, checker } = require('./harness.cjs')
     await app.menu('toggle-sidebar')
     await app.menu('focus-mode')
     c.ok('「专注模式」→ 根类 on-focus-mode 且当前块带 md-focus', (await page.evaluate(() => document.getElementById('root').firstElementChild.className.includes('on-focus-mode'))) && (await app.has('.md-focus')))
+    // 压暗要真的量得出来：许可拆除时这条规则漏搬过一次（AGENTS.md 6.5.20），只断言类名抓不到
+    c.ok('「专注模式」→ 非当前块压暗到 --blur-text-color、当前块不变', await page.evaluate(() => {
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--blur-text-color)'
+      document.body.appendChild(probe)
+      const blur = getComputedStyle(probe).color
+      probe.remove()
+      const dim = document.querySelector('#write .md-end-block:not(.md-focus):not(.md-focus-container)')
+      const on = document.querySelector('#write .md-focus, #write .md-focus-container')
+      return !!dim && !!on && getComputedStyle(dim).color === blur && getComputedStyle(on).color !== blur
+    }))
+    // 角标：光标进 h4 才出现（AGENTS.md 6.5.21 —— 这条样式曾经「类打了、样式没写」）
+    await page.click('#write h4')
+    await page.waitForTimeout(150)
+    c.ok('光标进 h4 → 层级角标出现（::before 的 content 是 h4）', await page.evaluate(() => {
+      const h4 = document.querySelector('#write h4.md-focus')
+      const content = h4 ? getComputedStyle(h4, '::before').content : ''
+      return content.replace(/["']/g, '') === 'h4'
+    }))
+    c.ok('没在光标下的 h3 不出角标', await page.evaluate(() => {
+      const h3 = document.querySelector('#write h3:not(.md-focus)')
+      return !!h3 && /^(none|normal)$/.test(getComputedStyle(h3, '::before').content)
+    }))
     await app.menu('focus-mode')
+    c.ok('关掉专注模式 → 正文色恢复', await page.evaluate(() => {
+      const first = document.querySelector('#write .ProseMirror > *')
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--blur-text-color)'
+      document.body.appendChild(probe)
+      const blur = getComputedStyle(probe).color
+      probe.remove()
+      return !!first && getComputedStyle(first).color !== blur
+    }))
 
     // ④ 查找/替换
     await app.menu('find')
