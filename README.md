@@ -39,25 +39,29 @@ Tauri 2（Rust 壳）+ React 19 + TypeScript + Vite 8 + Milkdown 7（ProseMirror
 npm install                # 装依赖
 npm run dev                # 只跑 Vite（改 UI 够用；这台机器 file watcher 不生效，改完要重启）
 npm run tauri dev          # 完整桌面端（需要 cargo 在 PATH：source ~/.cargo/env）
-npm run probe              # 无头 Chromium 62 条行为断言（另开终端先跑 npm run dev）
+npm run probe              # 无头 Chromium 里的界面行为自查（条数别抄文档，用 grep -c "c.ok(" scripts/ui-probe/checks.cjs 现取）
 npm test                   # 解析层单测（node 内置 runner，零依赖）
 npx tsc --noEmit           # 前端类型检查
-cd src-tauri && cargo test # 10 个 Rust 单测
+cd src-tauri && cargo test # 10 个在跑的 Rust 单测
 npm run build:win          # 交叉编译 Windows 安装包 → 自动投递到 D:\临时文件
 ```
 
 ## 官网
 
-`site/` 是官网源码（静态单页，零依赖、无外部请求）：功能、真机截图、下载与安装说明。
-部署与「下载地址怎么配」见 `site/README.md`；截图可以用探针基础设施重新生成：
+`site/` 是官网源码（静态单页，**运行时**零依赖、零外部请求）：功能、真机截图、演示片、下载与安装说明。
+部署与「下载地址怎么配」见 `site/README.md`；素材都能用探针那套重新生成：
 
 ```bash
 npm run dev      # 另开终端
 npm run shots    # → site/assets/editor-{light,dark}.png
+npm run movie    # → site/assets/perf-curve.mp4 + poster（首次要先 cd site/movie && npm install）
+npm run site:check          # 发布数据一致性（版本五处、MD5/大小对真实包、静态兜底值…）
+npm run site:check -- --deploy   # 部署前：额外拦 og:image / latest.json / UPDATE_URL 三处占位
 ```
 
 > 专有资源（Typora 的 CSS/字体/图表库）已在 2026-10-10 全部换成自写代码与 npm 依赖，**本仓库与安装包都可以公开分发**。
 > 唯一还差的部署动作：把 `src/App.tsx` 的 `UPDATE_URL` 指到官网真实的 `latest.json`（现在是占位地址，「检查更新」在部署前不会有结果）。
+> 上面那条 `site:check -- --deploy` 就是专门拦这类「部署时必须一起改」的项的。
 
 ## 文档
 

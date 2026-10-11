@@ -1,0 +1,19 @@
+{
+  "name": "inkmark-site-movie",
+  "private": true,
+  "type": "module",
+  "description": "官网演示片的渲染工程（独立依赖，故意不并进主应用的 package.json）",
+  "scripts": {
+    "render": "remotion render src/index.ts PerfCurve ../assets/perf-curve.mp4 --codec=h264 --crf=30",
+    "poster": "remotion still src/index.ts PerfCurve ../assets/perf-curve-poster.jpg --frame=262 --jpeg-quality=82",
+    "studio": "remotion studio src/index.ts"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.534",
+    "@types/react": "^19.3.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "remotion": "^4.0.534",
+    "typescript": "^7.0.2"
+  }
+}

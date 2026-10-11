@@ -25,6 +25,9 @@
    外壳 → 自写 `src/styles/chrome.css`（侧栏/tab/文件树/状态栏/下拉菜单/搜索输入框）。
    教训：js-sequence 的 dist 是老式 bundle，用全局 `_`(underscore) 与 `Raphael`（包声明了依赖却没 require），
    **要先挂全局再动态 import**（静态 import 会被提升 → `_ is not defined`，模块图报错还会把整个编辑器挂掉）。
+   **例外（有意引进的）**：`site/movie/` 的 Remotion 是 source-available 许可、不是 OSI 开源，
+   个人与 ≤3 人团队免费（本项目符合）。它是**渲染演示片的 devDependency**，不进应用运行时、不进安装包，
+   产物是我们自己渲出来的视频文件 —— 所以不违反上面这条红线。别把它装进根目录的 `package.json`。
 
 ## 3. 技术栈与文件地图
 
@@ -56,9 +59,16 @@ src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要�
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
 src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导入导出
                             / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）+ 在跑的 10 个单测
-site/                       官网（静态单页，零依赖）：index.html + latest.json（检查更新的源）
-                            + 真机截图 + download/ 安装包 + 部署说明（site/README.md）
+site/                       官网（静态单页，零运行时依赖）：index.html + latest.json（检查更新的源）
+                            + 真机截图 + perf 曲线片 + 首屏录屏 + 分享图 + download/ 安装包
+                            + 部署说明与待办清单（site/README.md）
+site/movie/                 官网演示片的 Remotion 工程：**独立 package.json / node_modules**（故意不并进主应用）
+                            src/data.ts 是实测数据与出处，重渲染 npm run movie
 scripts/ui-probe/shots.cjs  用探针那套生成官网截图（npm run shots）
+scripts/ui-probe/perf.cjs   打字延迟实测（npm run dev 后 node scripts/ui-probe/perf.cjs 30）——演示片的数据来源
+scripts/ui-probe/og-image.cjs 生成官网分享图 site/assets/og.png（单独设计的卡片，不是截页面）
+scripts/ui-probe/record-demo.cjs 录官网首屏那段真实界面演示（npm run record:demo，含转码；坑见 site/README）
+scripts/site-check.cjs      官网发布数据一致性检查（npm run site:check；-- --deploy 加查部署前必改的三处）
 ```
 
 **数据流**：`content`（markdown 字符串）是唯一真相，但它现在是**去抖后的**（大文档性能，见坑 2）。
@@ -75,6 +85,9 @@ npm run dev                       # 只跑 Vite（改 UI 时够用；改完 CSS 
 npx tsc --noEmit && npm run build # 前端检查
 npm test                          # 解析层单测（node 内置 runner，零依赖；锁 GFM 补丁 + 扩展语法 round-trip）
 npm run shots                     # 重新生成官网截图（需先 npm run dev）
+npm run movie                     # 重渲染官网 perf 演示片（首次要先 cd site/movie && npm install）
+npm run record:demo               # 重录官网首屏的真实界面演示（需先 npm run dev；坑见 site/README.md）
+npm run site:check                # 官网发布数据一致性检查（-- --deploy 加查部署前必须改的三处）
 cd src-tauri && cargo test        # 10 个在跑的 Rust 单测（第 11 个没挂 #[test]，见 6.5.11）
 npm run tauri dev                 # 完整桌面端（需要 cargo 在 PATH：source ~/.cargo/env）
 npm run probe                     # 无头 Chromium 里自查界面（另开一个终端先跑 npm run dev）
@@ -239,6 +252,33 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
     两处配套才成立、下次改样式别拆掉：① `h1~h6` 必须有 `position:relative`，否则角标去钉 `#write` 的左边距；
     ② 颜色走 `--heading-char-color`，该变量在两套主题里都给了值、`content.css:root` 留了回退（用户自写主题不给色也能看）。
     探针有两条断言守着：光标进 h4 时 `::before` 的 `content` 必须是 `h4`、没在光标下的 h3 必须不出角标。
+
+**C（续）2026-10-12 记下的工程性缺口**
+22. ~~**版本号有 5 处、没有任何一致性校验**~~ **已加检查（2026-10-12）**：`package.json`、`src-tauri/tauri.conf.json`、
+    `src-tauri/Cargo.toml`、`site/latest.json`、`site/index.html` 的 `RELEASE.version`，
+    外加 `index.html` 里那份**禁用 JS 时显示的静态兜底值**（`#dl-version/#dl-size/#dl-md5/#dl-size2` 的初始文字）。
+    现在 `npm run site:check`（`scripts/site-check.cjs`，零依赖）一次比对：五处版本、真实包的 MD5 与 MiB、
+    静态兜底值、页面引用的本站文件在不在、`SITE.repo` 配了没有。
+    部署前另跑 `npm run site:check -- --deploy`，它专门盯三处「部署时才能定、没改就上线一定坏」的：
+    `og:image` 相对地址、`latest.json` 的相对 url、`src/App.tsx` 的 `UPDATE_URL` 占位。
+    （2026-10-12 核对：五处当时都是 `0.1.1`，没漂 —— 现在不用靠人记了）
+23. **仍然没有 CI**：`.github` / `.gitee` 都没有，`tsc`、`npm run build`、`npm test`、`cargo test`、`npm run probe`、
+    `site:check` 全靠手动 —— 也就是第 4 节那张命令表其实是「每次要自己想起来」的清单。
+    Gitee 有 Go 流水线，或者退一步用本地 pre-push 钩子；关键是**探针那 87 条是防漂移的主力，却不常跑**。
+24. **官网的待办清单在 `site/README.md` 末尾**（已修/有意不做的都标着），动官网之前先看它，别重新找。
+25. **深色主题下，代码块的头部工具条还是白底**（2026-10-12 录官网演示片时从成片里看到的，
+    第 13 秒那一帧最清楚：整页已经变 `#0d1117`，写着 `mermaid` 的那条语言栏仍是纯白）。
+    我们自己那两条是 `.milkdown-code-block { background: var(--pre-bg) }`（两套主题都给了值）和
+    `.tools { 无背景 }`，所以白底**不是这两条画的**，得先定位到真正的绘制者（怀疑是 Milkdown 组件自带的样式）。
+    站点侧没遮 —— 这是应用观感问题，别用录屏角度把它绕过去。
+26. **编辑器获焦后，正文外面会围一圈黑色 focus ring**（同一批录屏帧里可见：点进正文开始打字之后，
+    `#write` 内容区四周出现 1–2px 黑框；未点击时没有）。Typora 原版是靠 `div:focus,ul:focus{outline:0}` 压掉的
+    （只读参照 `/mnt/d/Typora/resources/style/base-control.css` 里有这条）。
+    我们没压，所以点一下就出现。**别照抄那句一刀切** —— 那会把键盘导航的焦点指示一起干掉；
+    正解是只去掉鼠标/触摸路径的 outline（`:focus:not(:focus-visible)`），键盘的留着。
+    **顺带一条限制**：全站现在 `grep -c tabindex site/index.html` = 0，也就是除了链接、按钮和 `<input>` 之外
+    没有任何东西进得了 Tab 顺序 —— 功能卡标题（`<h3>`）、安装三步骤这些**本来就不该聚焦**，
+    所以这条 focus ring 只在编辑器自己身上；别为了"让 Tab 走完全站"去给装饰性元素加 tabindex。
 
 ## 7. 已知未做（别当 bug）
 

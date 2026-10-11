@@ -10,6 +10,9 @@
     "preview": "vite preview",
     "probe": "node scripts/ui-probe/checks.cjs",
     "shots": "node scripts/ui-probe/shots.cjs",
+    "movie": "npm --prefix site/movie run render && npm --prefix site/movie run poster",
+    "record:demo": "node scripts/ui-probe/record-demo.cjs",
+    "site:check": "node scripts/site-check.cjs",
     "tauri": "tauri",
     "test": "node --test \"test/*.test.ts\""
   },
