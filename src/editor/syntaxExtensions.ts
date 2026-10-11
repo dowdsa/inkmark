@@ -36,7 +36,7 @@ export function subSupTransformer(switches: SyntaxSwitches) {
   return $remark('inkmarkSubSupTransform', () => syntaxRemarkPlugins(switches)[1])
 }
 
-/** 高亮 ==x== → <mark>（Typora 的 mark 样式 base.css 自带） */
+/** 高亮 ==x== → <mark>（样式在 src/styles/content.css 的 mark） */
 export const highlightSchema = $markSchema('mark', () => ({
   inclusive: false,
   parseDOM: [{ tag: 'mark' }],

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 /**
- * 状态栏（参照 resources/window.html 的 footer.ty-footer + style/window.css）：
+ * 状态栏（度量参照 Typora 原版 window.html 的 footer.ty-footer + window.css，那份文件在只读参照目录里）：
  * height 28px、font-size 12px、border-top 1px solid #ddd。
  * 左 = 侧边栏开关（#outline-btn，圆形按钮）+ 仅源码模式显示的「退出源代码模式」；
  * 右 = 「N 词」+ 点击展开的统计面板（分钟／行／词／字符）。文案取自 Panel.json。

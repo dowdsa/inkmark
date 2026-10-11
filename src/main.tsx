@@ -1,6 +1,5 @@
-import './styles/content.css' // 自写的内容层排版（原先来自 Typora 的 base.css）
-import './styles/content.css' // 自写的内容层排版（原先来自 Typora 的 base.css）
-import './styles/chrome.css' // 自写的外壳层（原先来自 Typora 的 base-control.css + window.css）
+import './styles/content.css' // 自写的内容层排版（度量参照 Typora，文件不在仓库里）
+import './styles/chrome.css' // 自写的外壳层
 
 import React from "react";
 import ReactDOM from "react-dom/client";
@@ -32,8 +31,8 @@ class ErrorBoundary extends React.Component<
   }
 }
 
-// 必须在 import App 之后调：base.css / App.css 是 Vite 在模块求值时注入的，
-// 主题 <style> 要排在它们后面才能覆盖 base.css 的默认值
+// 必须在 import App 之后调：content.css / chrome.css / App.css 是 Vite 在模块求值时注入的，
+// 主题 <style> 要排在它们后面才能覆盖默认值
 applyTheme(currentThemeId())
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(

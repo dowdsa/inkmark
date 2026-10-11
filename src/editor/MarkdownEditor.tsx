@@ -671,7 +671,7 @@ function EditorInner({
       .use(codeBlockComponent)
       .use(upload)
   })
-  // id="write"：Typora 的 base.css 与主题的全部排版都挂在 #write 上（选择器是 #write xxx 后代形式）
+  // id="write"：内容层与主题 CSS 的全部排版都挂在 #write 上（选择器是 #write xxx 后代形式），同 Typora 的内容根
   return (
     <div id="write">
       <Milkdown />

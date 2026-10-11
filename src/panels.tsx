@@ -200,7 +200,7 @@ export function AboutPanel() {
         </div>
       </div>
       <p className="preference-item-hint">
-        本项目的界面排版与主题为自写；src/typora/ 仅剩外壳 CSS 待替换（公开分发前的最后一块）。
+        本项目的界面排版、主题与外壳全部自写，不含 Typora 的任何专有资源（细节见「许可与出处」）。
       </p>
     </div>
   )

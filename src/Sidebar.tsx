@@ -359,8 +359,8 @@ export function Sidebar({
         id="typora-sidebar"
         style={{ width: sidebarWidth }}
       >
-        {/* tab 结构照 window.html：占位 + 左「文件」 / 右「大纲」「查找」+ 尾占位。
-            id 必须是 info-panel-tab-file（单数）——window.css 的
+        {/* tab 结构照 Typora 原版 window.html：占位 + 左「文件」/ 右「大纲」「查找」+ 尾占位。
+            id 必须是 info-panel-tab-file（单数）——chrome.css 的
             .active-tab-files #info-panel-tab-file{font-weight:700} 与那条 4px 下划线只认它 */}
         <div className="info-panel-tab-wrapper ty-tab-wrapper">
           <FlexSpacer />

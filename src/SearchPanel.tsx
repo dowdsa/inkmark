@@ -2,10 +2,9 @@ import { useEffect, useRef } from 'react'
 import type { SearchOpts } from './search'
 
 /**
- * 查找/替换面板（Typora 的 #md-searchpanel）。结构和 id/class 尽量照抄 window.html，
- * 这样 window.css 里 `#md-searchpanel`、`.ty-search-panel-row`、`.searchpanel-replace-mode`
- * 以及根上的 `.on-search-panel-open content{top:48px}` 都能直接用。
- * 选项按钮（Aa / 全字 / .*）的样式是我们自己补的（Typora 那几条被它的侧栏变体覆盖了）。
+ * 查找/替换面板（id/class 照抄 Typora 的 #md-searchpanel 与 window.html 的结构）。
+ * 样式全是我们自己写的：外壳底子（.form-control）在 src/styles/chrome.css，
+ * 面板定位/开关/选项按钮在 App.css 的「查找/替换面板」一段。
  */
 export interface SearchPanelProps {
   replaceMode: boolean

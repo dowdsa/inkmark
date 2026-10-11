@@ -1,11 +1,11 @@
 /**
- * 主题系统（对应 Typora 的 ☰ → 主题 / 偏好设置 → 外观）。
+ * 主题系统（对应「主题」菜单 / 偏好设置 → 外观）。
  *
  * Typora 换主题是换一个 <link> 指向 themes/<name>.css；我们用同一个思路：
  * 把主题 CSS 以 `?inline` 取成字符串，写到 head 里唯一一个 <style id="inkmark-theme"> 上。
- * 不能用静态 `import './themes/x.css'`，那样五个主题会各自注入一个 <style>，切不回去。
+ * 不能用静态 `import './styles/theme-x.css'`，那样每个主题会各自注入一个 <style>，切不回去。
  *
- * 前提：这个 <style> 必须晚于 base.css / App.css 注入才生效 —— main.tsx 里放在 `import App` 之后调用。
+ * 前提：这个 <style> 必须晚于 content.css / chrome.css / App.css 注入才生效 —— main.tsx 里放在 `import App` 之后调用。
  */
 // 内容层与主题都自写（src/styles/）—— 公开分发不能再带 Typora 的专有 CSS
 import content from './styles/content.css?inline'

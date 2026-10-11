@@ -963,7 +963,7 @@ export default function App() {
   )
 
   /**
-   * 导出 HTML：正文来自 ProseMirror 序列化（干净的语义 HTML），带样式时内联 base.css + 当前主题。
+   * 导出 HTML：正文来自 ProseMirror 序列化（干净的语义 HTML），带样式时内联 content.css + 当前主题（themeCss()）。
    * 源码模式下编辑器没挂载，拿不到文档，所以那时禁用导出。
    */
   const doExport = useCallback(
