@@ -37,10 +37,12 @@ Tauri 2（Rust 壳）+ React 19 + TypeScript + Vite 8 + Milkdown 7（ProseMirror
 
 ```bash
 npm install                # 装依赖
+npm run hooks:install      # 装 git 钩子（pre-push 会跑许可红线检查；环境重置后要重跑）
 npm run dev                # 只跑 Vite（改 UI 够用；这台机器 file watcher 不生效，改完要重启）
 npm run tauri dev          # 完整桌面端（需要 cargo 在 PATH：source ~/.cargo/env）
 npm run probe              # 无头 Chromium 里的界面行为自查（条数别抄文档，用 grep -c "c.ok(" scripts/ui-probe/checks.cjs 现取）
 npm test                   # 解析层单测（node 内置 runner，零依赖）
+npm run license:check      # 许可红线：依赖许可 + 专有资源路径 + 版权文本
 npx tsc --noEmit           # 前端类型检查
 cd src-tauri && cargo test # 10 个在跑的 Rust 单测
 npm run build:win          # 交叉编译 Windows 安装包 → 自动投递到 D:\临时文件
@@ -60,6 +62,7 @@ npm run site:check -- --deploy   # 部署前：额外拦 og:image / latest.json 
 ```
 
 > 专有资源（Typora 的 CSS/字体/图表库）已在 2026-10-10 全部换成自写代码与 npm 依赖，**本仓库与安装包都可以公开分发**。
+> 这条红线现在有机器看守：`npm run license:check`（`npm run hooks:install` 后每次 `git push` 自动跑）。
 > 唯一还差的部署动作：把 `src/App.tsx` 的 `UPDATE_URL` 指到官网真实的 `latest.json`（现在是占位地址，「检查更新」在部署前不会有结果）。
 > 上面那条 `site:check -- --deploy` 就是专门拦这类「部署时必须一起改」的项的。
 

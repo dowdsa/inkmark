@@ -18,8 +18,17 @@
 1. **文档先行**：改了行为就同步 `docs/`（ROADMAP 的勾选、REGRESSION 的清单、TYPORA_PARITY 的对照表）。
 2. **界面一律对标 Typora**：改 UI 前先读 `docs/TYPORA_PARITY.md`；文案查 `/mnt/d/Typora/resources/locales/zh-Hans.lproj/*.json`，**不要自己意译**；
    没实现的功能**禁用并标注**，不做点了没反应的假按钮。
-3. **许可红线（已拆除）**：原先 `src/typora/` 下的 Typora 专有资源（CSS ~190KB + 字体 ~500KB + 图表库 diagram.min.js ~208KB）
+3. **许可红线（已拆除，且有机器检查了）**：原先 `src/typora/` 下的 Typora 专有资源（CSS ~190KB + 字体 ~500KB + 图表库 diagram.min.js ~208KB）
    已经全部替换为自写代码或 npm 合规依赖，目录已删除。**此仓库现在可以公开分发**。
+   这条过去只靠人记，现在由 `npm run license:check`（`scripts/license-check.cjs`，零依赖）三处卡住：
+   ① 依赖许可（扫两个 lock，分「宽松 / 弱 copyleft / 需登记豁免 / 违规」，并从根 `dependencies` 做可达性分析区分「进安装包」和「只在开发期」；
+   判不出许可的运行时依赖也算违规，兜底顺序是 lock → package.json → LICENSE 正文）；
+   ② 专有资源路径（`src/typora/`、`diagram.min.js`、`*.asar` 回来就报错）；
+   ③ `src/`、`public/` 下源文件里出现 Typora 版权标记/`typora.io`（docs/ 与 AGENTS.md 里提 Typora 是正常的，不扫）。
+   非 OSI 依赖必须在脚本顶部的 `EXCEPTIONS` 里**显式登记理由**才放行 —— 宁可加一行，不要静默放过。
+   **`npm run hooks:install` 把它装成 pre-push 钩子**（换机器/重装环境后要再跑一次；`.git/hooks` 不进版本库）。
+   注意 ②③ 查的是 `git ls-files`（=会分发的东西），**未跟踪的本地文件不在射程内**。
+   三条都做过破坏性自测：塞一个 GPL 运行时依赖、`src/typora/probe.css`、未登记的 `SEE LICENSE IN` 都能被拦下且 `git push` 退出码 1。
    拆除过程分三步（详见过往提交记录）：图表库 → npm 包（flowchart.js + js-sequence-diagrams）；
    内容层排版 + 主题 → 自写 `src/styles/content.css` + `theme-{github,night}.css`；
    外壳 → 自写 `src/styles/chrome.css`（侧栏/tab/文件树/状态栏/下拉菜单/搜索输入框）。
@@ -69,6 +78,9 @@ scripts/ui-probe/perf.cjs   打字延迟实测（npm run dev 后 node scripts/ui
 scripts/ui-probe/og-image.cjs 生成官网分享图 site/assets/og.png（单独设计的卡片，不是截页面）
 scripts/ui-probe/record-demo.cjs 录官网首屏那段真实界面演示（npm run record:demo，含转码；坑见 site/README）
 scripts/site-check.cjs      官网发布数据一致性检查（npm run site:check；-- --deploy 加查部署前必改的三处）
+scripts/license-check.cjs   许可红线机器检查（依赖许可四档 + 可达性分「进安装包/仅开发期」+ 专有资源路径/版权文本）
+scripts/install-hooks.cjs   把 git 钩子装进 .git/hooks（npm run hooks:install；已存在且不同则不覆盖，--force 才覆盖）
+scripts/git-hooks/pre-push  推送前自动跑 license:check —— .git/hooks 不进版本库，所以钩子本体要提交在这里
 ```
 
 **数据流**：`content`（markdown 字符串）是唯一真相，但它现在是**去抖后的**（大文档性能，见坑 2）。
@@ -88,6 +100,8 @@ npm run shots                     # 重新生成官网截图（需先 npm run de
 npm run movie                     # 重渲染官网 perf 演示片（首次要先 cd site/movie && npm install）
 npm run record:demo               # 重录官网首屏的真实界面演示（需先 npm run dev；坑见 site/README.md）
 npm run site:check                # 官网发布数据一致性检查（-- --deploy 加查部署前必须改的三处）
+npm run license:check             # 许可红线机器检查（依赖许可 + 专有资源路径/版权文本），pre-push 会自动跑
+npm run hooks:install             # 装 git 钩子（环境重置后要重跑一次；--force 才覆盖已有钩子）
 cd src-tauri && cargo test        # 10 个在跑的 Rust 单测（第 11 个没挂 #[test]，见 6.5.11）
 npm run tauri dev                 # 完整桌面端（需要 cargo 在 PATH：source ~/.cargo/env）
 npm run probe                     # 无头 Chromium 里自查界面（另开一个终端先跑 npm run dev）
@@ -265,6 +279,8 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
 23. **仍然没有 CI**：`.github` / `.gitee` 都没有，`tsc`、`npm run build`、`npm test`、`cargo test`、`npm run probe`、
     `site:check` 全靠手动 —— 也就是第 4 节那张命令表其实是「每次要自己想起来」的清单。
     Gitee 有 Go 流水线，或者退一步用本地 pre-push 钩子；关键是**探针那 87 条是防漂移的主力，却不常跑**。
+    **2026-10-12 进展**：许可红线那一条已经落成 `npm run license:check` + `npm run hooks:install` 装的 pre-push 钩子
+    （见第 2 节规矩 3），这是本项目第一个机器检查；其余各项仍靠手动，同样的钩子还能继续加。
 24. **官网的待办清单在 `site/README.md` 末尾**（已修/有意不做的都标着），动官网之前先看它，别重新找。
 25. **深色主题下，代码块的头部工具条还是白底**（2026-10-12 录官网演示片时从成片里看到的，
     第 13 秒那一帧最清楚：整页已经变 `#0d1117`，写着 `mermaid` 的那条语言栏仍是纯白）。

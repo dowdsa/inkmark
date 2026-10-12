@@ -12,6 +12,8 @@
     "shots": "node scripts/ui-probe/shots.cjs",
     "movie": "npm --prefix site/movie run render && npm --prefix site/movie run poster",
     "record:demo": "node scripts/ui-probe/record-demo.cjs",
+    "license:check": "node scripts/license-check.cjs",
+    "hooks:install": "node scripts/install-hooks.cjs",
     "site:check": "node scripts/site-check.cjs",
     "tauri": "tauri",
     "test": "node --test \"test/*.test.ts\""

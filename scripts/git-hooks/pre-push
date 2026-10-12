@@ -1,0 +1,11 @@
+#!/bin/sh
+# inkmark 的 pre-push 钩子。由 `npm run hooks:install` 从 scripts/git-hooks/ 拷进 .git/hooks/。
+#
+# 只跑许可红线检查（约 2 秒）。故意不跑 site:check —— 它在没有安装包时按设计会红，
+# 会把所有推送挡住；那一条留在出包流程里手动跑。
+# 紧急绕过（不推荐，红线就是给未来的自己拦事的）：git push --no-verify
+node "$(git rev-parse --show-toplevel)/scripts/license-check.cjs" || {
+  echo ""
+  echo "✗ 推送被 pre-push 钩子拦下：许可红线不通过（见上一段的具体条目）。"
+  exit 1
+}

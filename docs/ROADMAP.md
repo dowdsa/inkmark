@@ -152,6 +152,18 @@ sudo apt update && sudo apt install -y \
 8. **官网部署本身**：`og:image`、`site/latest.json` 的 `url`、`src/App.tsx` 的 `UPDATE_URL` 三处还是占位地址，
    等有真实域名后一起改；改完跑 `npm run site:check -- --deploy` 应当全绿（现在必然红三条，这是设计）。
    详见 `site/README.md`「部署」与「检查更新怎么接」两节
+9. **借鉴 MarkText 的工程实践**（2026-10-12 起，对照他们最近 30 个提交列的清单）：
+   - [x] **许可红线机器检查**（学他们的 `validate-licenses.yml`）：`npm run license:check` + `npm run hooks:install`
+         装的 pre-push 钩子。这是本项目第一个自动化检查，直接治 6.5.23「全靠手动想起来」。
+         三条红线都做过破坏性自测（塞 GPL 依赖 / 放回 `src/typora/` / 未登记的 source-available 包都会被拦）
+   - [ ] 测试按事故命名（他们是 `crash-*.spec.ts`、`issue-5631-*.spec.ts`）：以后每修一个 bug 就往 `test/` 加一个同名文件，
+         而不是只往 REGRESSION 那张 63 项未勾的表里加一行
+   - [ ] 偏好项收进一份 schema（学他们 `preferences/schema.json` 的 type/default/enum）：
+         现在 13 个 `localStorage` 键散在 `App.tsx`，`inkmark.syntax.diagram.v2` 那种换键名救旧用户的补丁就是后果
+   - [ ] 命令表单一真相（学他们 `commands/descriptions.ts`）：治 6.5.17「菜单 id 四处手工对齐」
+   - [ ] 可直接照搬的修法：路径分隔符（`platformPath.ts`，对应 6.5.1）、编码 round-trip 测试（6.5.3）、
+         搜索高亮重渲染后刷新（`Search.refresh()`，对应 6.5.5）、Pandoc 改成先探测再给入口（对应 6.5.15）
+   - 明确不抄：muya 自研引擎、Electron 壳、自绘 frameless 标题栏（见 TECH_STACK 2.2 / 3.2 的论证）
 
 ## 3. 测试策略
 
