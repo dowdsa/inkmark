@@ -60,7 +60,8 @@ src/editor/MarkdownEditor.tsx  Milkdown 装配 + 查找装饰器 + 专注/打字
 src/editor/SourceEditor.tsx    CodeMirror 源码模式（含 @codemirror/search）
 src/editor/syntaxExtensions.ts  Markdown 扩展语法的界面/渲染侧（schema、KaTeX node view、图表 widget）
 src/editor/syntaxRemark.ts     同上但只管 remark/mdast 层 —— **刻意浏览器无关**，所以单测能直接跑它
-test/parse.test.ts             解析层单测（node 内置 runner，npm test）：语法开关 round-trip + GFM 单波浪线补丁
+test/*.test.ts               单测（node 内置 runner，npm test）：parse=语法开关 round-trip + GFM 单波浪线补丁；
+                            path-separators=按事故命名的 Windows 分隔符回归锁（6.5.1）
 src/editor/taskCheckbox.ts     任务列表勾选框（widget 装饰器，state field 增量映射）
 src/export.ts                  导出 HTML 的装配：把公式/图表渲染进导出文件 + 内联 KaTeX 样式（抄 MarkText 思路）
 src/types/                     本地 d.ts 覆盖（micromark-extension-mark / mdast-util-mark 没有可用类型）
@@ -95,7 +96,7 @@ Milkdown 变化 → `changeNotifyPlugin`（O(1) 通知）→ 去抖序列化 →
 npm install                       # 依赖（node_modules 曾被环境重置，装不上先看这个）
 npm run dev                       # 只跑 Vite（改 UI 时够用；改完 CSS 记得重启，见坑 6）
 npx tsc --noEmit && npm run build # 前端检查
-npm test                          # 解析层单测（node 内置 runner，零依赖；锁 GFM 补丁 + 扩展语法 round-trip）
+npm test                          # 单测（node 内置 runner，零依赖；解析层 round-trip + GFM 补丁 + 路径分隔符回归）
 npm run shots                     # 重新生成官网截图（需先 npm run dev）
 npm run movie                     # 重渲染官网 perf 演示片（首次要先 cd site/movie && npm install）
 npm run record:demo               # 重录官网首屏的真实界面演示（需先 npm run dev；坑见 site/README.md）
@@ -160,7 +161,11 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
     正解在 `syntaxExtensions.ts` 的 `parseDiagramSvg`：XML 失败就按 `text/html` 再解析一次取 `<svg>`，
     并摘掉 `<script>` 再入文档。**另一个连带教训**：那条解析失败的路径当时直接 `return`，没撤 4 秒看门狗，
     结果用户看到的永远是「图表渲染超时」，真因被盖掉——**任何提前 return 的分支都要撤自己的定时器**。
-11. **这台机器上 playwright 没了**（`~/.npm/_npx` 和 `~/.cache/ms-playwright` 都被重置，`npm run probe` 跑不起来）。
+11. **路径一律走 `src/paths.ts`，别手写比较或拼接**（2026-10-12 立的规矩，起因见 6.5.1）：
+    比较用 `samePath(a,b)`、判后代用 `isSameOrInside(child,parent)`、接一段名字用 `joinPath(dir,name)`。
+    `basename`/`dirname` 两种分隔符都认，但**后端返回的是原生分隔符**（Windows 是 `\`），
+    所以 `a === b`、`a + '/' + name`、`startsWith(x + '/')` 这三种写法在 Windows 上一定会错（本地测不出来）。
+12. **这台机器上 playwright 没了**（`~/.npm/_npx` 和 `~/.cache/ms-playwright` 都被重置，`npm run probe` 跑不起来）。
     临时验 UI 的零依赖办法：`google-chrome --headless=new --remote-debugging-port=9333 --user-data-dir=/tmp/... --proxy-server=direct://`
     + Node 自带 WebSocket 说 CDP（`Target.createTarget` → `Target.attachToTarget{flatten:true}` → `Runtime.evaluate`）。
     **别用 `--dump-dom` 验异步渲染**：它在 load 事件就返回，setTimeout 里的东西全丢；
@@ -174,9 +179,18 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
 > **2026-10-11 复核过全部行号**（此后 lib.rs 因加了 `check_update`/`watch_file` 等命令，行号比旧记录偏了 40~90 行；改代码时以当前文件为准）。
 
 **A. 会丢数据或写坏文件（优先）**
-1. **侧栏拖拽移动 / 重命名的路径判断只认 `/`**（`src/Sidebar.tsx:126`、`:287` 用 `startsWith(dragging + '/')`；
-   `src-tauri/src/lib.rs:394` 的兜底路径硬编码 `/nonexistent`）。Windows 安装包已经在发，
-   树里的路径是反斜杠时「不能拖进自己的子目录」这条守卫会失效。`src/paths.ts` 本身两种分隔符都认，问题在这几处手写比较。
+1. ~~**侧栏拖拽移动 / 重命名的路径判断只认 `/`**~~ **已修（2026-10-12）**，而且**比记录的严重得多**：
+   根因不在那几处 `startsWith`，在 `src/paths.ts` 的 `dirname()` —— 它把返回值统一成 `/` 风格，
+   而 Rust 的 `read_dir_tree` 用 `to_string_lossy()` 返回**原生** `\`。于是 Windows 上
+   `dirname(树里的项) === 目录本身` 永远为假，连带：
+   **① 侧栏文件树顶层直接是空的**（`childrenOf` 一条都匹配不上，比"守卫失效"严重）、
+   ② `loadTree` 去掉旧一层的过滤失效 → 节点重复累加、
+   ③ 拖拽的「不能拖进自己/后代」守卫形同没有、
+   ④ 重命名/移动后 `pathRef` 是 `/` 风格而树里还是 `\` 风格 → 同一个文件能开成两个标签。
+   修法按 MarkText 的路子（#5689 比较侧、#5691 源头侧）：`dirname` 改成**保持输入自己的分隔符风格**，
+   新增 `sep / samePath / isSameOrInside / joinPath`，所有比较走 `samePath`、所有拼一段名字走 `joinPath`；
+   `lib.rs` 的 `get_recent_files` 也不再兜底成硬编码 `/nonexistent`（拿不到配置目录就返回空列表）。
+   **回归锁在 `test/path-separators.test.ts`（按事故命名，含 ①② 三个现场）**——POSIX 路径的行为逐条与旧实现等价。
 2. **`write_file` 的临时文件名是固定的 `{path}.inkmark-tmp`**（`lib.rs:107`）。同一文件并发保存会互相踩；
    Windows 上目标被别的程序锁住时 rename 直接失败。
 3. **读进去是 GB18030、写出来永远是 UTF-8**（`read_file` `lib.rs:84` vs `write_file` `lib.rs:106`），BOM 也会被吃掉：

@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Outline } from './Outline'
-import { basename, dirname } from './paths'
+import { basename, dirname, isSameOrInside, samePath } from './paths'
 import type { FileNode, SearchHit } from './ipc'
 
 /**
@@ -102,7 +102,7 @@ function TreeNode({
   const { renaming, commitRename, cancelRename, dragging, dragOver, setDragging, setDragOver, dropInto } = useTree()
   return (
     <div
-      className={`file-library-node file-tree-node ${activePath === node.path ? 'active' : ''} ${dragOver === node.path ? 'drag-over' : ''}`}
+      className={`file-library-node file-tree-node ${activePath != null && samePath(activePath, node.path) ? 'active' : ''} ${dragOver === node.path ? 'drag-over' : ''}`}
       data-path={node.path}
       data-has-sub={node.has_sub}
       tabIndex={-1}
@@ -122,8 +122,8 @@ function TreeNode({
         }}
         onDragOver={(e) => {
           // 目录：拖进去；文件：落到它旁边（所在目录）。目录不能拖进自己/后代
-          if (!dragging || dragging === node.path) return
-          if (node.is_dir && node.path.startsWith(dragging + '/')) return
+          if (!dragging || samePath(dragging, node.path)) return
+          if (node.is_dir && isSameOrInside(node.path, dragging)) return
           e.preventDefault()
           e.stopPropagation()
           e.dataTransfer.dropEffect = 'move'
@@ -283,8 +283,8 @@ export function Sidebar({
     const src = dragging
     setDragging(null)
     setDragOver(null)
-    if (!src || dirname(src) === targetDir) return
-    if (targetDir.startsWith(src + '/')) return // 目录不能拖进自己/后代
+    if (!src || samePath(dirname(src), targetDir)) return
+    if (isSameOrInside(targetDir, src)) return // 目录不能拖进自己/后代
     void onMove(src, targetDir).catch(() => {}) // 错误条由 App 弹
   }
 
@@ -316,7 +316,7 @@ export function Sidebar({
   }, [menuOpen])
 
   const childrenOf = (parent: string): FileNode[] =>
-    tree.filter((n) => n.path !== parent && dirname(n.path) === parent)
+    tree.filter((n) => !samePath(n.path, parent) && samePath(dirname(n.path), parent))
 
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault()

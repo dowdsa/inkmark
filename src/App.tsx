@@ -18,7 +18,7 @@ import { Statusbar } from './Statusbar'
 import { QuickOpen } from './QuickOpen'
 import { Tabbar, type TabInfo } from './Tabbar'
 import type { SyntaxSwitches } from './editor/syntaxExtensions'
-import { basename, dirname, relativePath } from './paths'
+import { basename, dirname, joinPath, relativePath, samePath } from './paths'
 import {
   clearSnapshot,
   copyImage,
@@ -383,7 +383,7 @@ export default function App() {
       const nodes = await readDirTree(dir)
       // 只读一层进树，不改「当前文件夹」——懒加载子目录时 folder 必须留在原处，
       // 否则顶层过滤会只剩刚展开的子目录内容
-      setTree((prev) => [...prev.filter((n) => dirname(n.path) !== dir), ...nodes])
+      setTree((prev) => [...prev.filter((n) => !samePath(dirname(n.path), dir)), ...nodes])
     } catch (e) {
       showError(e)
     } finally {
@@ -400,7 +400,7 @@ export default function App() {
           next.delete(path)
         } else {
           next.add(path)
-          if (!tree.some((n) => dirname(n.path) === path)) void loadTree(path)
+          if (!tree.some((n) => samePath(dirname(n.path), path))) void loadTree(path)
         }
         return next
       })
@@ -427,14 +427,14 @@ export default function App() {
     async (oldPath: string, newName: string) => {
       const trimmed = newName.trim()
       if (!trimmed || trimmed === basename(oldPath)) return
-      const newPath = `${dirname(oldPath)}/${trimmed}`
+      const newPath = joinPath(dirname(oldPath), trimmed)
       try {
         await renamePath(oldPath, newPath)
       } catch (e) {
         showError(e)
         throw e // 抛回给 Sidebar：留住编辑态让用户换个名
       }
-      if (pathRef.current === oldPath) {
+      if (pathRef.current != null && samePath(pathRef.current, oldPath)) {
         pathRef.current = newPath
         setDoc((d) => ({ ...d, path: newPath }))
         await pushRecentFile(newPath)
@@ -447,20 +447,20 @@ export default function App() {
   /** 侧栏「拖拽移动」：跨目录移动（rename 的广义形式）+ 刷新两侧目录 */
   const moveTreePath = useCallback(
     async (path: string, targetDir: string) => {
-      const newPath = `${targetDir}/${basename(path)}`
+      const newPath = joinPath(targetDir, basename(path))
       try {
         await renamePath(path, newPath)
       } catch (e) {
         showError(e)
         throw e
       }
-      if (pathRef.current === path) {
+      if (pathRef.current != null && samePath(pathRef.current, path)) {
         pathRef.current = newPath
         setDoc((d) => ({ ...d, path: newPath }))
         await pushRecentFile(newPath)
       }
       await loadTree(dirname(path))
-      if (dirname(path) !== targetDir) await loadTree(targetDir)
+      if (!samePath(dirname(path), targetDir)) await loadTree(targetDir)
     },
     [loadTree, showError],
   )
@@ -625,7 +625,7 @@ export default function App() {
   /** 在新 tab 打开文件；已打开就切过去 */
   const openInTab = useCallback(
     async (path: string) => {
-      const existing = tabsRef.current.find((t) => t.path === path)
+      const existing = tabsRef.current.find((t) => t.path != null && samePath(t.path, path))
       if (existing) {
         await switchTab(existing.id)
         return
@@ -855,7 +855,7 @@ export default function App() {
         const md = await importPandoc(format, src)
         const target = await saveFileDialog(
           undefined,
-          `${dirname(src)}/${basename(src).replace(/\.[^.]+$/, '')}.md`,
+          joinPath(dirname(src), basename(src).replace(/\.[^.]+$/, '') + '.md'),
         )
         if (!target) return
         selfWriteAtRef.current = Date.now()

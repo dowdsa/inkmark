@@ -391,7 +391,13 @@ fn read_recent(path: &PathBuf) -> Vec<String> {
 
 #[tauri::command]
 fn get_recent_files(app: tauri::AppHandle) -> Vec<String> {
-    read_recent(&recent_file_path(&app).unwrap_or_else(|_| PathBuf::from("/nonexistent")))
+    // 拿不到配置目录就当没有最近文件。以前这里兜底成硬编码的 /nonexistent ——
+    // 那是条 Unix 味的假路径，Windows 上同样不存在，但读不出东西的原因看起来像「文件没了」，
+    // 真出问题时（配置目录被拒）会被静默当成空列表，不如直接分支写清楚。
+    match recent_file_path(&app) {
+        Ok(file) => read_recent(&file),
+        Err(_) => Vec::new(),
+    }
 }
 
 #[tauri::command]
