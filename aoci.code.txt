@@ -3,7 +3,7 @@
 ===/<repository>/===
 .gitattributes[CG3T]: F:统一 LF 行尾，各平台检出字节一致（AOCI 基线按原始字节） | R:- | A:- | S:AOCI 基线比对原始字节，缺它 Windows 的 autocrlf 会把整棵树标脏
 .gitignore[CG5T]: F:忽略 node_modules/dist/target、.aoci 运行时、.pi/mcp.json 等宿主配置与非提交产物 | R:code:src-tauri/.gitignore | A:- | S:.aoci 正式资产（aoci.txt/meta/code）不能进忽略表；site/download/*.exe 不提交
-AGENTS.md[CG8L]: F:项目记忆：约定/文件地图/命令/坑/已知未做 + AOCI 索引使用说明 | R:code:docs/ROADMAP.md,code:docs/REGRESSION.md,code:docs/TECH_STACK.md,code:docs/TYPORA_PARITY.md,code:docs/BUILD.md | A:- | S:改行为要同步 docs（文档先行）；界面以 TYPORA_PARITY 为唯一权威；aoci 区块由 init 追加勿手改
+AGENTS.md[CG8L]: F:项目记忆：约定/文件地图/命令/坑/已知未做 + AOCI 索引使用说明 | R:code:docs/ROADMAP.md,code:docs/REGRESSION.md,code:docs/TECH_STACK.md,code:docs/TYPORA_PARITY.md,code:docs/BUILD.md | A:- | S:改行为要同步 docs（文档先行）；界面以 TYPORA_PARITY 为唯一权威；aoci 区块由 init 追加勿手改；6.5 节记录已知 bug 的已修/未修状态与根因，改前先看
 README.md[CG5T]: F:项目简介：功能清单、性能数据、技术栈、开发/测试命令、文档索引、许可 | R:code:docs/ROADMAP.md,code:docs/TECH_STACK.md | A:- | S:-
 index.html[EV3T]: F:Vite 应用入口 HTML：挂 #root 并加载 /src/main.tsx | R:code:src/main.tsx | A:- | S:-
 package.json[FV8T]: F:主应用清单：依赖（Milkdown/CodeMirror/KaTeX/mermaid）、脚本（dev/build/probe/test/shots/movie）与版本号 | R:code:src-tauri/Cargo.toml,code:src-tauri/tauri.conf.json | A:- | S:版本号 5 处同步：package.json/tauri.conf.json/Cargo.toml/site/latest.json/site/index.html，site:check 检查
@@ -36,7 +36,7 @@ main.rs[EG6T]: F:进程入口：调 inkmark_lib::run()，Windows release 关控�
 menu.rs[EU8L]: F:构建 7 个系统原生菜单（文件/编辑/段落/格式/视图/主题/帮助）与 update_menu 的状态同步（勾选/可用/最近文件/主题列表） | R:code:src-tauri/src/lib.rs,code:src/App.tsx | A:build_menu,update_menu,MenuState | S:菜单 id 必须与 App.tsx 的 onMenu switch 对齐（id 是动作名不是文案）；主题列表在启动时扫目录写进菜单
 
 ===/<repository>/src/===
-App.css[CU7L]: F:自写外壳与组件样式：侧栏、标签条、弹窗、查找面板、代码块工具条、右键菜单、快速打开 | R:code:src/styles/chrome.css,code:src/styles/content.css,code:src/styles/theme-github.css,code:src/styles/theme-night.css | A:- | S:.pref-row/.mermaid-diagram 等有重复选择器，改样式要改后面那份；打印隐藏面板靠 .printing 前缀
+App.css[CU7L]: F:自写外壳与组件样式：侧栏、标签条、弹窗、查找面板、代码块工具条、右键菜单、快速打开 | R:code:src/styles/chrome.css,code:src/styles/content.css,code:src/styles/theme-github.css,code:src/styles/theme-night.css | A:- | S:.pref-row/.mermaid-diagram 等有重复选择器，改样式要改后面那份；打印隐藏面板靠 .printing 前缀；编辑器获焦黑框靠 .milkdown .ProseMirror:focus{outline:none} 压掉（contenteditable 鼠标也匹配 :focus-visible）
 App.tsx[AU9L]: F:唯一状态中枢：多标签文档、模式、侧栏、文件树、查找替换、菜单分发、窗口事件、更新检查 | R:code:src/editor/MarkdownEditor.tsx,code:src/editor/SourceEditor.tsx,code:src/ipc/index.ts,code:src/theme.ts,code:src/export.ts | A:App | S:保存/关窗/切模式/切 tab 前必须 freshMarkdown() flush 去抖序列化；换文档用 setEditorKey 重挂编辑器；多标签非当前态收在 stashRef；未保存守卫已由多标签取代
 Outline.tsx[AU5T]: F:大纲面板：parseHeadings 解析标题（跳过代码围栏）与 Outline 组件 | R:code:src/Sidebar.tsx | A:parseHeadings,Outline | S:parseHeadings 同时被源码模式跳转复用（行号一致）
 QuickOpen.tsx[AU6S]: F:Ctrl+P 快速打开面板：子序列模糊匹配（文件名优先）、↑↓ 选择、Enter 打开、Esc 关闭 | R:code:src/App.tsx | A:QuickOpen | S:目录匹配比文件名匹配罚 1000 分；最多显示 12 行
@@ -69,7 +69,7 @@ index.ts[IG6M]: F:Tauri IPC 封装层：文件/快照/对话框/主题/图片/�
 BUILD.md[CG4T]: F:构建说明：Linux 本机 tauri dev 与 Windows 交叉编译（cargo-xwin/nsis/llvm+clang） | R:code:package.json,code:src-tauri/Cargo.toml | A:- | S:交叉编译需把 makensis 软链为 makensis.exe（bundler 硬编码）
 PRD.md[CG5T]: F:产品需求：P0 核心编辑闭环、二期功能（主题/导出/公式/搜索/多标签）与明确不做清单 | R:code:docs/ROADMAP.md | A:- | S:-
 REGRESSION.md[CG5S]: F:回归清单：机器检查命令 + 人工项（中文 IME、新功能、保存可靠性、性能） | R:code:docs/BUILD.md,code:docs/TYPORA_PARITY.md | A:- | S:中文 IME 只能人工测；升级 Milkdown/ProseMirror/CodeMirror/Tauri 后按清单重跑
-ROADMAP.md[CG5M]: F:开发计划与进度勾选：已完成里程碑、下一步（人工验收）、测试策略与风险 | R:code:docs/PRD.md,code:docs/TECH_STACK.md | A:- | S:-
+ROADMAP.md[CG5M]: F:开发计划与进度勾选：已完成里程碑、下一步（人工验收）、测试策略与风险 | R:code:docs/PRD.md,code:docs/TECH_STACK.md | A:- | S:第 7 项两个观感问题：focus ring 已修（2026-10-12），代码块语言栏白底（6.5.25）仍未定位
 TECH_STACK.md[CG6M]: F:技术选型与关键实现：IME、大文档性能、粘贴图片、源码模式、扩展语法分层、图表、导出、监听 | R:code:src/editor/MarkdownEditor.tsx,code:src/editor/syntaxRemark.ts,code:src/styles/chrome.css | A:- | S:3.2 记了实测分解（81% 是浏览器排版）与为何不搬 Muya 的 partialRender
 TYPORA_PARITY.md[CG6M]: F:界面对照表（唯一权威）：外壳结构、尺寸颜色、按钮布局、历史差距、迭代顺序 | R:code:src/styles/chrome.css,code:src/App.css | A:- | S:改界面前先读它；第 4 节是历史快照（差距均已落地），当前进度看 ROADMAP
 
@@ -83,7 +83,7 @@ site-check.cjs[XQ6S]: F:官网一致性检查：五处版本号、安装包 MD5/
 
 ===/<repository>/scripts/ui-probe/===
 README.md[CG4T]: F:探针说明：用法、环境前提、四个必踩的桩坑 | R:code:scripts/ui-probe/harness.cjs,code:scripts/ui-probe/checks.cjs | A:- | S:-
-checks.cjs[TQ8L]: F:界面自查断言（80+ 条）：菜单→动作、查找替换、导出路径、多标签、图表、安全（HTML 注入不执行） | R:code:scripts/ui-probe/harness.cjs,code:scripts/ui-probe/demo.md,code:src/App.tsx | A:- | S:需要先 npm run dev；catch 里要 c.ok 记失败（finally 的 process.exit 会吞异常）
+checks.cjs[TQ8L]: F:界面自查断言（含编辑器 focus ring 回归）：菜单→动作、查找替换、导出路径、多标签、图表、安全 | R:code:scripts/ui-probe/harness.cjs,code:scripts/ui-probe/demo.md,code:src/App.tsx | A:- | S:需要先 npm run dev；catch 里要 c.ok 记失败（finally 的 process.exit 会吞异常）
 demo.md[TQ3T]: F:自查用示例文档：标题层级/列表/表格/代码块/公式/图表围栏（不是截图素材） | R:code:scripts/ui-probe/checks.cjs | A:- | S:改内容要重跑 probe（断言依赖文本）
 harness.cjs[TQ7S]: F:探针公共层：启动无头 Chromium、给 Tauri IPC 打桩（事件/文件/对话框）、loadDemo 与断言助手 | R:code:scripts/ui-probe/checks.cjs,code:scripts/ui-probe/demo.md | A:openApp,checker,demoDoc,stubScript | S:loadDemo 用唯一假路径（多标签后打开已打开文件=切换不重载）；write_file 写进内存文件表供 read_file 读回
 og-image.cjs[XV4S]: F:生成官网社交分享图 og:image（1200×630 PNG）到 site/assets/og.png，离线渲染 | R:code:site/index.html | A:- | S:构图改 OG_HTML；配色照抄 site/index.html 的 :root
@@ -93,7 +93,7 @@ shots.cjs[XV5S]: F:官网截图生成器：用专门的展示文档拍浅/深色
 
 ===/<repository>/site/===
 README.md[CG5S]: F:官网部署说明：目录结构、本地预览、三种部署方式、下载地址怎么配、截图怎么更新 | R:code:site/index.html,code:scripts/ui-probe/shots.cjs | A:- | S:出包后同步 RELEASE 的 version/size/md5/url
-index.html[OU8L]: F:官网单页（暗色玻璃拟态）：首屏下载/徽章、6 个亮点卡、性能数字、主题、全部功能、安装与动画 | R:code:site/latest.json,code:src/App.tsx | A:- | S:末尾 RELEASE/SITE 常量是部署时唯一要改的地方；site:check 校验版本/MD5/兜底值
+index.html[OU8L]: F:官网单页（暗色玻璃拟态）：首屏下载/徽章、6 个亮点卡、性能数字、主题、全部功能、安装与动画 | R:code:site/latest.json,code:src/App.tsx | A:- | S:末尾 RELEASE/SITE 常量是部署时唯一要改的地方；site:check 校验版本/MD5/兜底值；当前包 5.37 MiB md5 ecb407e189f0addd00ed1f14e44cc19c
 latest.json[OV3T]: F:应用检查更新读的清单：version、url、notes | R:code:site/index.html | A:- | S:出包同步 version 与 url；部署时换绝对地址
 
 ===/<repository>/site/download/===
