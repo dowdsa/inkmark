@@ -14,10 +14,6 @@ function clamp(z: number): number {
   return Math.min(3, Math.max(0.5, z))
 }
 
-export function zoomLevel(): number {
-  return current
-}
-
 function apply(z: number): void {
   current = clamp(z)
   localStorage.setItem(ZOOM_KEY, String(current))

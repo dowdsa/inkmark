@@ -84,9 +84,39 @@ export interface Match {
 interface SearchState {
   opts: SearchOpts | null
   current: number
+  matches: Match[]
+  decos: DecorationSet
+}
+
+interface SearchMeta {
+  opts?: SearchOpts
+  current?: number
+  /** 查询/选项变化时可直接带上已算好的匹配，避免 apply 里再扫一遍 */
+  matches?: Match[]
 }
 
 const searchKey = new PluginKey<SearchState>('inkmarkSearch')
+
+function buildDecos(doc: PMNode, matches: Match[], current: number): DecorationSet {
+  if (!matches.length) return DecorationSet.empty
+  const decos = matches.map((m, i) =>
+    Decoration.inline(m.from, m.to, {
+      class: i === current ? 'md-search-hit md-search-select' : 'md-search-hit',
+    }),
+  )
+  return DecorationSet.create(doc, decos)
+}
+
+function makeSearchState(
+  doc: PMNode,
+  opts: SearchOpts,
+  current = 0,
+  knownMatches?: Match[],
+): SearchState {
+  const matches = knownMatches ?? (opts.query ? findInDoc(doc, opts) : [])
+  const cur = matches.length ? Math.min(Math.max(current, 0), matches.length - 1) : -1
+  return { opts, current: cur, matches, decos: buildDecos(doc, matches, cur) }
+}
 
 /** 把一个文本块摊平成纯文本 + 每个字符对应的 doc 位置 */
 function blockText(node: PMNode, pos: number): { text: string; map: number[] } {
@@ -122,7 +152,14 @@ function findInDoc(doc: PMNode, opts: SearchOpts): Match[] {
 }
 
 function searchState(state: EditorState): SearchState {
-  return searchKey.getState(state) ?? { opts: null, current: 0 }
+  return (
+    searchKey.getState(state) ?? {
+      opts: null,
+      current: 0,
+      matches: [],
+      decos: DecorationSet.empty,
+    }
+  )
 }
 
 /** 把查找条件写进插件状态（触发重算高亮），返回匹配数 */
@@ -132,9 +169,77 @@ function applySearch(view: EditorView, opts: SearchOpts): number {
     view.state.tr.setMeta(searchKey, {
       opts,
       current: matches.length ? 0 : -1,
-    } as SearchState),
+      matches,
+    } as SearchMeta),
   )
   return matches.length
+}
+
+/** 文档变化时增量更新匹配：只重扫被改到的文本块，其他块的位置跟着 mapping 平移，
+    避免查找面板开着时每键都全量扫整篇文档 */
+function updateSearchOnDocChange(
+  prev: SearchState,
+  tr: import('@milkdown/kit/prose/state').Transaction,
+  newDoc: PMNode,
+): SearchState {
+  const opts = prev.opts
+  if (!opts?.query) return prev
+  const maps = tr.mapping.maps
+  const ranges: Array<[number, number]> = []
+  for (let i = 0; i < maps.length; i++) {
+    maps[i].forEach((_oS, _oE, nS, nE) => {
+      let from = nS
+      let to = nE
+      for (let j = i + 1; j < maps.length; j++) {
+        from = maps[j].map(from, -1)
+        to = maps[j].map(to, 1)
+      }
+      ranges.push([from, to])
+    })
+  }
+  const size = newDoc.content.size
+  const affected: Array<[number, number]> = []
+  const seenBlocks = new Set<number>()
+  for (const [rawFrom, rawTo] of ranges) {
+    const from = Math.max(0, Math.min(rawFrom, size))
+    const to = Math.max(0, Math.min(Math.max(rawTo, rawFrom), size))
+    newDoc.nodesBetween(Math.max(0, from - 1), Math.min(size, to + 1), (node, pos) => {
+      if (node.isTextblock) {
+        if (!seenBlocks.has(pos)) {
+          seenBlocks.add(pos)
+          affected.push([pos, pos + node.nodeSize])
+        }
+        return false
+      }
+      return true
+    })
+  }
+  const kept: Match[] = []
+  for (const m of prev.matches) {
+    const a = tr.mapping.mapResult(m.from, 1)
+    const b = tr.mapping.mapResult(m.to, -1)
+    if (a.deleted || b.deleted || a.pos >= b.pos) continue
+    if (affected.some(([f, t]) => a.pos < t && b.pos > f)) continue
+    kept.push({ from: a.pos, to: b.pos })
+  }
+  for (const [f, t] of affected) {
+    newDoc.nodesBetween(f, t, (node, pos) => {
+      if (!node.isTextblock) return true
+      const { text, map } = blockText(node, pos)
+      for (const m of findMatchesInText(text, opts)) {
+        kept.push({ from: map[m.start], to: map[m.end - 1] + 1 })
+      }
+      return false
+    })
+  }
+  kept.sort((x, y) => x.from - y.from || x.to - y.to)
+  const matches = kept.filter(
+    (m, i) => i === 0 || m.from !== kept[i - 1].from || m.to !== kept[i - 1].to,
+  )
+  const cur = matches.length
+    ? Math.min(Math.max(prev.current, 0), matches.length - 1)
+    : -1
+  return { opts, current: cur, matches, decos: buildDecos(newDoc, matches, cur) }
 }
 
 const searchPlugin = $prose(
@@ -142,23 +247,36 @@ const searchPlugin = $prose(
     new Plugin<SearchState>({
       key: searchKey,
       state: {
-        init: () => ({ opts: null, current: 0 }),
-        apply: (tr, prev) => {
-          const meta = tr.getMeta(searchKey) as SearchState | undefined
-          return meta ?? prev
+        init: () => ({
+          opts: null,
+          current: 0,
+          matches: [],
+          decos: DecorationSet.empty,
+        }),
+        apply: (tr, prev, _old, newState) => {
+          const meta = tr.getMeta(searchKey) as SearchMeta | undefined
+          if (meta) {
+            if (meta.opts) {
+              return makeSearchState(newState.doc, meta.opts, meta.current ?? 0, meta.matches)
+            }
+            if (meta.current != null) {
+              const cur = prev.matches.length
+                ? Math.min(Math.max(meta.current, 0), prev.matches.length - 1)
+                : -1
+              return {
+                ...prev,
+                current: cur,
+                decos: buildDecos(newState.doc, prev.matches, cur),
+              }
+            }
+          }
+          if (tr.docChanged) return updateSearchOnDocChange(prev, tr, newState.doc)
+          return prev
         },
       },
       props: {
         decorations(state) {
-          const { opts, current } = searchState(state)
-          if (!opts?.query) return null
-          const matches = findInDoc(state.doc, opts)
-          const decos = matches.map((m, i) =>
-            Decoration.inline(m.from, m.to, {
-              class: i === current ? 'md-search-hit md-search-select' : 'md-search-hit',
-            }),
-          )
-          return decos.length ? DecorationSet.create(state.doc, decos) : null
+          return searchState(state).decos
         },
       },
     }),
@@ -487,19 +605,27 @@ function EditorInner({
       findNext(backwards) {
         const view = getView()
         if (!view) return
-        const { opts } = searchState(view.state)
-        if (!opts?.query) return
-        const matches = findInDoc(view.state.doc, opts)
-        if (!matches.length) return
+        const { opts, matches } = searchState(view.state)
+        if (!opts?.query || !matches.length) return
         const head = view.state.selection.from
-        let idx = backwards
-          ? matches.map((m) => m.from).filter((p) => p < head).pop() ?? matches[matches.length - 1].from
-          : matches.find((m) => m.from > head)?.from ?? matches[0].from
-        const i = matches.findIndex((m) => m.from === idx)
-        const m = matches[i < 0 ? 0 : i]
+        let i: number
+        if (backwards) {
+          i = -1
+          for (let k = matches.length - 1; k >= 0; k--) {
+            if (matches[k].from < head) {
+              i = k
+              break
+            }
+          }
+          if (i < 0) i = matches.length - 1
+        } else {
+          i = matches.findIndex((m) => m.from > head)
+          if (i < 0) i = 0
+        }
+        const m = matches[i]
         view.dispatch(
           view.state.tr
-            .setMeta(searchKey, { opts, current: i < 0 ? 0 : i } as SearchState)
+            .setMeta(searchKey, { current: i } as SearchMeta)
             .setSelection(TextSelection.create(view.state.doc, m.from, m.to))
             .scrollIntoView(),
         )
@@ -508,9 +634,8 @@ function EditorInner({
       replaceCurrent(replacement) {
         const view = getView()
         if (!view) return
-        const { opts } = searchState(view.state)
+        const { opts, matches } = searchState(view.state)
         if (!opts?.query) return
-        const matches = findInDoc(view.state.doc, opts)
         const { from, to } = view.state.selection
         const hit = matches.find((m) => m.from === from && m.to === to) ?? matches[0]
         if (!hit) return
@@ -520,9 +645,8 @@ function EditorInner({
       replaceAllMatches(replacement) {
         const view = getView()
         if (!view) return
-        const { opts } = searchState(view.state)
+        const { opts, matches } = searchState(view.state)
         if (!opts?.query) return
-        const matches = findInDoc(view.state.doc, opts)
         // 从后往前替换，前面的位置才不会被顶掉
         const tr = view.state.tr
         for (const m of [...matches].reverse()) tr.insertText(replacement, m.from, m.to)

@@ -57,6 +57,7 @@ interface SidebarProps {
   /** 侧栏「查找」tab 的全局搜索（文件夹内全文搜索） */
   searchQuery: string
   searchHits: SearchHit[]
+  searchTruncated: boolean
   onSearch: (q: string) => void
   onOpenHit: (hit: SearchHit) => void
 }
@@ -265,6 +266,7 @@ export function Sidebar({
   busy,
   searchQuery,
   searchHits,
+  searchTruncated,
   onSearch,
   onOpenHit,
 }: SidebarProps) {
@@ -393,11 +395,11 @@ export function Sidebar({
                 <div className="empty-file-placehoder">加载中</div>
               ) : (
                 <>
-                  {tree.filter((n) => dirname(n.path) === folder).length === 0 && (
+                  {tree.filter((n) => samePath(dirname(n.path), folder)).length === 0 && (
                     <div className="empty-file-placehoder">没有文件</div>
                   )}
                   {tree
-                    .filter((n) => dirname(n.path) === folder)
+                    .filter((n) => samePath(dirname(n.path), folder))
                     .map((n) => (
                       <TreeNode
                         key={n.path}
@@ -441,19 +443,24 @@ export function Sidebar({
                 ) : searchHits.length === 0 ? (
                   <div className="empty-file-placehoder">没有匹配的文件</div>
                 ) : (
-                  searchHits.map((h, i) => (
-                    <div
-                      key={`${h.path}:${h.line}:${i}`}
-                      className="ty-search-item"
-                      onClick={() => onOpenHit(h)}
-                    >
-                      <div className="ty-search-item-summary">
-                        <span className="file-list-item-file-name">{basename(h.path)}</span>
-                        <span className="file-list-item-parent-loc">{dirname(h.path)}</span>
+                  <>
+                    {searchHits.map((h, i) => (
+                      <div
+                        key={`${h.path}:${h.line}:${i}`}
+                        className="ty-search-item"
+                        onClick={() => onOpenHit(h)}
+                      >
+                        <div className="ty-search-item-summary">
+                          <span className="file-list-item-file-name">{basename(h.path)}</span>
+                          <span className="file-list-item-parent-loc">{dirname(h.path)}</span>
+                        </div>
+                        <div className="ty-search-item-line">{h.text}</div>
                       </div>
-                      <div className="ty-search-item-line">{h.text}</div>
-                    </div>
-                  ))
+                    ))}
+                    {searchTruncated && (
+                      <div className="empty-file-placehoder">结果不全：最多扫描 500 个文件、返回 200 条命中</div>
+                    )}
+                  </>
                 )}
               </div>
             </div>

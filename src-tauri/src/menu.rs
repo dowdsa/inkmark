@@ -111,6 +111,8 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
     let recent = Submenu::with_items(app, "最近使用的文件", true, &[lk(todo("（空）")?)])?;
     let i_export_html = item(EXPORT_HTML, "HTML", None)?;
     let i_export_plain = item(EXPORT_HTML_PLAIN, "HTML（不含样式）", None)?;
+    let i_export_pdf = item(EXPORT_PDF, "PDF…", None)?;
+    let i_export_image = item(EXPORT_IMAGE, "图片（PNG）…", None)?;
     // 「导入」子菜单：这些格式都要系统 Pandoc（同 Typora）
     let import = Submenu::with_items(
         app,
@@ -131,8 +133,8 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
             lk(i_export_html.clone()),
             lk(i_export_plain.clone()),
             lk(sep()),
-            lk(item(EXPORT_PDF, "PDF…", None)?),
-            lk(item(EXPORT_IMAGE, "图片（PNG）…", None)?),
+            lk(i_export_pdf.clone()),
+            lk(i_export_image.clone()),
             lk(sep()),
             // 这三个走系统 Pandoc（Typora 的 Word/EPUB/LaTeX 也是 Pandoc）
             lk(item(EXPORT_WORD, "Word (.docx)…", None)?),
@@ -308,7 +310,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
     let state = MenuState {
         paragraph,
         format,
-        export_items: vec![i_export_html, i_export_plain],
+        export_items: vec![i_export_html, i_export_plain, i_export_pdf, i_export_image],
         themes,
         views: vec![
             (TOGGLE_SIDEBAR.to_string(), v_sidebar),

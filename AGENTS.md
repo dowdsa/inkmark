@@ -68,7 +68,7 @@ src/types/                     本地 d.ts 覆盖（micromark-extension-mark / m
 src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要同步这里
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
 src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导入导出
-                            / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）+ 在跑的 10 个单测
+                            / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）+ 在跑的 14 个单测
 site/                       官网（静态单页，零运行时依赖）：index.html + latest.json（检查更新的源）
                             + 真机截图 + perf 曲线片 + 首屏录屏 + 分享图 + download/ 安装包
                             + 部署说明与待办清单（site/README.md）
@@ -103,7 +103,7 @@ npm run record:demo               # 重录官网首屏的真实界面演示（�
 npm run site:check                # 官网发布数据一致性检查（-- --deploy 加查部署前必须改的三处）
 npm run license:check             # 许可红线机器检查（依赖许可 + 专有资源路径/版权文本），pre-push 会自动跑
 npm run hooks:install             # 装 git 钩子（环境重置后要重跑一次；--force 才覆盖已有钩子）
-cd src-tauri && cargo test        # 10 个在跑的 Rust 单测（第 11 个没挂 #[test]，见 6.5.11）
+cd src-tauri && cargo test        # 14 个在跑的 Rust 单测
 npm run tauri dev                 # 完整桌面端（需要 cargo 在 PATH：source ~/.cargo/env）
 npm run probe                     # 无头 Chromium 里自查界面（另开一个终端先跑 npm run dev）
 npm run build:win                 # 交叉编译 Windows 安装包 → 自动投递到 D:\临时文件
@@ -191,20 +191,18 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
    新增 `sep / samePath / isSameOrInside / joinPath`，所有比较走 `samePath`、所有拼一段名字走 `joinPath`；
    `lib.rs` 的 `get_recent_files` 也不再兜底成硬编码 `/nonexistent`（拿不到配置目录就返回空列表）。
    **回归锁在 `test/path-separators.test.ts`（按事故命名，含 ①② 三个现场）**——POSIX 路径的行为逐条与旧实现等价。
-2. **`write_file` 的临时文件名是固定的 `{path}.inkmark-tmp`**（`lib.rs:107`）。同一文件并发保存会互相踩；
-   Windows 上目标被别的程序锁住时 rename 直接失败。
-3. **读进去是 GB18030、写出来永远是 UTF-8**（`read_file` `lib.rs:84` vs `write_file` `lib.rs:106`），BOM 也会被吃掉：
-   用记事本 ANSI 存的 md 文件，打开再保存就静默转码了。自用可以接受，但要心里有数。
+2. ~~**`write_file` 的临时文件名是固定的 `{path}.inkmark-tmp`**~~ **已修（2026-10-12）**：
+   临时文件名现在带进程号 + 序号（并发保存不互相踩），rename 失败会短暂重试（Windows 目标短暂被锁不再立刻失败），出错时清理临时文件。
+3. ~~**读进去是 GB18030、写出来永远是 UTF-8，BOM 也会被吃掉**~~ **已修（2026-10-12）**：
+   `read_file` 记住每个路径的编码（UTF-8 / 带 BOM / GB18030），`write_file` 按同一编码写回（BOM 保留）；
+   如果 GB18030 表达不了新加的字符才退回 UTF-8。缓存只在当前进程有效，重启后重新读盘确定。
 
 **B. 功能不对/不一致**
-4. **`mermaidPlugin` 的增量重扫只补 `mermaid` 块**（`src/editor/syntaxExtensions.ts:414-421`，
-   `nodesBetween` 那个分支里只判断了 `node.attrs.language === 'mermaid'`）：
-   新敲一个 ` ```flow ` / ` ```sequence ` 围栏、或改动已有 flow/sequence 块的内容，图不会出现，
-   要重开文件才显示（只有事务步数 >8 触发全量重扫时才补回来）。顺带：flow/sequence 的 widget 放在
-   块尾 `after`，mermaid 的 stale 清理按 `find(pos, pos+nodeSize)` 找，两类放置位置也不一致。
-5. **查找面板开着时，WYSIWYG 每键全量重扫全文**（`src/editor/MarkdownEditor.tsx:152-155`）：
-   `searchPlugin` 是唯一没用 state-field 增量映射的装饰器插件（taskCheckbox/mermaid 都改了）——大文档上的明显热点。
-   同一处还有第二个问题：`SearchState.current` 只由 meta 更新，文档编辑后它可能指向错的匹配。
+4. ~~**`mermaidPlugin` 的增量重扫只补 `mermaid` 块**~~ **已修（2026-10-12）**：
+   增量分支现在同时处理 mermaid / flow / sequence，清理范围多带一位以覆盖挂在块尾的 widget。
+5. ~~**查找面板开着时，WYSIWYG 每键全量重扫全文**~~ **已修（2026-10-12）**：
+   `searchPlugin` 改成 state field，文档变化时只重扫被改到的文本块、其余匹配跟着 mapping 平移；
+   selection 事务不重算；`current` 越界会被夹到有效范围。App 侧去抖后的 content 变化仍会调一次 setSearch 刷新计数（每 250ms 至多一次，不是每键）。
 6. ~~**导出 HTML 丢公式和图表**~~ **已修（2026-10-10）**：原来 `toHTML()` 是裸 `DOMSerializer`，
    math 节点只序列化成带 `data-value` 的空 span、图表是装饰器根本不在 schema 里。
    现在导出前走 `src/export.ts` 的 `renderExportBody()`：就地渲染公式（KaTeX）与图表
@@ -226,8 +224,8 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
     精确方案要 serializer 级位置表，原计划留到性能/IME 那轮做，没做。
 
 **C. 工程性问题（不影响功能，但会骗人）**
-11. **`read_dir_tree_shows_dirs_first_and_filters_unsupported` 少了 `#[test]`**（`lib.rs:530`）：
-    11 个测试函数只挂了 10 个，这个**从来没跑过**。所以文档里「10 个单测」的说法要理解成「在跑的有 10 个，还有 1 个是死的」。
+11. ~~**`read_dir_tree_shows_dirs_first_and_filters_unsupported` 少了 `#[test]`**~~ **已修（2026-10-12）**：
+    补上 `#[test]` 后它在跑（现在共 14 个 Rust 单测），目录树排序/过滤真正被验证了。
 12. **`remarkSyntax` 的 GFM 单波浪线补丁依赖 micromark 扩展的内部形状**（`syntaxRemark.ts` 里整体替换
     `text[126]` 数组槽位）：升级 `micromark-extension-gfm` 可能**静默失效**，失效后 `~2~` 会被保存成 `~~2~~`。
     **已有单测兜底**（`npm test` 的两条断言：`~2~` 必须是 text、`~~x~~` 必须仍是 delete）—— 升级依赖后跑 npm test。
@@ -236,9 +234,9 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
       `options.unsafe` 只能增不能减默认项，所以去不掉。语义无损（重新解析回来还是 `~`），单测按现状锁定。
     - 只启用「上标」时 `^x^` 曾会被误判成 subscript（靠 `m[1] != null` 猜类型），
       App 里会因 subscript schema 未注册而**整篇解析失败**；已改命名捕获组，单测锁住。
-13. **搜索/索引的截断是静默的**：`list_markdown_files` 上限 5000（`lib.rs:284`）、
-    `search_in_folder` 上限 500 文件 / 200 命中（`lib.rs:721`），都不带「结果不全」标志，用户以为搜过了。
-    另外 `search_in_folder` 用 `read_to_string`，非 UTF-8 的文件被静默跳过（`lib.rs:754`）。
+13. ~~**搜索/索引的截断是静默的**~~ **已修（2026-10-12）**：
+    两个命令都返回 `truncated` 标志，侧栏搜索/快速打开会显示「结果不全」；搜索跳过 `node_modules` 并在循环内卡上限；
+    目录遍历记录已访问的真实路径，符号链接环不会再卡死。`search_in_folder` 仍用 `read_to_string`，非 UTF-8 文件仍会跳过（未改）。
 14. **Linux 的「导出 PDF」其实还是系统打印对话框**（Linux 分支 `lib.rs:849` 直接 `win.print()`，GTK FFI 那步当时明确没做）；
     Windows 分支在 `lib.rs:793`（真原生 PrintToPdf）；**macOS 连 `print_to_pdf` 分支都没有**，真要上 macOS 得先补。
 15. **`PANDOC_MISSING` 是后端和前端的魔法字符串协议**（`lib.rs:203`、`lib.rs:238` 两处产出，前端 `App.tsx` 用 `msg.includes('PANDOC_MISSING')` 判断），
@@ -249,7 +247,7 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
     **改样式必须改后面那一份**，改前面那份会被静默覆盖。
 17. **菜单 id 要四处手工对齐**：`src-tauri/src/menu.rs` 的 `mod id` ↔ `src/App.tsx` 的 `onMenu()` ↔
     `src/shortcuts.ts` 的 `EDITOR_KEYS` ↔ `src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键表（第四份是纯文案，最容易被忘）。
-18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **87 处 `c.ok()`**（旧记录写 62/70/83/85 都过期了；
+18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **92 处 `c.ok()`**（旧记录写 62/70/83/85 都过期了；
     `docs/REGRESSION.md` 与 `scripts/ui-probe/README.md` 已不再写条数，将来要写就用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）。
     **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：检查更新、侧栏拖宽、缩放、自动保存计时、
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
@@ -257,7 +255,7 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
     是占位地址，官网没部署前每次启动都静默失败（`ipc/checkUpdate` 把错误吞成 `null`，这是设计）；
     `site/latest.json` 的 `url` 也还是站内相对路径。**部署官网时这两处要一起换成真实地址**，
     并且 `site/index.html` 末尾 `RELEASE` 的 `version/size/md5/url` 四处必须跟着每次出包同步
-    （2026-10-11 已按 `site/download/` 里那个包核对：5,473,923 字节 / md5 `d28051be1bd7b6f2f00e2f7ed371d498`）。
+    （2026-10-12 已按 `site/download/` 里那个包核对：5,647,679 字节 / md5 `16e4d733f2aca8a5b4be2134833133d1`）。
 
 **B（续）2026-10-12 注释清扫时发现并修掉的**
 20. ~~**专注模式（F8）没有压暗效果**~~ **已修（2026-10-12）**：那组 `.on-focus-mode .md-end-block:not(.md-focus)…{color:var(--blur-text-color)}`
@@ -309,6 +307,21 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
     **顺带一条限制**：全站现在 `grep -c tabindex site/index.html` = 0，也就是除了链接、按钮和 `<input>` 之外
     没有任何东西进得了 Tab 顺序 —— 功能卡标题（`<h3>`）、安装三步骤这些**本来就不该聚焦**，
     所以这条 focus ring 只在编辑器自己身上；别为了"让 Tab 走完全站"去给装饰性元素加 tabindex。
+
+**2026-10-12 审计后修掉的行为问题（都已验证/测试）**
+27. **关窗不再靠过期脏位决定**：删掉 `DirtyState` / `set_dirty` IPC，Rust 收到 CloseRequested 一律
+    `prevent_close()` 并通知前端；前端 `requestClose()` 先 `freshMarkdown()` 再决定是否弹确认。
+    修的是「序列化去抖窗口内按 Alt+F4 直接关窗丢最后几个字」。
+28. **快照在成功保存/干净关闭时立即清除**：修的是「旧快照留到下次启动，恢复时用旧内容盖掉已保存内容」。
+29. **源码模式 `SourceEditor` 补了 `key={editorKey}`**：修源码模式切标签仍显示旧文档、保存写错文件。
+30. **用户主题重启不再被重置成 github**：`applyTheme(id, persist)` 启动时不写 localStorage；
+    用户主题加载完再按存的 id 重应用。探针有断言。
+31. **图片重名不再覆盖**：`copy_image`/`save_image` 同名自动加 `-2` 后缀；未保存文档的内存图片也去重。
+    「优先相对路径」只在图片位于文档目录内时生效（`../` 开头仍复制进 assets/）。
+32. **其它审计修复**：侧栏顶层过滤用 `samePath`；文件夹搜索 250ms 去抖 + 丢弃过期结果；Windows 大小写改名允许；
+    PDF 导出在源码模式禁用并提示；导出 HTML 图表渲染失败保留源码；删掉死代码（printDoc/zoomLevel/matchLine/未用 SVG）。
+33. **测试**：Rust 14 个单测（含新增编码写回、图片重名、符号链接环、搜索跳过 node_modules）；
+    探针新增源码切标签、用户主题重启、相对图片守卫、保存清快照断言。
 
 ## 7. 已知未做（别当 bug）
 

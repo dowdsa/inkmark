@@ -181,6 +181,8 @@ const { openApp, checker } = require('./harness.cjs')
       window.__calls.filter((c) => c[0] === 'write_file').map((c) => String(c[1].content)).join(''),
     )
     c.ok('打字后保存：写出的内容包含刚打的字', written.includes('保存断言AB'), `write_file 内容长度 ${written.length}`)
+    c.ok('保存后立即清掉崩溃快照（不留旧快照）', await page.evaluate(() =>
+      window.__calls.some((c) => c[0] === 'clear_snapshot')))
 
     // ⑤c 脏标记：这一步把「文档一变就置脏」加了一路 O(1) 信号，两种边界都必须锁住
     const lastTitle = async () =>
@@ -561,6 +563,47 @@ const { openApp, checker } = require('./harness.cjs')
 
     // ⑦ 没有未预期的运行时报错
     c.ok('无 pageerror', app.realErrors().length === 0, app.realErrors().slice(0, 2).join(' | '))
+
+    // ⑦aa 相对图片路径守卫：文档目录外的图片必须复制进 assets/，不能插 ../ 相对路径
+    await app.loadDemo()
+    await page.evaluate(() => { window.__dialogPath = '/var/outside/pic.png' })
+    await app.menu('image')
+    await page.waitForTimeout(600)
+    c.ok('文档目录外的图片仍复制到 assets/（不插 ../ 路径）', await page.evaluate(() => {
+      const src = document.querySelector('#write img[src]')?.getAttribute('src') ?? ''
+      return src === 'assets/img.png'
+    }), await page.evaluate(() => document.querySelector('#write img[src]')?.getAttribute('src') ?? ''))
+    await page.evaluate(() => { delete window.__dialogPath })
+
+    // ⑦ab 独立实例：源码模式切标签必须换成目标文档；用户主题重启后保留
+    const extra = await openApp({ chromium })
+    try {
+      const ep = extra.page
+      await extra.loadDemo() // 标签 A：demo 文档
+      await ep.evaluate(() => { window.__files['/tmp/other-tab.md'] = '# 另一个文档\n\nONLY-IN-TAB-B' })
+      await ep.evaluate(() => window.__menu('recent:/tmp/other-tab.md'))
+      await ep.waitForTimeout(1100)
+      await ep.click('.tab-item:not(.tab-new):first-child')
+      await ep.waitForTimeout(900)
+      await ep.evaluate(() => window.__menu('toggle-source'))
+      await ep.waitForTimeout(700)
+      const srcA = await ep.evaluate(() => document.querySelector('.cm-content')?.textContent ?? '')
+      await ep.click('.tab-item:not(.tab-new):nth-child(2)')
+      await ep.waitForTimeout(900)
+      const srcB = await ep.evaluate(() => document.querySelector('.cm-content')?.textContent ?? '')
+      c.ok('源码模式切标签 → 编辑器换成目标文档', srcA.includes('inkmark') && srcB.includes('ONLY-IN-TAB-B'), JSON.stringify({ srcA: srcA.slice(0, 20), srcB: srcB.slice(0, 30) }))
+      // 用户主题：存 user:demo-theme 后刷新页面，主题与偏好都要保留
+      await ep.evaluate(() => localStorage.setItem('inkmark.theme', 'user:demo-theme'))
+      await ep.reload({ waitUntil: 'networkidle' })
+      await ep.waitForTimeout(1200)
+      const theme = await ep.evaluate(() => ({
+        saved: localStorage.getItem('inkmark.theme'),
+        css: document.getElementById('inkmark-theme')?.textContent ?? '',
+      }))
+      c.ok('重启后保留用户主题（不被回退成 github）', theme.saved === 'user:demo-theme' && theme.css.includes('#123456'), theme.saved ?? 'null')
+    } finally {
+      await extra.close()
+    }
 
     // ⑦b 安全：markdown 里的原始 HTML / javascript: 链接不该有执行面。
     // 这是「不需要 DOMPurify」的实测依据（MarkText 需要它是因为它把 HTML 直接插进 DOM）——

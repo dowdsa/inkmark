@@ -58,8 +58,3 @@ export function findMatchesInText(text: string, o: SearchOpts): TextMatch[] {
   }
   return out
 }
-
-/** 第几个匹配（从 0 起）落在哪一行（1-based）——侧栏全局搜索点结果时用 */
-export function matchLine(text: string, index: number): number {
-  return text.slice(0, index).split('\n').length
-}

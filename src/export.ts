@@ -62,7 +62,10 @@ export async function renderExportBody(bodyHtml: string): Promise<string> {
       else host.textContent = source // 解析不出 SVG：退回源码，不丢内容
     } catch (e) {
       host.classList.add('mermaid-error')
-      host.textContent = `图表渲染失败：${String(e).slice(0, 120)}`
+      const note = doc.createElement('div')
+      note.textContent = `图表渲染失败：${String(e).slice(0, 120)}`
+      // 失败也保留原始代码块，别把导出文件里的图源弄丢
+      host.replaceChildren(note, pre.cloneNode(true))
     }
     pre.replaceWith(host)
   }

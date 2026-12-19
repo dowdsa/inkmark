@@ -1,22 +1,14 @@
+use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::PathBuf;
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+use std::sync::{Mutex, OnceLock};
 
 use base64::Engine;
 use tauri::{Emitter, Manager};
 
 mod menu;
 use menu::{build_menu, update_menu};
-
-/// 前端同步过来的未保存状态：供关窗拦截使用
-struct DirtyState(Mutex<bool>);
-
-#[tauri::command]
-fn set_dirty(state: tauri::State<DirtyState>, dirty: bool) {
-    if let Ok(mut guard) = state.0.lock() {
-        *guard = dirty;
-    }
-}
 
 /// 外部改动监听：同一时刻只监听「当前打开的文件」，换文件时替换（旧 watcher drop 即停）。
 /// 直接 watch 文件在某些平台上不可靠（编辑器保存常用 rename 覆盖，inode 会变），
@@ -79,19 +71,54 @@ fn file_mtime(path: &str) -> Result<u64, String> {
         .unwrap_or(0))
 }
 
-/// 读文件为 UTF-8 文本：剥 BOM；非 UTF-8 时按 GB18030 兜底（Windows 记事本 ANSI 中文）
+#[derive(Clone, Copy)]
+enum TextEncoding {
+    Utf8,
+    Utf8Bom,
+    Gb18030,
+}
+
+/// 每个路径上次读/写时用的编码。写回时按同一编码落盘，避免 ANSI/带 BOM 文件被静默转成 UTF-8。
+fn encoding_cache() -> &'static Mutex<HashMap<String, TextEncoding>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, TextEncoding>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn remember_encoding(path: &str, enc: TextEncoding) {
+    if let Ok(mut guard) = encoding_cache().lock() {
+        guard.insert(path.to_string(), enc);
+    }
+}
+
+fn encoding_of(path: &str) -> TextEncoding {
+    encoding_cache()
+        .lock()
+        .ok()
+        .and_then(|guard| guard.get(path).copied())
+        .unwrap_or(TextEncoding::Utf8)
+}
+
+/// 读文件为 UTF-8 文本：剥 BOM；非 UTF-8 时按 GB18030 兜底（Windows 记事本 ANSI 中文）。
+/// 读到的编码记在缓存里，write_file 会按同一编码写回。
 #[tauri::command]
 fn read_file(path: String) -> Result<FileContent, String> {
     // mtime 在读之前取：若读的过程中文件被改，宁可下轮再判一次，也不要漏掉外部修改
     let mtime = file_mtime(&path)?;
     let bytes = fs::read(&path).map_err(|e| format!("读取失败 {path}: {e}"))?;
-    let content = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        String::from_utf8_lossy(&bytes[3..]).into_owned()
+    let (content, enc) = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        (
+            String::from_utf8_lossy(&bytes[3..]).into_owned(),
+            TextEncoding::Utf8Bom,
+        )
     } else if let Ok(s) = std::str::from_utf8(&bytes) {
-        s.to_string()
+        (s.to_string(), TextEncoding::Utf8)
     } else {
-        encoding_rs::GB18030.decode(&bytes).0.into_owned()
+        (
+            encoding_rs::GB18030.decode(&bytes).0.into_owned(),
+            TextEncoding::Gb18030,
+        )
     };
+    remember_encoding(&path, enc);
     Ok(FileContent { content, mtime })
 }
 
@@ -101,15 +128,58 @@ fn stat_mtime(path: String) -> Option<u64> {
     file_mtime(&path).ok()
 }
 
-/// 原子写：先写同目录临时文件再 rename，避免写一半崩溃损坏原文件。返回新的 mtime
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// 按原编码编码要写出的文本；GB18030 表达不了的新字符退回 UTF-8（并更新缓存）
+fn encode_for_path(path: &str, content: &str) -> Vec<u8> {
+    match encoding_of(path) {
+        TextEncoding::Utf8 => content.as_bytes().to_vec(),
+        TextEncoding::Utf8Bom => {
+            let mut out = Vec::with_capacity(content.len() + 3);
+            out.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
+            out.extend_from_slice(content.as_bytes());
+            out
+        }
+        TextEncoding::Gb18030 => {
+            let (bytes, _, had_errors) = encoding_rs::GB18030.encode(content);
+            if had_errors {
+                remember_encoding(path, TextEncoding::Utf8);
+                content.as_bytes().to_vec()
+            } else {
+                bytes.into_owned()
+            }
+        }
+    }
+}
+
+/// 原子写：先写同目录唯一临时文件再 rename，避免写一半崩溃损坏原文件。返回新的 mtime。
+/// 临时文件名带进程号与序号，并发保存（自动保存 + Ctrl+S）不会互相踩。
 #[tauri::command]
 fn write_file(path: String, content: String) -> Result<u64, String> {
-    let tmp = format!("{path}.inkmark-tmp");
-    fs::write(&tmp, &content).map_err(|e| format!("写入失败 {path}: {e}"))?;
-    fs::rename(&tmp, &path).map_err(|e| {
+    let seq = TMP_SEQ.fetch_add(1, AtomicOrdering::Relaxed);
+    let tmp = format!("{path}.{}.{}.inkmark-tmp", std::process::id(), seq);
+    let bytes = encode_for_path(&path, &content);
+    fs::write(&tmp, bytes).map_err(|e| format!("写入失败 {path}: {e}"))?;
+    // Windows 上目标可能被其他程序短暂锁住，重试几次再报错
+    let mut last_err = None;
+    for attempt in 0..5 {
+        match fs::rename(&tmp, &path) {
+            Ok(()) => {
+                last_err = None;
+                break;
+            }
+            Err(e) => {
+                last_err = Some(e);
+                if attempt < 4 {
+                    std::thread::sleep(std::time::Duration::from_millis(40));
+                }
+            }
+        }
+    }
+    if let Some(e) = last_err {
         let _ = fs::remove_file(&tmp);
-        format!("保存失败 {path}: {e}")
-    })?;
+        return Err(format!("保存失败 {path}: {e}"));
+    }
     file_mtime(&path)
 }
 
@@ -266,8 +336,16 @@ fn check_update(url: String) -> Result<serde_json::Value, String> {
 /// 侧栏「重命名」：同目录改名。目标已存在就拒绝，不静默覆盖
 #[tauri::command]
 fn rename_path(old: String, new: String) -> Result<(), String> {
-    if std::path::Path::new(&new).exists() {
-        return Err(format!("目标路径已存在: {new}"));
+    if Path::new(&new).exists() {
+        // Windows 大小写不敏感：改大小写（readme.md → README.md）时 exists 会命中旧文件本身，
+        // 只有目标真的是另一个文件才拒绝覆盖
+        let same_file = match (fs::canonicalize(&old), fs::canonicalize(&new)) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        };
+        if !same_file {
+            return Err(format!("目标路径已存在: {new}"));
+        }
     }
     fs::rename(&old, &new).map_err(|e| format!("重命名失败 {old} → {new}: {e}"))
 }
@@ -278,13 +356,24 @@ fn delete_path(path: String) -> Result<(), String> {
     trash::delete(&path).map_err(|e| format!("删除失败 {path}: {e}"))
 }
 
+#[derive(serde::Serialize)]
+struct MarkdownList {
+    files: Vec<String>,
+    truncated: bool,
+}
+
 /// 递归收集目录下的 Markdown/文本文件（「快速打开」的文件索引）：
-/// 跳过隐藏目录与 node_modules；5000 条封顶兜底（个人自用目录到不了）。
+/// 跳过隐藏目录与 node_modules；5000 条封顶兜底并带 truncated 标志；按真实目录去重防符号链接环。
 #[tauri::command]
-fn list_markdown_files(root: String) -> Result<Vec<String>, String> {
+fn list_markdown_files(root: String) -> Result<MarkdownList, String> {
     let mut out = Vec::new();
+    let mut truncated = false;
+    let mut visited = HashSet::new();
+    if let Ok(canon) = fs::canonicalize(&root) {
+        visited.insert(canon);
+    }
     let mut stack = vec![PathBuf::from(&root)];
-    while let Some(dir) = stack.pop() {
+    'outer: while let Some(dir) = stack.pop() {
         let entries = match fs::read_dir(&dir) {
             Ok(e) => e,
             Err(_) => continue, // 权限不够的目录跳过，不让整次索引失败
@@ -297,7 +386,11 @@ fn list_markdown_files(root: String) -> Result<Vec<String>, String> {
             }
             if p.is_dir() {
                 if name != "node_modules" {
-                    stack.push(p);
+                    if let Ok(canon) = fs::canonicalize(&p) {
+                        if visited.insert(canon) {
+                            stack.push(p);
+                        }
+                    }
                 }
             } else {
                 let ext = p
@@ -308,15 +401,15 @@ fn list_markdown_files(root: String) -> Result<Vec<String>, String> {
                 if matches!(ext.as_str(), "md" | "markdown" | "mkd" | "txt") {
                     out.push(p.to_string_lossy().into_owned());
                     if out.len() >= 5000 {
-                        out.sort();
-                        return Ok(out);
+                        truncated = true;
+                        break 'outer;
                     }
                 }
             }
         }
     }
     out.sort();
-    Ok(out)
+    Ok(MarkdownList { files: out, truncated })
 }
 
 /// 崩溃恢复快照：未保存的正文 + 对应文件路径（未命名文档为 None）
@@ -437,10 +530,15 @@ mod tests {
         write_file(path.clone(), "中文内容 v2".into()).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "中文内容 v2");
         // 不留临时文件
+        let file_name = PathBuf::from(&path)
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
         assert!(!PathBuf::from(&path)
             .parent()
             .unwrap()
-            .join(format!("{}.inkmark-tmp", path.split('/').last().unwrap()))
+            .join(format!("{file_name}.inkmark-tmp"))
             .exists());
         fs::remove_file(&path).unwrap();
     }
@@ -508,9 +606,11 @@ mod tests {
         assert!(rename_path(a.clone(), b).is_err());
         assert_eq!(fs::read_to_string(dir.join("a.md")).unwrap(), "x");
         // 正常改名
-        rename_path(a, c).unwrap();
+        rename_path(a, c.clone()).unwrap();
         assert!(!dir.join("a.md").exists());
         assert_eq!(fs::read_to_string(dir.join("c.md")).unwrap(), "x");
+        // 同一个文件原地改名（Windows 改大小写的路径）允许，不算覆盖别的文件
+        rename_path(c.clone(), c).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -526,13 +626,14 @@ mod tests {
         fs::write(dir.join(".git").join("c.md"), "x").unwrap();
         fs::write(dir.join("node_modules").join("d.md"), "x").unwrap();
         fs::write(dir.join("e.png"), "x").unwrap();
-        let files = list_markdown_files(dir.to_string_lossy().into()).unwrap();
-        assert_eq!(files.len(), 2);
-        assert!(files.iter().any(|f| f.ends_with("a.md")));
-        assert!(files.iter().any(|f| f.ends_with("b.md")));
+        let list = list_markdown_files(dir.to_string_lossy().into()).unwrap();
+        assert_eq!(list.files.len(), 2);
+        assert!(list.files.iter().any(|f| f.ends_with("a.md")));
+        assert!(list.files.iter().any(|f| f.ends_with("b.md")));
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[test]
     fn read_dir_tree_shows_dirs_first_and_filters_unsupported() {
         let dir = std::env::temp_dir().join(format!("inkmark-tree-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -603,11 +704,104 @@ mod tests {
             fs::read(dir.join("assets/img-1.png")).unwrap(),
             b"\x89PNG-fake".to_vec()
         );
+        // 同名再存一次：不能覆盖已有图片，要自动加后缀
+        let rel2 = save_image(
+            dir.to_string_lossy().into(),
+            "img-1.png".into(),
+            base64::engine::general_purpose::STANDARD.encode(b"second"),
+        )
+        .unwrap();
+        assert_eq!(rel2, "assets/img-1-2.png");
+        assert_eq!(
+            fs::read(dir.join("assets/img-1.png")).unwrap(),
+            b"\x89PNG-fake".to_vec()
+        );
+        assert_eq!(fs::read(dir.join("assets/img-1-2.png")).unwrap(), b"second".to_vec());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_file_preserves_bom_and_gbk_encoding() {
+        // 带 BOM UTF-8：读出来剥 BOM，写回要恢复 BOM
+        let bom_path = tmp_path("bom-write");
+        fs::write(&bom_path, [&[0xEF, 0xBB, 0xBF][..], b"hello"].concat()).unwrap();
+        assert_eq!(read_file(bom_path.clone()).unwrap().content, "hello");
+        write_file(bom_path.clone(), "hello2".into()).unwrap();
+        assert_eq!(
+            fs::read(&bom_path).unwrap(),
+            [&[0xEF, 0xBB, 0xBF][..], b"hello2"].concat()
+        );
+        let _ = fs::remove_file(&bom_path);
+
+        // GBK（GB18030）文件：读出来中文正常，写回仍是 GBK 字节而不是 UTF-8
+        let gbk_path = tmp_path("gbk-write");
+        let gbk = [0xD6, 0xD0, 0xCE, 0xC4];
+        fs::write(&gbk_path, gbk).unwrap();
+        assert_eq!(read_file(gbk_path.clone()).unwrap().content, "中文");
+        write_file(gbk_path.clone(), "中文".into()).unwrap();
+        assert_eq!(fs::read(&gbk_path).unwrap(), gbk);
+        let _ = fs::remove_file(&gbk_path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn list_markdown_files_does_not_loop_on_symlink_cycle() {
+        use std::os::unix::fs::symlink;
+        let dir = std::env::temp_dir().join(format!("inkmark-loop-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        fs::write(dir.join("a.md"), "x").unwrap();
+        symlink(&dir, dir.join("sub/loop")).unwrap();
+        let list = list_markdown_files(dir.to_string_lossy().into()).unwrap();
+        assert_eq!(list.files.len(), 1);
+        assert!(!list.truncated);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn search_in_folder_skips_node_modules_and_reports_truncation_flag() {
+        let dir = std::env::temp_dir().join(format!("inkmark-search-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("node_modules")).unwrap();
+        fs::write(dir.join("node_modules/x.md"), "needle").unwrap();
+        fs::write(dir.join("real.md"), "needle here").unwrap();
+        let res = search_in_folder(dir.to_string_lossy().into(), "needle".into());
+        assert!(!res.truncated);
+        assert_eq!(res.hits.len(), 1);
+        assert!(res.hits[0].path.ends_with("real.md"));
         let _ = fs::remove_dir_all(&dir);
     }
 }
 
-/// 粘贴图片落盘：写入 `doc目录/assets/文件名`，返回文档内的相对路径
+/// assets 里已有同名文件时自动改成 `name-2.png` / `name-3.png`，不静默覆盖已有图片
+fn unique_asset_path(assets: &Path, name: &str) -> PathBuf {
+    let candidate = assets.join(name);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let p = Path::new(name);
+    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("image");
+    let ext = p.extension().and_then(|s| s.to_str());
+    for n in 2u32.. {
+        let file = match ext {
+            Some(e) => format!("{stem}-{n}.{e}"),
+            None => format!("{stem}-{n}"),
+        };
+        let c = assets.join(file);
+        if !c.exists() {
+            return c;
+        }
+    }
+    candidate
+}
+
+fn asset_rel_path(dest: &Path) -> Result<String, String> {
+    dest.file_name()
+        .map(|n| format!("assets/{}", n.to_string_lossy()))
+        .ok_or_else(|| format!("无法取文件名: {dest:?}"))
+}
+
+/// 粘贴图片落盘：写入 `doc目录/assets/文件名`（重名自动加后缀），返回文档内的相对路径
 #[tauri::command]
 fn save_image(dir: String, name: String, data: String) -> Result<String, String> {
     let bytes = base64::engine::general_purpose::STANDARD
@@ -615,8 +809,9 @@ fn save_image(dir: String, name: String, data: String) -> Result<String, String>
         .map_err(|e| format!("图片数据解码失败: {e}"))?;
     let assets = PathBuf::from(&dir).join("assets");
     fs::create_dir_all(&assets).map_err(|e| format!("创建 assets 目录失败: {e}"))?;
-    fs::write(assets.join(&name), bytes).map_err(|e| format!("图片写入失败: {e}"))?;
-    Ok(format!("assets/{name}"))
+    let dest = unique_asset_path(&assets, &name);
+    fs::write(&dest, bytes).map_err(|e| format!("图片写入失败: {e}"))?;
+    asset_rel_path(&dest)
 }
 
 // ── 菜单里需要后端配合的功能 ────────────────────────────────────────────────
@@ -684,7 +879,7 @@ fn list_user_themes(app: tauri::AppHandle) -> Vec<UserTheme> {
     user_themes(&app)
 }
 
-/// 插入图片：把外部文件复制到 文档目录/assets/，返回文档内的相对路径
+/// 插入图片：把外部文件复制到 文档目录/assets/（重名自动加后缀），返回文档内的相对路径
 #[tauri::command]
 fn copy_image(dir: String, src: String) -> Result<String, String> {
     let src_path = PathBuf::from(&src);
@@ -694,8 +889,9 @@ fn copy_image(dir: String, src: String) -> Result<String, String> {
         .ok_or_else(|| format!("无法从路径取文件名: {src}"))?;
     let assets = PathBuf::from(&dir).join("assets");
     fs::create_dir_all(&assets).map_err(|e| format!("创建 assets 目录失败: {e}"))?;
-    fs::copy(&src_path, assets.join(&name)).map_err(|e| format!("复制图片失败 {src}: {e}"))?;
-    Ok(format!("assets/{name}"))
+    let dest = unique_asset_path(&assets, &name);
+    fs::copy(&src_path, &dest).map_err(|e| format!("复制图片失败 {src}: {e}"))?;
+    asset_rel_path(&dest)
 }
 
 /// 插入图片用：把一个本地文件读成 base64（未保存的文档要先把图暂存到内存，首次保存再落盘）
@@ -721,31 +917,55 @@ struct SearchHit {
     text: String,
 }
 
-/// 文件夹内全文搜索（侧栏「查找」tab）。有硬上限：最多扫 500 个文件 / 返回 200 条命中，
-/// 免得在巨型目录上把界面卡死（无上限的版本等真需要时再说）。
+#[derive(serde::Serialize)]
+struct SearchResult {
+    hits: Vec<SearchHit>,
+    truncated: bool,
+}
+
+/// 文件夹内全文搜索（侧栏「查找」tab）。硬上限：最多扫 500 个文件 / 返回 200 条命中，
+/// 达到上限时 truncated=true（前端会提示结果不全）。跳过隐藏项与 node_modules；按真实目录防环。
 #[tauri::command]
-fn search_in_folder(root: String, query: String) -> Vec<SearchHit> {
-    let mut out = Vec::new();
+fn search_in_folder(root: String, query: String) -> SearchResult {
+    let mut hits = Vec::new();
+    let empty = || SearchResult { hits: Vec::new(), truncated: false };
     if query.trim().is_empty() {
-        return out;
+        return empty();
     }
     let needle = query.to_lowercase();
     let mut files = 0usize;
+    let mut truncated = false;
+    let mut visited = HashSet::new();
+    if let Ok(canon) = fs::canonicalize(&root) {
+        visited.insert(canon);
+    }
     let mut stack = vec![PathBuf::from(&root)];
-    while let Some(dir) = stack.pop() {
-        if out.len() >= 200 || files >= 500 {
+    'outer: while let Some(dir) = stack.pop() {
+        if hits.len() >= 200 || files >= 500 {
+            truncated = true;
             break;
         }
         let Ok(entries) = fs::read_dir(&dir) else {
             continue;
         };
         for entry in entries.flatten() {
+            if hits.len() >= 200 || files >= 500 {
+                truncated = true;
+                break 'outer;
+            }
             let p = entry.path();
-            if entry.file_name().to_string_lossy().starts_with('.') {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
                 continue;
             }
             if p.is_dir() {
-                stack.push(p);
+                if name != "node_modules" {
+                    if let Ok(canon) = fs::canonicalize(&p) {
+                        if visited.insert(canon) {
+                            stack.push(p);
+                        }
+                    }
+                }
                 continue;
             }
             let ext = p
@@ -762,19 +982,20 @@ fn search_in_folder(root: String, query: String) -> Vec<SearchHit> {
             };
             for (i, line) in text.lines().enumerate() {
                 if line.to_lowercase().contains(&needle) {
-                    out.push(SearchHit {
+                    hits.push(SearchHit {
                         path: p.to_string_lossy().into_owned(),
                         line: (i + 1) as u32,
                         text: line.trim().chars().take(200).collect(),
                     });
-                    if out.len() >= 200 {
-                        break;
+                    if hits.len() >= 200 {
+                        truncated = true;
+                        break 'outer;
                     }
                 }
             }
         }
     }
-    out
+    SearchResult { hits, truncated }
 }
 
 // ── 原生「导出 PDF」───────────────────────────────────────────────────────
@@ -861,7 +1082,6 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .manage(DirtyState(Mutex::new(false)))
         .manage(WatchState(Mutex::new(None)))
         // 原生菜单：建好挂到窗口上，句柄存进 state 供 update_menu 改状态
         .setup(|app| {
@@ -874,19 +1094,13 @@ pub fn run() {
         .on_menu_event(|app, event| {
             let _ = app.emit("inkmark://menu", event.id().as_ref());
         })
-        // 有未保存修改时拦下关闭（系统关闭按钮/Alt+F4 等），改由前端弹确认
+        // 关窗一律交给前端判断（前端先 freshMarkdown 再决定弹不弹确认）。
+        // 不能依赖缓存脏位：序列化去抖窗口内 dirty 还没翻，Alt+F4 会绕过确认丢字。
+        // 前端确认后调 destroy() 强制关窗（不触发 CloseRequested）。
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                let dirty = window
-                    .state::<DirtyState>()
-                    .0
-                    .lock()
-                    .map(|g| *g)
-                    .unwrap_or(false);
-                if dirty {
-                    api.prevent_close();
-                    let _ = window.emit("inkmark://close-requested", ());
-                }
+                api.prevent_close();
+                let _ = window.emit("inkmark://close-requested", ());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -900,7 +1114,6 @@ pub fn run() {
             write_snapshot,
             read_snapshot,
             clear_snapshot,
-            set_dirty,
             update_menu,
             themes_dir,
             list_user_themes,

@@ -106,11 +106,6 @@ export function saveFileDialog(
   return saveDialog({ filters, defaultPath })
 }
 
-/** 同步未保存状态给 Rust，用于关窗拦截 */
-export function setDirty(dirty: boolean): Promise<void> {
-  return invoke('set_dirty', { dirty })
-}
-
 /** 同步原生菜单的勾选 / 可用 / 最近使用的文件（Rust 侧 src-tauri/src/menu.rs 的 update_menu） */
 export function updateMenu(state: {
   canEdit: boolean
@@ -160,9 +155,14 @@ export function exportPandoc(format: string, target: string, markdown: string): 
   return invoke('export_pandoc', { format, target, markdown })
 }
 
-/** 快速打开：递归列出目录下的 Markdown/文本文件 */
-export function listMarkdownFiles(root: string): Promise<string[]> {
-  return invoke<string[]>('list_markdown_files', { root })
+/** 快速打开：递归列出目录下的 Markdown/文本文件（truncated=达到上限，结果不全） */
+export interface MarkdownList {
+  files: string[]
+  truncated: boolean
+}
+
+export function listMarkdownFiles(root: string): Promise<MarkdownList> {
+  return invoke<MarkdownList>('list_markdown_files', { root })
 }
 
 /** 「文件 → 导入」：这些格式走系统 Pandoc 转成 markdown */
@@ -243,8 +243,13 @@ export interface SearchHit {
   text: string
 }
 
-export function searchInFolder(root: string, query: string): Promise<SearchHit[]> {
-  return invoke<SearchHit[]>('search_in_folder', { root, query })
+export interface SearchResult {
+  hits: SearchHit[]
+  truncated: boolean
+}
+
+export function searchInFolder(root: string, query: string): Promise<SearchResult> {
+  return invoke<SearchResult>('search_in_folder', { root, query })
 }
 
 /** 粘贴图片落盘到 doc目录/assets/，返回相对路径 */

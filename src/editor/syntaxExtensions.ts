@@ -317,6 +317,7 @@ function loadSequenceLib(): Promise<FenceDiagramLib> {
     sequenceLibReady = (async () => {
       const underscore = (await import('underscore')) as { default?: unknown }
       const raphael = (await import('raphael')) as { default?: unknown }
+      // SAFETY: 需要把 underscore/raphael 挂到全局给老式 UMD bundle 用
       const g = globalThis as unknown as Record<string, unknown>
       g._ = underscore.default ?? underscore
       g.Raphael = raphael.default ?? raphael
@@ -413,10 +414,16 @@ export const mermaidPlugin = $prose(
             const add: Decoration[] = []
             newState.doc.nodesBetween(from, to, (node, pos) => {
               if (node.type.name === 'code_block') {
-                if (node.attrs.language === 'mermaid') {
-                  const olds = decos.find(pos, pos + node.nodeSize)
+                const lang = String(node.attrs.language ?? '')
+                if (lang === 'mermaid' || lang === 'flow' || lang === 'sequence') {
+                  // 图 widget 挂在块尾（pos+nodeSize），范围多带一位才能把它清掉
+                  const olds = decos.find(pos, pos + node.nodeSize + 1)
                   if (olds.length) decos = decos.remove(olds)
-                  add.push(mermaidDeco(pos, pos + node.nodeSize, node.textContent))
+                  add.push(
+                    lang === 'mermaid'
+                      ? mermaidDeco(pos, pos + node.nodeSize, node.textContent)
+                      : fenceDiagramDeco(pos + node.nodeSize, node.textContent, lang),
+                  )
                 }
                 return false
               }

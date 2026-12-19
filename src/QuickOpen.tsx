@@ -9,6 +9,8 @@ import { basename, dirname, relativePath } from './paths'
 
 interface QuickOpenProps {
   files: string[]
+  /** 文件太多被截断（只列出前 5000 个） */
+  truncated?: boolean
   /** 显示相对路径用的根目录（没开文件夹时为 null，显示完整路径） */
   root: string | null
   onOpen: (path: string) => void
@@ -36,7 +38,7 @@ function fuzzyScore(query: string, target: string): number | null {
 
 const MAX_ROWS = 12
 
-export function QuickOpen({ files, root, onOpen, onClose }: QuickOpenProps) {
+export function QuickOpen({ files, truncated, root, onOpen, onClose }: QuickOpenProps) {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -117,6 +119,7 @@ export function QuickOpen({ files, root, onOpen, onClose }: QuickOpenProps) {
             )
           })}
           {matches.length === 0 && <li className="quick-open-empty">无匹配文件</li>}
+          {truncated && <li className="quick-open-empty">文件太多，只显示前 5000 个</li>}
         </ul>
       </div>
     </div>

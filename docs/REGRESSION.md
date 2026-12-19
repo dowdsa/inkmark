@@ -7,7 +7,7 @@
 ## 0. 每次都跑的机器检查
 
 ```bash
-cd src-tauri && cargo test          # 10 个单测：原子写 / BOM / GB18030 / mtime / 自然排序 / 目录树 / 快照 / 图片落盘 / 重命名 / 快速打开索引
+cd src-tauri && cargo test          # 14 个单测：原子写 / 编码写回 / mtime / 自然排序 / 目录树 / 快照 / 图片重名 / 重命名 / 快速打开索引（含符号链接环）/ 搜索过滤
 npx tsc --noEmit && npm run build   # 类型检查 + 前端构建
 source ~/.cargo/env && (cd src-tauri && cargo check --target x86_64-pc-windows-msvc)   # 交叉编译目标能不能编过
 npm test                             # 解析层单测（node 内置 runner；升级 remark 系依赖后必跑）
@@ -111,10 +111,13 @@ npm run probe                        # 无头 Chromium 行为断言（需先 npm
 
 ## 3. 保存与可靠性（可自动，2026-10-09 已跑过）
 
-- [x] 原子写：tmp + rename，覆盖写不留临时文件 —— `cargo test write_file_atomic_overwrites`
-- [x] BOM 剥离 / GB18030 兜底（Windows 记事本 ANSI 中文）—— `cargo test read_file_*`
+- [x] 原子写：唯一临时文件 + rename，覆盖写不留临时文件 —— `cargo test write_file_atomic_overwrites`
+- [x] BOM 剥离 / GB18030 兜底 / 写回保留原编码与 BOM —— `cargo test read_file_*` / `write_file_preserves_bom_and_gbk_encoding`
 - [x] mtime 读写一致，文件消失时 `stat_mtime` 返回 null —— `cargo test read_and_write_report_same_mtime_and_stat_tracks_existence`
 - [x] 快照读写（含未命名文档 path 为 null）—— `cargo test snapshot_roundtrip_and_missing_is_none`
+- [x] 图片同名自动加后缀、目录树排序过滤、符号链接环、搜索跳过 node_modules —— 对应 Rust 单测
+- [x] 关窗：序列化去抖窗口内 Alt+F4 也必须先 freshMarkdown 再判断（不再依赖 Rust 脏位）
+- [x] 用户主题重启保留 / 源码模式切标签换文档 / 相对图片路径守卫 / 保存后清快照 —— 探针断言
 - [x] 外部修改：本地无改动 → 静默跟进磁盘内容；有改动 → 弹「重新加载 / 保留本地」；选保留本地后不再重复弹（记下新 mtime）
 - [x] 崩溃恢复：dirty 时写 `snapshot.json` → `kill -9` → 重启弹「检测到上次未保存的内容…是否恢复」→ 恢复 → Ctrl+S 写回原文件 → 快照被删除
 - [ ] 保存过程中 `kill -9`，确认原文件没被写坏（窗口极窄，靠 tmp+rename 保证，暂未精确命中过）

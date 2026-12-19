@@ -48,7 +48,6 @@ import {
   importPandoc,
   checkUpdate,
   openFileWithFilters,
-  setDirty,
   statMtime,
   themesDir,
   updateMenu,
@@ -167,6 +166,7 @@ export default function App() {
   const [themes, setThemes] = useState<Theme[]>(() => allThemes())
   const [folderHits, setFolderHits] = useState<SearchHit[]>([]) // 侧栏全局搜索
   const [folderQuery, setFolderQuery] = useState('')
+  const [searchTruncated, setSearchTruncated] = useState(false)
   // 文件树：当前文件夹 + 已加载的层（懒加载）+ 展开集合
   const [folder, setFolder] = useState<string | null>(null)
   const [tree, setTree] = useState<FileNode[]>([])
@@ -197,6 +197,22 @@ export default function App() {
   const caretRef = useRef<number | null>(null)
   // 未保存文档粘贴的图片：先存内存，首次保存时落到 doc目录/assets/
   const pendingImages = useRef<{ name: string; data: string }[]>([])
+  // 侧栏全局搜索的去抖计时器与序号（旧查询的结果不能盖掉新查询）
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const searchSeqRef = useRef(0)
+
+  /** 未保存文档的内存图片也要避免重名（否则保存时两张图写同一个名字） */
+  const uniquePendingName = useCallback((name: string): string => {
+    const used = new Set(pendingImages.current.map((i) => i.name))
+    if (!used.has(name)) return name
+    const dot = name.lastIndexOf('.')
+    const stem = dot > 0 ? name.slice(0, dot) : name
+    const ext = dot > 0 ? name.slice(dot) : ''
+    for (let n = 2; ; n++) {
+      const candidate = `${stem}-${n}${ext}`
+      if (!used.has(candidate)) return candidate
+    }
+  }, [])
 
   const dirty = content !== doc.savedContent
   const fileName = doc.path ? basename(doc.path) : '未命名文档'
@@ -306,6 +322,7 @@ export default function App() {
       mtimeRef.current = await writeDocFile(path, md)
       savedRef.current = md
       setDoc({ path, savedContent: md })
+      void clearSnapshot().catch(() => {})
       rewatch(path)
       // 文档已写入，图片失败只报错，不能把「已保存」说成失败
       try {
@@ -363,16 +380,25 @@ export default function App() {
 
   const [quickOpen, setQuickOpen] = useState(false)
   const [quickFiles, setQuickFiles] = useState<string[]>([])
+  const [quickTruncated, setQuickTruncated] = useState(false)
 
   /** 快速打开（Ctrl+P）：打开面板时现拉文件索引（个人目录都小，不缓存） */
   const openQuickly = useCallback(async () => {
     setQuickOpen(true)
     try {
       const root = folder ?? (pathRef.current ? dirname(pathRef.current) : null)
-      // 没打开文件夹也没打开文件：退化为最近文件列表（Typora 的快速打开也含最近文件）
-      setQuickFiles(root ? await listMarkdownFiles(root) : await getRecentFiles())
+      if (root) {
+        const res = await listMarkdownFiles(root)
+        setQuickFiles(res.files)
+        setQuickTruncated(res.truncated)
+      } else {
+        // 没打开文件夹也没打开文件：退化为最近文件列表（Typora 的快速打开也含最近文件）
+        setQuickFiles(await getRecentFiles())
+        setQuickTruncated(false)
+      }
     } catch {
       setQuickFiles([])
+      setQuickTruncated(false)
     }
   }, [folder])
 
@@ -742,14 +768,16 @@ export default function App() {
       const path = pathRef.current
       if (!path) {
         const data = await readFileBase64(src)
-        pendingImages.current.push({ name, data })
-        wysiwygRef.current?.insertImage(`assets/${name}`, name)
+        const unique = uniquePendingName(name)
+        pendingImages.current.push({ name: unique, data })
+        wysiwygRef.current?.insertImage(`assets/${unique}`, name)
         return
       }
-      // 优先使用相对路径（Typora 默认开）：图片本来就在文档目录树里就直接引用，不复制
+      // 优先使用相对路径（Typora 默认开）：图片本来就在文档目录树里就直接引用，不复制。
+      // ../ 开头说明在文档目录之外，仍然复制进 assets/
       if (preferRelativeImage) {
         const relPath = relativePath(dirname(path), src)
-        if (relPath) {
+        if (relPath && !relPath.startsWith('..')) {
           wysiwygRef.current?.insertImage(relPath, name)
           return
         }
@@ -759,7 +787,7 @@ export default function App() {
     } catch (e) {
       showError(e)
     }
-  }, [showError, preferRelativeImage])
+  }, [showError, preferRelativeImage, uniquePendingName])
 
   /** 菜单「格式 → 链接…」确认 */
   const confirmLink = useCallback(() => {
@@ -784,6 +812,10 @@ export default function App() {
       和 Typora 在 Electron 里的 printToPDF 是同一个 Chromium 引擎）。
       隐藏外壳靠 CSS 的 @media print（侧栏/状态栏/面板），不需要先改 DOM。 */
   const exportPdf = useCallback(async () => {
+    if (mode === 'source') {
+      showError('导出 PDF 需要先退出源代码模式（Ctrl+/）')
+      return
+    }
     try {
       const path = await savePdfDialog()
       if (!path) return
@@ -791,14 +823,8 @@ export default function App() {
     } catch (e) {
       showError(e)
     }
-  }, [showError])
+  }, [mode, showError])
 
-  /** 菜单「文件 → 打印」：这个才走系统打印对话框 */
-  const printDoc = useCallback(() => {
-    window.print()
-  }, [])
-
-  /** 菜单「文件 → 导出 → 图片…」：把正文渲染成 PNG（html2canvas，按需加载不进主包） */
   /** 版本比较：a > b 返回 true */
   const isNewer = (a: string, b: string): boolean => {
     const pa = a.split('.').map(Number)
@@ -912,22 +938,40 @@ export default function App() {
     }
   }, [showError])
 
-  /** 侧栏「查找」tab 的全局搜索 */
+  /** 侧栏「查找」tab 的全局搜索（输入去抖 + 序号丢弃过期结果） */
   const runFolderSearch = useCallback(
-    async (query: string) => {
+    (query: string) => {
       setFolderQuery(query)
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current)
+      const seq = ++searchSeqRef.current
       if (!query.trim() || !folder) {
         setFolderHits([])
+        setSearchTruncated(false)
         return
       }
-      try {
-        setFolderHits(await searchInFolder(folder, query))
-      } catch (e) {
-        showError(e)
-      }
+      searchTimerRef.current = setTimeout(() => {
+        searchTimerRef.current = null
+        void searchInFolder(folder, query)
+          .then((res) => {
+            if (seq !== searchSeqRef.current) return
+            setFolderHits(res.hits)
+            setSearchTruncated(res.truncated)
+          })
+          .catch((e) => {
+            if (seq === searchSeqRef.current) showError(e)
+          })
+      }, 250)
     },
     [folder, showError],
   )
+
+  // 换文件夹时取消还没发出的搜索，丢掉旧结果
+  useEffect(() => {
+    searchSeqRef.current++
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current)
+    searchTimerRef.current = null
+    setSearchTruncated(false)
+  }, [folder])
 
   /** 侧栏全局搜索点结果：打开文件 + 打开查找面板定位到那一行。
       源码模式跳到准确行（CodeMirror 有行号）；所见即所得下选中第一个匹配、
@@ -998,6 +1042,7 @@ export default function App() {
       mtimeRef.current = await writeDocFile(path, md)
       savedRef.current = md
       setDoc({ path, savedContent: md })
+      void clearSnapshot().catch(() => {})
       rewatch(path)
       try {
         await flushPendingImages(dirname(path))
@@ -1039,6 +1084,8 @@ export default function App() {
         .filter((t) => (t.id === activeIdRef.current ? md !== savedRef.current : t.dirty))
         .map((t) => t.id)
       if (dirtyIds.length === 0) {
+        // 干净关闭也清掉快照，免得下次启动还弹「恢复」甚至用旧快照盖掉已保存内容
+        await clearSnapshot().catch(() => {})
         void win.destroy().catch(showError)
         return
       }
@@ -1066,11 +1113,6 @@ export default function App() {
     )
   }, [doc.path, dirty])
 
-  // 脏状态同步给 Rust（系统关窗时由 Rust 拦截并回通知）
-  useEffect(() => {
-    void setDirty(dirty).catch(showError)
-  }, [dirty, showError])
-
   // Rust 侧拦下系统关窗（Alt+F4 / 任务栏关闭）后，走同一套确认流程
   useEffect(() => {
     const p = listen('inkmark://close-requested', () => requestClose())
@@ -1092,8 +1134,9 @@ export default function App() {
         const name = `img-${Date.now()}.${ext}`
         const dir = pathRef.current ? dirname(pathRef.current) : null
         if (!dir) {
-          pendingImages.current.push({ name, data })
-          return `assets/${name}`
+          const unique = uniquePendingName(name)
+          pendingImages.current.push({ name: unique, data })
+          return `assets/${unique}`
         }
         return await saveImage(dir, name, data)
       } catch (e) {
@@ -1101,7 +1144,7 @@ export default function App() {
         return null
       }
     },
-    [showError],
+    [showError, uniquePendingName],
   )
 
   // 快捷键：Ctrl+O 打开 / Ctrl+S 保存 / Ctrl+Shift+S 另存为 / Ctrl+N 新建 / Ctrl+/ 源码模式
@@ -1169,7 +1212,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
     // dialog/quickOpen/searchOpen 必须在依赖里：闭包拿的是注册时的值，
     // 少了它们 Esc 就关不掉后来才打开的弹窗（探针 ⑤f 抓出来的真 bug）
-  }, [doSave, saveAs, openFlow, newDoc, toggleMode, dialog, quickOpen, searchOpen])
+  }, [doSave, saveAs, openFlow, newTab, requestClose, runEditorCommand, openQuickly, toggleMode, dialog, quickOpen, searchOpen])
 
   // 关闭窗口前未保存确认：由 Rust 侧拦截系统关窗 + 标题栏关闭按钮走 requestClose()
   // （不用 JS 的 onCloseRequested：各平台 preventDefault 行为不一致）
@@ -1233,10 +1276,15 @@ export default function App() {
     localStorage.setItem(AUTOSAVE_KEY, String(autosaveMs))
   }, [autosaveMs])
 
-  // 启动：应用上次的缩放；读一次用户主题目录
+  // 启动：应用上次的缩放；读一次用户主题目录，再按存的主题重应用一次（用户主题要等读完才有）
   useEffect(() => {
     initZoom()
-    void refreshUserThemes().then(() => setThemes(allThemes()))
+    void refreshUserThemes().then(() => {
+      setThemes(allThemes())
+      const tid = currentThemeId()
+      applyTheme(tid, false)
+      setThemeId(tid)
+    })
   }, [])
 
   // 专注/打字机开关持久化
@@ -1365,8 +1413,7 @@ export default function App() {
       // 主题菜单（内置 + 用户主题，id 是 theme:<主题id>，与 theme.ts 的 id 一致）
       if (id.startsWith('theme:')) {
         const tid = id.slice('theme:'.length)
-        applyTheme(tid)
-        setThemeId(tid)
+        changeTheme(tid)
         return
       }
       switch (id) {
@@ -1461,8 +1508,9 @@ export default function App() {
       }
     },
     [
-      loadDoc,
-      newDoc,
+      newTab,
+      closeTab,
+      openInTab,
       openFlow,
       openFolderFlow,
       doSave,
@@ -1473,9 +1521,10 @@ export default function App() {
       runEditorCommand,
       insertImageFromDialog,
       openThemeFolder,
-      printDoc,
       exportPdf,
       exportImage,
+      doCheckUpdate,
+      changeTheme,
     ],
   )
 
@@ -1553,7 +1602,8 @@ export default function App() {
             busy={treeBusy}
             searchQuery={folderQuery}
             searchHits={folderHits}
-            onSearch={(q) => void runFolderSearch(q)}
+            searchTruncated={searchTruncated}
+            onSearch={runFolderSearch}
             onOpenHit={(h) => void openFolderHit(h)}
           />
         )}
@@ -1591,6 +1641,7 @@ export default function App() {
               />
             ) : (
               <SourceEditor
+                key={editorKey}
                 ref={sourceRef}
                 value={content}
                 initialCaret={caretRef.current}
@@ -1670,6 +1721,7 @@ export default function App() {
       {quickOpen && (
         <QuickOpen
           files={quickFiles}
+          truncated={quickTruncated}
           root={folder ?? (doc.path ? dirname(doc.path) : null)}
           onOpen={(p) => {
             setQuickOpen(false)

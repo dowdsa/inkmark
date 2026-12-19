@@ -57,7 +57,7 @@ export function currentThemeId(): string {
   return allThemes().some((t) => t.id === saved) ? (saved as string) : 'github'
 }
 
-export function applyTheme(id: string): void {
+export function applyTheme(id: string, persist = true): void {
   const theme = find(id)
   let el = document.getElementById(STYLE_ID) as HTMLStyleElement | null
   if (!el) {
@@ -66,7 +66,8 @@ export function applyTheme(id: string): void {
     document.head.appendChild(el)
   }
   el.textContent = theme.css
-  localStorage.setItem(STORAGE_KEY, theme.id)
+  // 启动时用户主题还没加载完，不能拿回退的 github 覆盖用户存的 user:xxx 偏好
+  if (persist) localStorage.setItem(STORAGE_KEY, theme.id)
 }
 
 /** 基础排版 + 主题：导出 HTML 与主题预览 iframe 共用 */

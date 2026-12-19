@@ -41,7 +41,7 @@ window.__TAURI_INTERNALS__ = {
   invoke: async (cmd, args) => {
     window.__calls.push([cmd, args]);
     if (cmd === 'plugin:event|listen') { const eid = ++window.__evtN; window.__evt[args.handler] = args.event; window.__evtId[eid] = args.handler; return eid; }
-    if (cmd === 'plugin:dialog|open') return (args && (args.directory || (args.options && args.options.directory))) ? '/tmp/folder' : '/tmp/demo.md';
+    if (cmd === 'plugin:dialog|open') return (args && (args.directory || (args.options && args.options.directory))) ? '/tmp/folder' : (window.__dialogPath ?? '/tmp/demo.md');
     if (cmd === 'read_dir_tree') return [
       { name: 'notes', path: '/tmp/folder/notes', is_dir: true, has_sub: true },
       { name: 'demo.md', path: '/tmp/folder/demo.md', is_dir: false, has_sub: false },
@@ -60,8 +60,8 @@ window.__TAURI_INTERNALS__ = {
     if (cmd === 'list_user_themes') return [
       { id: 'user:demo-theme', label: 'DemoTheme', css: '#write { color: #123456; }' },
     ];
-    if (cmd === 'search_in_folder') return ${hits};
-    if (cmd === 'list_markdown_files') return ['/tmp/demo.md', '/tmp/notes/todo.md', '/tmp/notes/journal.md', '/tmp/readme.txt'];
+    if (cmd === 'search_in_folder') return { hits: ${hits}, truncated: false };
+    if (cmd === 'list_markdown_files') return { files: ['/tmp/demo.md', '/tmp/notes/todo.md', '/tmp/notes/journal.md', '/tmp/readme.txt'], truncated: false };
     if (cmd === 'copy_image') return 'assets/img.png';
     return null;
   },
