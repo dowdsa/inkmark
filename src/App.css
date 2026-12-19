@@ -318,6 +318,12 @@ button {
 
 /* #write 的全部排版（标题/段落/列表/表格/引用/代码）在 src/styles/content.css + theme-*.css 里，
    这里不重复；只保留 Milkdown 组件自己的样式 */
+/* 编辑器获焦时浏览器会给 contenteditable 画默认黑色 outline（鼠标点击也匹配 :focus-visible，
+   不能靠它区分鼠标/键盘）；光标本身就是焦点指示，压掉它。其他控件的键盘焦点见文末 */
+.milkdown .ProseMirror:focus {
+  outline: none;
+}
+
 /* 任务列表：勾选框由 taskCheckbox 装饰器插在 li 内容开头，绝对定位到项目符号的位置 */
 .milkdown li[data-item-type='task'] {
   position: relative;

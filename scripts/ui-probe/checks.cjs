@@ -550,6 +550,15 @@ const { openApp, checker } = require('./harness.cjs')
     await page.click('.modal-overlay button:has-text("保留本地")')
     await page.waitForTimeout(400)
 
+    // ⑦a 编辑器获焦后不画黑色 focus ring（contenteditable 鼠标点击也匹配 :focus-visible，
+    //     所以不能靠 :focus-visible 区分，只能压掉 .ProseMirror 自己的 outline）
+    const writeOutline = await page.evaluate(() => {
+      const pm = document.querySelector('#write .ProseMirror')
+      pm.focus()
+      return getComputedStyle(pm).outlineStyle
+    })
+    c.ok('编辑器获焦后无默认 focus ring（outline: none）', writeOutline === 'none', 'outlineStyle=' + writeOutline)
+
     // ⑦ 没有未预期的运行时报错
     c.ok('无 pageerror', app.realErrors().length === 0, app.realErrors().slice(0, 2).join(' | '))
 

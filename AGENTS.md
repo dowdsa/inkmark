@@ -301,11 +301,11 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
     我们自己那两条是 `.milkdown-code-block { background: var(--pre-bg) }`（两套主题都给了值）和
     `.tools { 无背景 }`，所以白底**不是这两条画的**，得先定位到真正的绘制者（怀疑是 Milkdown 组件自带的样式）。
     站点侧没遮 —— 这是应用观感问题，别用录屏角度把它绕过去。
-26. **编辑器获焦后，正文外面会围一圈黑色 focus ring**（同一批录屏帧里可见：点进正文开始打字之后，
-    `#write` 内容区四周出现 1–2px 黑框；未点击时没有）。Typora 原版是靠 `div:focus,ul:focus{outline:0}` 压掉的
-    （只读参照 `/mnt/d/Typora/resources/style/base-control.css` 里有这条）。
-    我们没压，所以点一下就出现。**别照抄那句一刀切** —— 那会把键盘导航的焦点指示一起干掉；
-    正解是只去掉鼠标/触摸路径的 outline（`:focus:not(:focus-visible)`），键盘的留着。
+26. ~~**编辑器获焦后，正文外面会围一圈黑色 focus ring**~~ **已修（2026-10-12）**：浏览器 UA 样式给
+    `.ProseMirror[contenteditable]` 画 `outline: 1px auto` 黑框。**注意这里 `:focus:not(:focus-visible)` 不管用**——
+    contenteditable 鼠标点击也匹配 `:focus-visible`（实测确认，旧记录里的建议是错的）；
+    正解是直接压编辑器自身：`App.css` 的 `.milkdown .ProseMirror:focus { outline: none }`，
+    其他控件的键盘焦点指示（`:focus:not(:focus-visible)` 那条）保持原样；探针有断言守着。
     **顺带一条限制**：全站现在 `grep -c tabindex site/index.html` = 0，也就是除了链接、按钮和 `<input>` 之外
     没有任何东西进得了 Tab 顺序 —— 功能卡标题（`<h3>`）、安装三步骤这些**本来就不该聚焦**，
     所以这条 focus ring 只在编辑器自己身上；别为了"让 Tab 走完全站"去给装饰性元素加 tabindex。

@@ -151,9 +151,10 @@ sudo apt update && sudo apt install -y \
    探针有断言「用户主题也在菜单里且能切」。运行中新增的 .css 仍要重开应用（或从偏好设置里选）
 6. ~~其它格式导出~~：Word (.docx) / EPUB / LaTeX 已做（2026-10-10，走系统 Pandoc；
    没装 pandoc 时弹 Typora 的安装指引文案）。Pandoc 的更多格式要加只需在 menu.rs 加菜单项
-7. **两个应用侧观感问题**（2026-10-12 录官网演示片时照出来的，**只记录、代码一行没改**，站点侧也没遮）：
-   深色主题下代码块头部语言栏仍是白底（6.5.25）、编辑器获焦后正文外圈有黑色 focus ring（6.5.26，
-   修的时候别照抄 Typora 那句 `div:focus{outline:0}` 一刀切，会把键盘焦点指示一起干掉）
+7. **两个应用侧观感问题**（2026-10-12 录官网演示片时照出来的；focus ring 已修、语言栏白底仍待定位）：
+   深色主题下代码块头部语言栏仍是白底（6.5.25）、~~编辑器获焦后正文外圈有黑色 focus ring~~
+   **已修（2026-10-12）**：`App.css` 里 `.milkdown .ProseMirror:focus { outline: none }`；
+   实测 contenteditable 鼠标点击也匹配 `:focus-visible`，所以不能照 AGENTS 旧说法用 `:focus:not(:focus-visible)`
 8. **官网部署本身**：`og:image`、`site/latest.json` 的 `url`、`src/App.tsx` 的 `UPDATE_URL` 三处还是占位地址，
    等有真实域名后一起改；改完跑 `npm run site:check -- --deploy` 应当全绿（现在必然红三条，这是设计）。
    详见 `site/README.md`「部署」与「检查更新怎么接」两节
