@@ -1,0 +1,7 @@
+#AOCI-ROOT-MANIFEST: 1
+#Format-Version: cognition-volumes/v1
+#Locale: zh-CN
+#Project: inkmark 是一个对标 Typora 的个人自用桌面 Markdown 编辑器（WYSIWYG）：Tauri 2 + React 19 + Milkdown/ProseMirror + CodeMirror 6；中文 IME 与大文档性能优先，支持多标签、快速打开、扩展语法（高亮/上下标/公式/图表）、导入导出与官网。
+#Global-Invariants: ① 界面一律对标 Typora，未实现的项禁用不造假按钮；② 改行为要同步 docs/（ROADMAP/REGRESSION/TYPORA_PARITY）；③ 内容真相是去抖后的 content，保存/关窗/切模式必须先 freshMarkdown() flush；④ 界面/主题自写或 npm 合规依赖，不许引入 Typora 专有资源（license:check 卡）；⑤ 路径比较一律走 src/paths.ts；⑥ 升级依赖跑 npm test + npm run probe。
+#Volume: id=meta kind=meta path=aoci.meta.txt format=meta-v1 depends=- state=enabled
+#Volume: id=code kind=code path=aoci.code.txt format=object-fras-v2 depends=meta state=enabled

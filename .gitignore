@@ -18,3 +18,7 @@ src-tauri/gen/
 # 官网里放的安装包：默认不提交（专有资源已经清干净，仓库可以公开分发；
 # 要随站点一起发就把这条去掉，见 site/README.md「下载地址怎么配」）
 site/download/*.exe
+
+# AOCI agent host integration (machine-bound; do not commit)
+.pi/mcp.json
+.pi/mcp.json.backup.*
