@@ -10,12 +10,16 @@ use tauri::{Emitter, Manager};
 mod menu;
 use menu::{build_menu, update_menu};
 
+// 注意：Tauri 同步 command 跑在主线程上。磁盘 IO / 网络请求的命令必须标 `(async)`
+// 才会进线程池，否则会卡住文件对话框、菜单和界面重绘（启动 2 秒后的 check_update
+// 同步阻塞主线程就是「点打开文件卡顿」的根因；Pandoc/搜索/目录遍历同理）。
+
 /// 外部改动监听：同一时刻只监听「当前打开的文件」，换文件时替换（旧 watcher drop 即停）。
 /// 直接 watch 文件在某些平台上不可靠（编辑器保存常用 rename 覆盖，inode 会变），
 /// 所以监听它所在的**目录**（非递归），再按文件名过滤。
 struct WatchState(Mutex<Option<notify::RecommendedWatcher>>);
 
-#[tauri::command]
+#[tauri::command(async)]
 fn watch_file(
     app: tauri::AppHandle,
     state: tauri::State<WatchState>,
@@ -100,7 +104,7 @@ fn encoding_of(path: &str) -> TextEncoding {
 
 /// 读文件为 UTF-8 文本：剥 BOM；非 UTF-8 时按 GB18030 兜底（Windows 记事本 ANSI 中文）。
 /// 读到的编码记在缓存里，write_file 会按同一编码写回。
-#[tauri::command]
+#[tauri::command(async)]
 fn read_file(path: String) -> Result<FileContent, String> {
     // mtime 在读之前取：若读的过程中文件被改，宁可下轮再判一次，也不要漏掉外部修改
     let mtime = file_mtime(&path)?;
@@ -123,7 +127,7 @@ fn read_file(path: String) -> Result<FileContent, String> {
 }
 
 /// 文件当前修改时间；文件不存在/不可读时返回 None
-#[tauri::command]
+#[tauri::command(async)]
 fn stat_mtime(path: String) -> Option<u64> {
     file_mtime(&path).ok()
 }
@@ -154,7 +158,7 @@ fn encode_for_path(path: &str, content: &str) -> Vec<u8> {
 
 /// 原子写：先写同目录唯一临时文件再 rename，避免写一半崩溃损坏原文件。返回新的 mtime。
 /// 临时文件名带进程号与序号，并发保存（自动保存 + Ctrl+S）不会互相踩。
-#[tauri::command]
+#[tauri::command(async)]
 fn write_file(path: String, content: String) -> Result<u64, String> {
     let seq = TMP_SEQ.fetch_add(1, AtomicOrdering::Relaxed);
     let tmp = format!("{path}.{}.{}.inkmark-tmp", std::process::id(), seq);
@@ -225,7 +229,7 @@ fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 }
 
 /// 读一层目录：文件夹在前、文件在后，各按自然排序；只显示文件夹和 Typora 支持的文本文件
-#[tauri::command]
+#[tauri::command(async)]
 fn read_dir_tree(path: String) -> Result<Vec<FileNode>, String> {
     let entries = fs::read_dir(&path).map_err(|e| format!("读取目录失败 {path}: {e}"))?;
     let mut out = Vec::new();
@@ -258,7 +262,7 @@ fn read_dir_tree(path: String) -> Result<Vec<FileNode>, String> {
 
 /// 导出 Word/EPUB/LaTeX 等：调系统 Pandoc（Typora 的这些格式也是 Pandoc）。
 /// markdown 走 stdin（不写临时文件）；pandoc 不在 PATH 返回 PANDOC_MISSING（前端据此弹安装指引）。
-#[tauri::command]
+#[tauri::command(async)]
 fn export_pandoc(format: String, target: String, markdown: String) -> Result<(), String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
@@ -295,7 +299,7 @@ fn export_pandoc(format: String, target: String, markdown: String) -> Result<(),
 /// 导入 Word/LaTeX/HTML/EPUB：调系统 Pandoc 转成 markdown（Typora 的「文件 → 导入」也是 Pandoc）。
 /// 注意这里必须把**文件路径**交给 pandoc（docx/epub 是压缩包，不能走 stdin）。
 /// pandoc 不在 PATH 返回 PANDOC_MISSING（前端据此弹安装指引）。
-#[tauri::command]
+#[tauri::command(async)]
 fn import_pandoc(format: String, source: String) -> Result<String, String> {
     use std::process::{Command, Stdio};
     let out = Command::new("pandoc")
@@ -321,7 +325,7 @@ fn import_pandoc(format: String, source: String) -> Result<String, String> {
 
 /// 检查更新：从指定 URL 拉一个 JSON（{version, url, notes}），原样返回给前端。
 /// 拉不到不炸（网络错误返回 Err，前端静默忽略）。比较版本、弹提示、开浏览器都是前端的事。
-#[tauri::command]
+#[tauri::command(async)]
 fn check_update(url: String) -> Result<serde_json::Value, String> {
     let res = ureq::get(&url)
         .timeout(std::time::Duration::from_secs(10))
@@ -334,7 +338,7 @@ fn check_update(url: String) -> Result<serde_json::Value, String> {
 }
 
 /// 侧栏「重命名」：同目录改名。目标已存在就拒绝，不静默覆盖
-#[tauri::command]
+#[tauri::command(async)]
 fn rename_path(old: String, new: String) -> Result<(), String> {
     if Path::new(&new).exists() {
         // Windows 大小写不敏感：改大小写（readme.md → README.md）时 exists 会命中旧文件本身，
@@ -351,7 +355,7 @@ fn rename_path(old: String, new: String) -> Result<(), String> {
 }
 
 /// 侧栏「删除」：移到系统回收站（可从回收站恢复，同 Typora），不是直接抹掉
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_path(path: String) -> Result<(), String> {
     trash::delete(&path).map_err(|e| format!("删除失败 {path}: {e}"))
 }
@@ -364,7 +368,7 @@ struct MarkdownList {
 
 /// 递归收集目录下的 Markdown/文本文件（「快速打开」的文件索引）：
 /// 跳过隐藏目录与 node_modules；5000 条封顶兜底并带 truncated 标志；按真实目录去重防符号链接环。
-#[tauri::command]
+#[tauri::command(async)]
 fn list_markdown_files(root: String) -> Result<MarkdownList, String> {
     let mut out = Vec::new();
     let mut truncated = false;
@@ -442,7 +446,7 @@ fn read_snapshot_file(file: &PathBuf) -> Option<Snapshot> {
         .and_then(|s| serde_json::from_str(&s).ok())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn write_snapshot(
     app: tauri::AppHandle,
     path: Option<String>,
@@ -451,14 +455,14 @@ fn write_snapshot(
     write_snapshot_file(&snapshot_file(&app)?, &Snapshot { path, content })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn read_snapshot(app: tauri::AppHandle) -> Option<Snapshot> {
     snapshot_file(&app)
         .ok()
         .and_then(|file| read_snapshot_file(&file))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn clear_snapshot(app: tauri::AppHandle) -> Result<(), String> {
     let file = snapshot_file(&app)?;
     if file.exists() {
@@ -482,7 +486,7 @@ fn read_recent(path: &PathBuf) -> Vec<String> {
         .unwrap_or_default()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_recent_files(app: tauri::AppHandle) -> Vec<String> {
     // 拿不到配置目录就当没有最近文件。以前这里兜底成硬编码的 /nonexistent ——
     // 那是条 Unix 味的假路径，Windows 上同样不存在，但读不出东西的原因看起来像「文件没了」，
@@ -493,7 +497,7 @@ fn get_recent_files(app: tauri::AppHandle) -> Vec<String> {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn push_recent_file(app: tauri::AppHandle, path: String) -> Result<(), String> {
     let file = recent_file_path(&app)?;
     let mut list = read_recent(&file);
@@ -802,7 +806,7 @@ fn asset_rel_path(dest: &Path) -> Result<String, String> {
 }
 
 /// 粘贴图片落盘：写入 `doc目录/assets/文件名`（重名自动加后缀），返回文档内的相对路径
-#[tauri::command]
+#[tauri::command(async)]
 fn save_image(dir: String, name: String, data: String) -> Result<String, String> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data)
@@ -836,7 +840,7 @@ pub(crate) struct UserTheme {
     pub css: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn themes_dir(app: tauri::AppHandle) -> Result<String, String> {
     Ok(user_theme_dir(&app)?.to_string_lossy().into_owned())
 }
@@ -874,13 +878,13 @@ pub(crate) fn user_themes(app: &tauri::AppHandle) -> Vec<UserTheme> {
     out
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_user_themes(app: tauri::AppHandle) -> Vec<UserTheme> {
     user_themes(&app)
 }
 
 /// 插入图片：把外部文件复制到 文档目录/assets/（重名自动加后缀），返回文档内的相对路径
-#[tauri::command]
+#[tauri::command(async)]
 fn copy_image(dir: String, src: String) -> Result<String, String> {
     let src_path = PathBuf::from(&src);
     let name = src_path
@@ -895,14 +899,14 @@ fn copy_image(dir: String, src: String) -> Result<String, String> {
 }
 
 /// 插入图片用：把一个本地文件读成 base64（未保存的文档要先把图暂存到内存，首次保存再落盘）
-#[tauri::command]
+#[tauri::command(async)]
 fn read_file_base64(path: String) -> Result<String, String> {
     let bytes = fs::read(&path).map_err(|e| format!("读取失败 {path}: {e}"))?;
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
 /// 导出图片用：把 base64 写到指定路径
-#[tauri::command]
+#[tauri::command(async)]
 fn write_base64_file(path: String, data: String) -> Result<(), String> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data)
@@ -925,7 +929,7 @@ struct SearchResult {
 
 /// 文件夹内全文搜索（侧栏「查找」tab）。硬上限：最多扫 500 个文件 / 返回 200 条命中，
 /// 达到上限时 truncated=true（前端会提示结果不全）。跳过隐藏项与 node_modules；按真实目录防环。
-#[tauri::command]
+#[tauri::command(async)]
 fn search_in_folder(root: String, query: String) -> SearchResult {
     let mut hits = Vec::new();
     let empty = || SearchResult { hits: Vec::new(), truncated: false };

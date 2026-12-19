@@ -83,7 +83,7 @@ button {
   z-index: 5;
 }
 
-.pin-outline .tab-strip {
+.sidebar-open .tab-strip {
   left: var(--sidebar-width);
 }
 
@@ -531,10 +531,6 @@ button {
   overflow-y: auto;
   transition: 0.2s;
   background-color: inherit;
-}
-
-.pin-outline .typora-content {
-  left: var(--sidebar-width);
 }
 
 @media (min-width: 1000px) {

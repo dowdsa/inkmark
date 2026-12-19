@@ -75,7 +75,13 @@ const { openApp, checker } = require('./harness.cjs')
     // ③ 视图开关（给原生菜单推勾选状态、根类切换）
     await app.menu('toggle-sidebar')
     c.ok('「显示／隐藏侧边栏」→ 侧边栏消失', !(await app.has('#typora-sidebar')))
+    c.ok('侧栏收起后正文铺满（left 0，不再留侧栏空白）', await page.evaluate(() =>
+      getComputedStyle(document.querySelector('.typora-content')).left === '0px'),
+      await page.evaluate(() => getComputedStyle(document.querySelector('.typora-content')).left))
     await app.menu('toggle-sidebar')
+    c.ok('侧栏展开后正文让出侧栏宽度', await page.evaluate(() =>
+      parseFloat(getComputedStyle(document.querySelector('.typora-content')).left) > 100),
+      await page.evaluate(() => getComputedStyle(document.querySelector('.typora-content')).left))
     await app.menu('focus-mode')
     c.ok('「专注模式」→ 根类 on-focus-mode 且当前块带 md-focus', (await page.evaluate(() => document.getElementById('root').firstElementChild.className.includes('on-focus-mode'))) && (await app.has('.md-focus')))
     // 压暗要真的量得出来：许可拆除时这条规则漏搬过一次（AGENTS.md 6.5.20），只断言类名抓不到
