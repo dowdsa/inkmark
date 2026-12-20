@@ -261,7 +261,7 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
     是占位地址，官网没部署前每次启动都静默失败（`ipc/checkUpdate` 把错误吞成 `null`，这是设计）；
     `site/latest.json` 的 `url` 也还是站内相对路径。**部署官网时这两处要一起换成真实地址**，
     并且 `site/index.html` 末尾 `RELEASE` 的 `version/size/md5/url` 四处必须跟着每次出包同步
-    （2026-10-12 已按 `site/download/` 里那个包核对：5,685,416 字节 / md5 `2dc5cde6abc58b60e67906adba7f86d1`）。
+    （2026-10-12 已按 `site/download/` 里那个包核对：5,686,438 字节 / md5 `4de0dd825cef9b01f5c9fa409bca8f8c`）。
 
 **B（续）2026-10-12 注释清扫时发现并修掉的**
 20. ~~**专注模式（F8）没有压暗效果**~~ **已修（2026-10-12）**：那组 `.on-focus-mode .md-end-block:not(.md-focus)…{color:var(--blur-text-color)}`

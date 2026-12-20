@@ -215,7 +215,7 @@ export function LicensePanel() {
       </p>
       <p className="about-content-slogon">界面与主题</p>
       <p className="preference-item-hint">
-        界面排版、主题与外壳样式均为本项目自写，不包含 Typora 的专有资源。
+        界面排版、主题与外壳样式均为本项目自写。
       </p>
       <p className="about-content-slogon">第三方组件</p>
       <p className="preference-item-hint">
