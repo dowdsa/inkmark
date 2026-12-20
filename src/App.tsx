@@ -23,6 +23,7 @@ import {
   clearSnapshot,
   copyImage,
   exportPdfNative,
+  pdfExportNativeSupported,
   getRecentFiles,
   listMarkdownFiles,
   renamePath,
@@ -55,7 +56,7 @@ import {
   writeFile,
   writeSnapshot,
 } from './ipc'
-import type { FileNode, SearchHit, Snapshot } from './ipc'
+import type { FileNode, SearchHit, Snapshot, SnapshotTab } from './ipc'
 import { applyTheme, applyThemeTransient, currentThemeId, themeCss } from './theme'
 import { KATEX_CSS, renderExportBody } from './export'
 import type { ThemeId } from './theme'
@@ -93,6 +94,31 @@ const IMG_EXT = {
   'image/svg+xml': 'svg',
 } as const
 
+const MIME_BY_EXT: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  bmp: 'image/bmp',
+}
+function mimeFromName(name: string): string {
+  const ext = name.slice(name.lastIndexOf('.') + 1).toLowerCase()
+  return MIME_BY_EXT[ext] ?? 'application/octet-stream'
+}
+
+type PendingImage = { name: string; data: string; mime: string }
+
+interface StashEntry {
+  path: string | null
+  content: string
+  savedContent: string
+  mtime: number | null
+  caret: number | null
+  images: PendingImage[]
+}
+
 interface DocState {
   path: string | null
   savedContent: string
@@ -110,11 +136,15 @@ export default function App() {
   const tabsRef = useRef(tabs)
   tabsRef.current = tabs
   const activeIdRef = useRef(0)
-  const stashRef = useRef(new Map<number, { path: string | null; content: string; savedContent: string; mtime: number | null; caret: number | null }>())
+  const stashRef = useRef(new Map<number, StashEntry>())
   const nextTabIdRef = useRef(1)
   const [content, setContent] = useState('')
   const [editorKey, setEditorKey] = useState(0) // 打开/新建/切回所见即所得时重挂编辑器
   const [mode, setMode] = useState<Mode>('wysiwyg')
+  const modeRef = useRef<Mode>('wysiwyg')
+  modeRef.current = mode
+  const editorReadyRef = useRef(false)
+  const pendingHitRef = useRef<SearchHit | null>(null)
   const [sidebarVisible, setSidebarVisible] = useState(true)
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('files')
   // 菜单栏里弹出的面板；null = 没开
@@ -131,6 +161,8 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [replaceMode, setReplaceMode] = useState(false)
   const [searchOpts, setSearchOpts] = useState<SearchOpts>(EMPTY_SEARCH)
+  const searchOptsRef = useRef<SearchOpts>(EMPTY_SEARCH)
+  searchOptsRef.current = searchOpts
   const [replacement, setReplacement] = useState('')
   const [matchCount, setMatchCount] = useState(0)
   const [matchIndex, setMatchIndex] = useState(0)
@@ -172,6 +204,7 @@ export default function App() {
   const [tree, setTree] = useState<FileNode[]>([])
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [treeBusy, setTreeBusy] = useState(false)
+  const [loadedDirs, setLoadedDirs] = useState<string[]>([])
   const [sidebarWidth, setSidebarWidth] = useState(
     () => Number(localStorage.getItem('inkmark.sidebarWidth')) || 270,
   )
@@ -196,7 +229,7 @@ export default function App() {
   // 切换模式时传给新编辑器恢复光标（markdown 偏移）
   const caretRef = useRef<number | null>(null)
   // 未保存文档粘贴的图片：先存内存，首次保存时落到 doc目录/assets/
-  const pendingImages = useRef<{ name: string; data: string }[]>([])
+  const pendingImages = useRef<PendingImage[]>([])
   // 侧栏全局搜索的去抖计时器与序号（旧查询的结果不能盖掉新查询）
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const searchSeqRef = useRef(0)
@@ -212,6 +245,13 @@ export default function App() {
       const candidate = `${stem}-${n}${ext}`
       if (!used.has(candidate)) return candidate
     }
+  }, [])
+
+  /** 未保存文档里的图片用内存 data URL 显示；保存落盘后由文件路径接管 */
+  const resolvePendingImage = useCallback((src: string): string | undefined => {
+    const item = pendingImages.current.find((i) => src === `assets/${i.name}` || src === i.name)
+    if (!item) return undefined
+    return `data:${item.mime || mimeFromName(item.name)};base64,${item.data}`
   }, [])
 
   const dirty = content !== doc.savedContent
@@ -238,6 +278,27 @@ export default function App() {
     return { words: cjk + latin, chars: selText.length }
   }, [selText])
 
+  const prevEditorKeyRef = useRef(editorKey)
+  if (prevEditorKeyRef.current !== editorKey) {
+    prevEditorKeyRef.current = editorKey
+    editorReadyRef.current = false
+  }
+
+  const applyPendingHit = useCallback(() => {
+    const hit = pendingHitRef.current
+    if (!hit || !editorReadyRef.current) return
+    if (modeRef.current === 'source') {
+      if (!sourceRef.current) return
+      pendingHitRef.current = null
+      sourceRef.current.jumpToLine(hit.line)
+      return
+    }
+    if (!wysiwygRef.current) return
+    pendingHitRef.current = null
+    wysiwygRef.current.setSearch(searchOptsRef.current)
+    wysiwygRef.current.findNext(false)
+  }, [])
+
   const handleSelection = useCallback((text: string) => setSelText(text), [])
 
   const handleChange = useCallback((markdown: string) => {
@@ -255,14 +316,18 @@ export default function App() {
   const expectBaselineRef = useRef<string | null>(null)
   const handleEditorReady = useCallback((markdown: string) => {
     const expected = expectBaselineRef.current
-    if (expected == null) return
-    expectBaselineRef.current = null
-    if (contentRef.current !== expected) return // 保险：理论上到不了（编辑器可交互前用户输不了字）
-    contentRef.current = markdown
-    savedRef.current = markdown
-    setDoc((d) => ({ ...d, savedContent: markdown }))
-    setContent(markdown)
-  }, [])
+    if (expected != null) {
+      expectBaselineRef.current = null
+      if (contentRef.current === expected) {
+        contentRef.current = markdown
+        savedRef.current = markdown
+        setDoc((d) => ({ ...d, savedContent: markdown }))
+        setContent(markdown)
+      }
+    }
+    editorReadyRef.current = true
+    applyPendingHit()
+  }, [applyPendingHit])
 
   const showError = useCallback((e: unknown) => {
     setError(String(e))
@@ -410,6 +475,7 @@ export default function App() {
       // 只读一层进树，不改「当前文件夹」——懒加载子目录时 folder 必须留在原处，
       // 否则顶层过滤会只剩刚展开的子目录内容
       setTree((prev) => [...prev.filter((n) => !samePath(dirname(n.path), dir)), ...nodes])
+      setLoadedDirs((prev) => (prev.some((p) => samePath(p, dir)) ? prev : [...prev, dir]))
     } catch (e) {
       showError(e)
     } finally {
@@ -441,6 +507,7 @@ export default function App() {
       if (!dir) return
       setTree([])
       setExpanded(new Set())
+      setLoadedDirs([])
       setFolder(dir)
       await loadTree(dir)
     } catch (e) {
@@ -448,7 +515,24 @@ export default function App() {
     }
   }, [loadTree, showError])
 
-  /** 侧栏「重命名」：改名 + 刷新父目录；改的是当前打开的文件时跟着换路径 */
+  /** 重命名/移动后同步所有标签页（包括后台 stash）和当前文件监听 */
+  const remapOpenPath = useCallback(
+    (oldPath: string, newPath: string) => {
+      setTabs((ts) => ts.map((t) => (t.path && samePath(t.path, oldPath) ? { ...t, path: newPath } : t)))
+      for (const [id, st] of stashRef.current) {
+        if (st.path && samePath(st.path, oldPath)) stashRef.current.set(id, { ...st, path: newPath })
+      }
+      if (pathRef.current != null && samePath(pathRef.current, oldPath)) {
+        pathRef.current = newPath
+        setDoc((d) => ({ ...d, path: newPath }))
+        void pushRecentFile(newPath)
+        rewatch(newPath)
+      }
+    },
+    [rewatch],
+  )
+
+  /** 侧栏「重命名」：改名 + 刷新父目录；所有打开的标签页和监听跟着换路径 */
   const renameTreePath = useCallback(
     async (oldPath: string, newName: string) => {
       const trimmed = newName.trim()
@@ -456,18 +540,14 @@ export default function App() {
       const newPath = joinPath(dirname(oldPath), trimmed)
       try {
         await renamePath(oldPath, newPath)
+        remapOpenPath(oldPath, newPath)
       } catch (e) {
         showError(e)
         throw e // 抛回给 Sidebar：留住编辑态让用户换个名
       }
-      if (pathRef.current != null && samePath(pathRef.current, oldPath)) {
-        pathRef.current = newPath
-        setDoc((d) => ({ ...d, path: newPath }))
-        await pushRecentFile(newPath)
-      }
       await loadTree(dirname(oldPath))
     },
-    [loadTree, showError],
+    [loadTree, showError, remapOpenPath],
   )
 
   /** 侧栏「拖拽移动」：跨目录移动（rename 的广义形式）+ 刷新两侧目录 */
@@ -476,19 +556,15 @@ export default function App() {
       const newPath = joinPath(targetDir, basename(path))
       try {
         await renamePath(path, newPath)
+        remapOpenPath(path, newPath)
       } catch (e) {
         showError(e)
         throw e
       }
-      if (pathRef.current != null && samePath(pathRef.current, path)) {
-        pathRef.current = newPath
-        setDoc((d) => ({ ...d, path: newPath }))
-        await pushRecentFile(newPath)
-      }
       await loadTree(dirname(path))
       if (!samePath(dirname(path), targetDir)) await loadTree(targetDir)
     },
-    [loadTree, showError],
+    [loadTree, showError, remapOpenPath],
   )
 
   /** 侧栏「删除」：移到回收站 + 刷新父目录。删的是当前打开的文件：内容保留，路径不动（保存会重建） */
@@ -513,6 +589,7 @@ export default function App() {
     if (!folder) return
     setTree([])
     setExpanded(new Set())
+    setLoadedDirs([])
     void loadTree(folder)
   }, [folder, loadTree])
 
@@ -593,6 +670,7 @@ export default function App() {
       savedContent: savedRef.current,
       mtime: mtimeRef.current,
       caret: currentCaret(),
+      images: pendingImages.current.map((i) => ({ ...i })),
     })
     setTabs((ts) =>
       ts.map((t) =>
@@ -613,14 +691,16 @@ export default function App() {
       activeIdRef.current = targetId
       setActiveId(targetId)
       // 恢复目标的 live 状态（和 loadDoc 同构，但内容来自 stash 不是磁盘）
-      pendingImages.current = []
+      pendingImages.current = stash.images ?? []
       caretRef.current = stash.caret
       mtimeRef.current = stash.mtime
       contentRef.current = stash.content
       savedRef.current = stash.savedContent
       pathRef.current = stash.path
       setContent(stash.content)
-      expectBaselineRef.current = stash.content
+      // stash 内容已经是序列化文本，切回来不需要换基；否则 handleEditorReady 会把
+      // savedContent 改成当前内容，未保存改动被误标为干净、快照也不会写
+      expectBaselineRef.current = null
       setDoc({ path: stash.path, savedContent: stash.savedContent })
       setSelText('')
       setEditorKey((v) => v + 1)
@@ -769,7 +849,7 @@ export default function App() {
       if (!path) {
         const data = await readFileBase64(src)
         const unique = uniquePendingName(name)
-        pendingImages.current.push({ name: unique, data })
+        pendingImages.current.push({ name: unique, data, mime: mimeFromName(name) })
         wysiwygRef.current?.insertImage(`assets/${unique}`, name)
         return
       }
@@ -817,9 +897,14 @@ export default function App() {
       return
     }
     try {
-      const path = await savePdfDialog()
-      if (!path) return
-      await exportPdfNative(path)
+      if (await pdfExportNativeSupported()) {
+        const path = await savePdfDialog()
+        if (!path) return
+        await exportPdfNative(path)
+      } else {
+        // Linux/macOS：后端回退系统打印对话框，不先让用户选一个最终不会写入的路径
+        await exportPdfNative('')
+      }
     } catch (e) {
       showError(e)
     }
@@ -842,25 +927,31 @@ export default function App() {
    */
   const doCheckUpdate = useCallback(
     async (silent: boolean) => {
-      if (silent) {
-        // 启动自动检查：跳过的版本不再提示
-        const skipped = localStorage.getItem('inkmark.updateSkipped')
-        const info = await checkUpdate(UPDATE_URL)
-        if (info && isNewer(info.version, version) && info.version !== skipped) {
-          setUpdateInfo(info)
-        }
-      } else {
-        setUpdateStatus('checking')
-        const info = await checkUpdate(UPDATE_URL)
-        if (info && isNewer(info.version, version)) {
-          setUpdateInfo(info)
-          setUpdateStatus('idle')
+      try {
+        if (silent) {
+          // 启动自动检查：跳过的版本不再提示
+          const skipped = localStorage.getItem('inkmark.updateSkipped')
+          const info = await checkUpdate(UPDATE_URL)
+          if (info && isNewer(info.version, version) && info.version !== skipped) {
+            setUpdateInfo(info)
+          }
         } else {
-          setUpdateStatus('latest')
+          setUpdateStatus('checking')
+          const info = await checkUpdate(UPDATE_URL)
+          if (info && isNewer(info.version, version)) {
+            setUpdateInfo(info)
+            setUpdateStatus('idle')
+          } else {
+            setUpdateStatus('latest')
+          }
         }
+      } catch (e) {
+        if (silent) return
+        setUpdateStatus('idle')
+        showError(e)
       }
     },
-    [version],
+    [version, showError],
   )
 
   // 启动后 2 秒静默检查（不延迟启动速度）
@@ -886,7 +977,13 @@ export default function App() {
         if (!target) return
         selfWriteAtRef.current = Date.now()
         await writeFile(target, md)
-        await openInTab(target)
+        const existing = tabsRef.current.find((t) => t.path != null && samePath(t.path, target))
+        if (existing) {
+          await switchTab(existing.id)
+          await loadDoc(target)
+        } else {
+          await openInTab(target)
+        }
       } catch (e) {
         const msg = String(e)
         showError(
@@ -896,7 +993,7 @@ export default function App() {
         )
       }
     },
-    [showError, openInTab],
+    [showError, openInTab, switchTab, loadDoc],
   )
 
   /** 导出 Word/EPUB/LaTeX：走系统 Pandoc；没装就弹 Typora 的安装指引 */
@@ -979,17 +1076,20 @@ export default function App() {
   const openFolderHit = useCallback(
     async (hit: SearchHit) => {
       try {
-        await openInTab(hit.path)
-        setSearchOpts((o) => ({ ...o, query: folderQuery }))
+        const nextOpts = { ...searchOptsRef.current, query: folderQuery }
+        searchOptsRef.current = nextOpts
+        setSearchOpts(nextOpts)
         setReplaceMode(false)
         setSearchOpen(true)
-        if (mode === 'source') sourceRef.current?.jumpToLine(hit.line)
-        else wysiwygRef.current?.findNext(false)
+        pendingHitRef.current = hit
+        await openInTab(hit.path)
+        applyPendingHit()
       } catch (e) {
+        pendingHitRef.current = null
         showError(e)
       }
     },
-    [openInTab, folderQuery, mode, showError],
+    [openInTab, folderQuery, showError, applyPendingHit],
   )
 
   const changeTheme = useCallback((id: ThemeId) => {
@@ -1021,7 +1121,7 @@ export default function App() {
         const path = await saveFileDialog(HTML_FILTERS)
         if (!path) return
         // 公式与图表要现渲染进去（序列化出来只有空 span / 图表根本不在）—— 思路抄 MarkText 的 exportHtml.js
-        const rendered = await renderExportBody(body)
+        const rendered = await renderExportBody(body, { diagrams: syntax.diagram })
         const html = withStyles
           ? `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<title>${htmlEscape(fileName)}</title>\n<style>\n${KATEX_CSS}\n</style>\n<style>\n${themeCss(themeId)}\n</style>\n</head>\n<body>\n<div id="write">\n${rendered}\n</div>\n</body>\n</html>\n`
           : rendered
@@ -1030,7 +1130,7 @@ export default function App() {
         showError(e)
       }
     },
-    [showError, fileName, themeId],
+    [showError, fileName, themeId, syntax.diagram],
   )
 
   const saveAs = useCallback(async () => {
@@ -1135,7 +1235,7 @@ export default function App() {
         const dir = pathRef.current ? dirname(pathRef.current) : null
         if (!dir) {
           const unique = uniquePendingName(name)
-          pendingImages.current.push({ name: unique, data })
+          pendingImages.current.push({ name: unique, data, mime: file.type || mimeFromName(name) })
           return `assets/${unique}`
         }
         return await saveImage(dir, name, data)
@@ -1240,27 +1340,54 @@ export default function App() {
     }
   }, [checkExternalChange])
 
-  // 启动时看有没有上次崩溃留下的未保存内容
+  // 启动时看有没有上次崩溃留下的未保存内容（兼容旧版单页快照）
   useEffect(() => {
     void readSnapshot()
       .then((snap) => {
-        if (snap?.content) setRecovered(snap)
+        if (snap && ((snap.tabs?.length ?? 0) > 0 || snap.content)) setRecovered(snap)
       })
       .catch(showError)
   }, [showError])
 
-  // 崩溃恢复快照：停手 3 秒后把未保存内容落盘；干净了就清掉
+  // 崩溃恢复快照：停手 3 秒后把**所有标签页**的未保存内容 + 待落盘图片落盘；都干净了就清掉
   useEffect(() => {
     if (recovered) return // 等用户决定是否恢复，别把快照清了
     const t = setTimeout(() => {
-      if (dirty) {
-        void writeSnapshot(pathRef.current, contentRef.current).catch(showError)
+      const snapTabs: SnapshotTab[] = []
+      for (const tab of tabsRef.current) {
+        if (tab.id === activeIdRef.current) {
+          snapTabs.push({
+            path: pathRef.current,
+            content: contentRef.current,
+            savedContent: savedRef.current,
+            mtime: mtimeRef.current,
+            caret: caretRef.current,
+            images: pendingImages.current.map((i) => ({ ...i })),
+          })
+        } else {
+          const st = stashRef.current.get(tab.id)
+          if (st) {
+            snapTabs.push({
+              path: st.path,
+              content: st.content,
+              savedContent: st.savedContent,
+              mtime: st.mtime,
+              caret: st.caret,
+              images: st.images,
+            })
+          }
+        }
+      }
+      const anyDirty = snapTabs.some((t) => t.content !== t.savedContent)
+      if (anyDirty) {
+        const active = Math.max(0, tabsRef.current.findIndex((t) => t.id === activeIdRef.current))
+        void writeSnapshot({ tabs: snapTabs, active }).catch(showError)
       } else {
         void clearSnapshot().catch(showError)
       }
     }, SNAPSHOT_DEBOUNCE_MS)
     return () => clearTimeout(t)
-  }, [content, dirty, recovered, showError])
+  }, [content, dirty, tabs, recovered, showError])
 
   // 自动保存（间隔由 ☰ 菜单设置，默认关闭）
   useEffect(() => {
@@ -1365,34 +1492,102 @@ export default function App() {
     action?.()
   }
 
-  /** 恢复崩溃快照：磁盘内容当“已保存版本”，这样 dirty 状态是准的 */
+  /** 恢复崩溃快照：所有标签页 + 待落盘图片；磁盘内容当“已保存版本”，dirty 状态才准 */
   const restoreSnapshot = useCallback(async () => {
     const snap = recovered
     setRecovered(null)
     if (!snap) return
     try {
-      let saved = ''
-      let mtime: number | null = null
-      if (snap.path) {
-        try {
-          const f = await readFile(snap.path)
-          saved = f.content
-          mtime = f.mtime
-        } catch {
-          saved = '' // 原文件没了，就当全新内容
-        }
-      }
-      contentRef.current = snap.content
-      savedRef.current = saved
-      pathRef.current = snap.path
-      mtimeRef.current = mtime
-      setContent(snap.content)
-      setDoc({ path: snap.path, savedContent: saved })
+      const sourceTabs: SnapshotTab[] =
+        snap.tabs && snap.tabs.length > 0
+          ? snap.tabs
+          : snap.content != null
+            ? [
+                {
+                  path: snap.path ?? null,
+                  content: snap.content,
+                  savedContent: '',
+                  mtime: null,
+                  caret: null,
+                  images: [],
+                },
+              ]
+            : []
+      if (sourceTabs.length === 0) return
+      const restored: SnapshotTab[] = await Promise.all(
+        sourceTabs.map(async (t) => {
+          let saved = t.savedContent ?? ''
+          let mtime = t.mtime ?? null
+          const path = t.path ?? null
+          if (path) {
+            try {
+              const f = await readFile(path)
+              saved = f.content
+              mtime = f.mtime
+            } catch {
+              saved = '' // 原文件没了，就当全新内容
+            }
+          }
+          const images: PendingImage[] = (t.images ?? []).map((i) => ({
+            name: i.name,
+            data: i.data,
+            mime: i.mime || mimeFromName(i.name),
+          }))
+          return {
+            path,
+            content: t.content ?? '',
+            savedContent: saved,
+            mtime,
+            caret: t.caret ?? null,
+            images,
+          }
+        }),
+      )
+      const activeIdx = Math.min(Math.max(snap.active ?? 0, 0), restored.length - 1)
+      const activeTab = restored[activeIdx]
+      const nextTabs: TabInfo[] = restored.map((t, i) => ({
+        id: i,
+        path: t.path,
+        dirty: t.content !== t.savedContent,
+      }))
+      stashRef.current.clear()
+      restored.forEach((t, i) => {
+        if (i === activeIdx) return
+        stashRef.current.set(i, {
+          path: t.path,
+          content: t.content,
+          savedContent: t.savedContent,
+          mtime: t.mtime,
+          caret: t.caret,
+          images: t.images,
+        })
+      })
+      activeIdRef.current = activeIdx
+      nextTabIdRef.current = restored.length
+      setActiveId(activeIdx)
+      setTabs(nextTabs)
+      caretRef.current = activeTab.caret
+      pendingImages.current = activeTab.images
+      pathRef.current = activeTab.path
+      contentRef.current = activeTab.content
+      savedRef.current = activeTab.savedContent
+      mtimeRef.current = activeTab.mtime
+      setContent(activeTab.content)
+      setDoc({ path: activeTab.path, savedContent: activeTab.savedContent })
+      setSelText('')
+      expectBaselineRef.current = null
+      editorReadyRef.current = false
+      setMode('wysiwyg')
       setEditorKey((v) => v + 1)
+      setFolder(activeTab.path ? dirname(activeTab.path) : null)
+      if (activeTab.path) {
+        rewatch(activeTab.path)
+        void loadTree(dirname(activeTab.path))
+      }
     } catch (e) {
       showError(e)
     }
-  }, [recovered, showError])
+  }, [recovered, showError, rewatch, loadTree])
 
   const discardSnapshot = useCallback(() => {
     setRecovered(null)
@@ -1601,6 +1796,7 @@ export default function App() {
             sidebarWidth={sidebarWidth}
             onResizeWidth={setSidebarWidth}
             busy={treeBusy}
+            loadedDirs={loadedDirs}
             searchQuery={folderQuery}
             searchHits={folderHits}
             searchTruncated={searchTruncated}
@@ -1635,6 +1831,8 @@ export default function App() {
                 focusMode={focusMode}
                 onSelectionChange={handleSelection}
                 onReady={handleEditorReady}
+                docDir={doc.path ? dirname(doc.path) : null}
+                resolveImage={resolvePendingImage}
                 spellCheck={spellCheck}
                 codeLineNumbers={codeLineNumbers}
                 codeIndent={codeIndent}
@@ -1803,7 +2001,12 @@ export default function App() {
           <div className="modal">
             <p>
               检测到上次未保存的内容
-              {recovered.path ? `（${basename(recovered.path)}）` : ''}，要恢复吗？
+              {recovered.tabs && recovered.tabs.length > 1
+                ? `（${recovered.tabs.length} 个标签页）`
+                : recovered.path || recovered.tabs?.[0]?.path
+                  ? `（${basename(recovered.path ?? recovered.tabs?.[0]?.path ?? '')}）`
+                  : ''}
+              ，要恢复吗？
             </p>
             <div className="modal-buttons">
               <button onClick={() => void restoreSnapshot()}>恢复</button>

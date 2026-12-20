@@ -358,9 +358,12 @@ const { openApp, checker } = require('./harness.cjs')
     await page.evaluate(() => (window.__calls.length = 0))
     await app.menu('image')
     await page.waitForTimeout(500)
-    const imgSrc = await page.evaluate(() => document.querySelector('#write img')?.getAttribute('src') ?? null)
+    const img = await page.evaluate(() => {
+      const el = document.querySelector('#write img[src]')
+      return { raw: el?.getAttribute('data-md-src') ?? null, src: el?.getAttribute('src') ?? null }
+    })
     const copied = await page.evaluate(() => window.__calls.some((c) => c[0] === 'copy_image'))
-    c.ok('优先相对路径：插图直接引用、不复制到 assets/', imgSrc === 'demo.md' && !copied, `src=${imgSrc} copied=${copied}`)
+    c.ok('优先相对路径：插图直接引用、不复制到 assets/', img.raw === 'demo.md' && img.src === '/tmp/demo.md' && !copied, `raw=${img.raw} src=${img.src} copied=${copied}`)
 
     // 偏好设置面板出现新控件
     await app.menu('preferences')
@@ -649,8 +652,8 @@ const { openApp, checker } = require('./harness.cjs')
     await app.menu('image')
     await page.waitForTimeout(600)
     c.ok('文档目录外的图片仍复制到 assets/（不插 ../ 路径）', await page.evaluate(() => {
-      const src = document.querySelector('#write img[src]')?.getAttribute('src') ?? ''
-      return src === 'assets/img.png'
+      const el = document.querySelector('#write img[src]')
+      return el?.getAttribute('data-md-src') === 'assets/img.png' && el?.getAttribute('src') === '/tmp/assets/img.png'
     }), await page.evaluate(() => document.querySelector('#write img[src]')?.getAttribute('src') ?? ''))
     await page.evaluate(() => { delete window.__dialogPath })
 
@@ -698,6 +701,11 @@ const { openApp, checker } = require('./harness.cjs')
       '',
       '普通段落：正文。',
       '',
+      '```mermaid',
+      'graph LR',
+      '  A --> B',
+      '```',
+      '',
     ].join('\n')
     const sec = await openApp({ chromium, docText: evil, prefs: { 'inkmark.syntax.diagram.v2': '0' } })
     try {
@@ -720,8 +728,53 @@ const { openApp, checker } = require('./harness.cjs')
         '导出的 HTML 里没有可执行内容（script / javascript: 都被转义）',
         !/<script/i.test(evilHtml) && !/javascript:/i.test(evilHtml),
       )
+      c.ok(
+        '图表开关关闭时导出 HTML 不偷偷渲染图表（保留源码围栏）',
+        !evilHtml.includes('class="mermaid-diagram"') && evilHtml.includes('graph LR'),
+      )
     } finally {
       await sec.close()
+    }
+
+    // ⑦c 未保存文档的图片跨标签页保留（pendingImages 跟 tab 走）
+    const tabImg = await openApp({ chromium })
+    try {
+      await tabImg.page.evaluate(() => { window.__dialogPath = '/tmp/pic.png'; window.__calls.length = 0 })
+      await tabImg.menu('image')
+      await tabImg.page.waitForTimeout(500)
+      const before = await tabImg.page.evaluate(() => {
+        const el = document.querySelector('#write img[src]')
+        return { raw: el?.getAttribute('data-md-src') ?? '', src: el?.getAttribute('src') ?? '' }
+      })
+      await tabImg.menu('new')
+      await tabImg.page.waitForTimeout(700)
+      await tabImg.page.click('.tab-item:not(.tab-new):first-child')
+      await tabImg.page.waitForTimeout(800)
+      const after = await tabImg.page.evaluate(() => {
+        const el = document.querySelector('#write img[src]')
+        return { raw: el?.getAttribute('data-md-src') ?? '', src: el?.getAttribute('src') ?? '' }
+      })
+      const activeTitle = await tabImg.page.evaluate(() => document.querySelector('.tab-item.active')?.textContent ?? '')
+      await tabImg.page.waitForTimeout(3300)
+      const snap = await tabImg.page.evaluate(() => {
+        const c = window.__calls.filter((x) => x[0] === 'write_snapshot').pop()
+        return c?.[1]?.snapshot ?? null
+      })
+      const second = await tabImg.menu('new').then(() => tabImg.page.waitForTimeout(500)).then(() => tabImg.page.evaluate(() => !!document.querySelector('#write img[src]')))
+      c.ok(
+        '未保存文档粘贴的图片切标签再切回仍在（内存图片跟 tab 走）',
+        before.raw === 'assets/pic.png' && before.src.startsWith('data:image/png;base64,') &&
+          after.raw === 'assets/pic.png' && after.src === before.src && !second,
+        JSON.stringify({ before, after, second }),
+      )
+      c.ok(
+        '切回未保存标签仍算脏，且崩溃快照包含所有标签与待落盘图片',
+        activeTitle.includes('●') && snap?.tabs?.length === 2 &&
+          snap.tabs.some((t) => t.images?.some((i) => i.name === 'pic.png' && i.data === 'aGVsbG8=')),
+        JSON.stringify({ activeTitle, snap: snap ? { tabs: snap.tabs.length, active: snap.active } : null }),
+      )
+    } finally {
+      await tabImg.close()
     }
   } catch (e) {
     // finally 里的 process.exit 会把异常吞掉（曾经 masking 了一个右键点击失败），必须显式记一笔

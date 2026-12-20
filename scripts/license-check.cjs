@@ -6,7 +6,7 @@
 //   npm run license:check        平时/pre-push 跑
 //
 // 三件事：
-//  1. 依赖许可：扫主应用与 site/movie 两个 lock，分「宽松 / 弱 copyleft / 需显式豁免 / 违规」四档；
+//  1. 依赖许可：扫主应用 package-lock.json，分「宽松 / 弱 copyleft / 需显式豁免 / 违规」四档；
 //     并从根 dependencies 做可达性分析，区分「会进安装包」和「只在开发期」——红线主要卡前者。
 //  2. 专有资源路径：src/typora/、diagram.min.js、*.asar 这类东西一旦回来就报错。
 //  3. 专有版权文本：src/ 与 public/ 下的源文件里出现 Typora 版权声明/官网地址就报错。
@@ -30,13 +30,8 @@ const WEAK = /MPL-2\.0|EPL-2\.0|LGPL-\(2\.1|CECILL/i
 // 明确违规：强 copyleft / 非商业 / 源码可见但不可分发
 const FORBIDDEN = /AGPL|GPL|LGPL|CPOL|SSPL|BEESLY|NonCommercial|CommonsClause|Attribution-NonCommercial/i
 // 需要显式豁免的：登记了理由才放行（宁可让人手动加一行，也不要静默放过一个非 OSI 许可）
-const REMOTION_REASON =
-  'source-available（Remotion License，非 OSI 开源）：个人与 ≤3 人团队免费；' +
-  '只是渲染官网演示片的 devDependency，不进应用运行时、不进安装包（AGENTS.md 第 2 节的例外条款）'
-const EXCEPTIONS = { remotion: REMOTION_REASON, 'react-dom-16': 'Remotion 兼容层，同上' }
-const EXCEPTION_SCOPES = [{ prefix: '@remotion/', reason: REMOTION_REASON }]
+const EXCEPTIONS = {}
 const exceptionFor = (name) => {
-  for (const s of EXCEPTION_SCOPES) if (name.startsWith(s.prefix)) return s.reason
   if (EXCEPTIONS[name]) return EXCEPTIONS[name]
   const own = Object.keys(EXCEPTIONS).find((k) => name.startsWith(k + '/'))
   return own ? EXCEPTIONS[own] : null
@@ -132,11 +127,8 @@ function scanLock(lockRel, label, runtimeRoots) {
 const app = readJson('package.json')
 const runtimeRoots = Object.keys(app.dependencies || {})
 const main = scanLock('package-lock.json', '应用', runtimeRoots)
-const movie = fs.existsSync(path.join(ROOT, 'site/movie/package-lock.json'))
-  ? scanLock('site/movie/package-lock.json', '官网演示片', [])
-  : { rows: [] }
 
-const all = [...(main.rows || []), ...(movie.rows || [])]
+const all = [...(main.rows || [])]
 const problems = []
 const notes = []
 const byTier = { PERMISSIVE: [], WEAK: [], FORBIDDEN: [], MUST_READ: [], UNKNOWN: [] }
@@ -145,15 +137,12 @@ const exempted = []
 for (const r of all) {
   const exc = exceptionFor(r.name)
   if (exc) {
-    if (r.label !== '官网演示片')
-      problems.push(`${r.name} 登记为豁免，但它出现在「${r.label}」侧（豁免理由只覆盖演示片工具链）`)
-    else exempted.push(r.name)
+    exempted.push(r.name)
     continue
   }
   byTier[r.tier].push(r)
 }
-if (exempted.length)
-  notes.push(`豁免 ${exempted.length} 个（Remotion 工具链，仅演示片构建期）：${exempted[0]} 等 —— ${exceptionFor('remotion')}`)
+if (exempted.length) notes.push(`登记的豁免依赖 ${exempted.length} 个：${exempted.join(', ')}`)
 for (const r of byTier.FORBIDDEN)
   problems.push(`强 copyleft/非商业许可：${r.label} → ${r.name}@${r.lic}${r.runtime ? '（会进安装包）' : ''}`)
 for (const r of byTier.MUST_READ)
@@ -197,7 +186,7 @@ for (const f of tracked) {
 // ── 输出 ──
 const hist = {}
 for (const r of all) hist[r.lic || '(判不出)'] = (hist[r.lic || '(判不出)'] || 0) + 1
-console.log(`许可检查：${all.length} 个依赖（应用 ${main.rows.length} / 演示片 ${movie.rows.length}）`)
+console.log(`许可检查：${all.length} 个依赖（应用 ${main.rows.length}）`)
 for (const [l, n] of Object.entries(hist).sort((a, b) => b[1] - a[1]).slice(0, 10))
   console.log(`   ${String(n).padStart(4)}  ${l}`)
 console.log(`分档：宽松 ${byTier.PERMISSIVE.length} · 弱 copyleft ${byTier.WEAK.length} · 豁免 ${notes.filter((x) => x.startsWith('豁免')).length} · 判不出 ${byTier.UNKNOWN.length} · 违规 ${byTier.FORBIDDEN.length}`)

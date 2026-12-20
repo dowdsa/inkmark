@@ -14,10 +14,29 @@ export interface FileContent {
 }
 
 /** 崩溃恢复快照 */
-export interface Snapshot {
+export interface SnapshotImage {
+  name: string
+  /** base64（不带 data: 前缀） */
+  data: string
+  mime: string
+}
+
+export interface SnapshotTab {
   /** 快照对应的文件路径，未命名文档为 null */
   path: string | null
   content: string
+  savedContent: string
+  mtime: number | null
+  caret: number | null
+  images: SnapshotImage[]
+}
+
+export interface Snapshot {
+  /** 旧版单页字段（兼容旧 snapshot.json） */
+  path?: string | null
+  content?: string
+  tabs?: SnapshotTab[]
+  active?: number
 }
 
 export function readFile(path: string): Promise<FileContent> {
@@ -34,11 +53,8 @@ export function statMtime(path: string): Promise<number | null> {
   return invoke<number | null>('stat_mtime', { path })
 }
 
-export function writeSnapshot(
-  path: string | null,
-  content: string,
-): Promise<void> {
-  return invoke('write_snapshot', { path, content })
+export function writeSnapshot(snapshot: Snapshot): Promise<void> {
+  return invoke('write_snapshot', { snapshot })
 }
 
 export function readSnapshot(): Promise<Snapshot | null> {
@@ -197,8 +213,22 @@ export interface UpdateInfo {
   notes?: string
 }
 
+function isUpdateInfo(v: unknown): v is UpdateInfo {
+  if (typeof v !== 'object' || v === null) return false
+  const o = v as Record<string, unknown>
+  return (
+    typeof o.version === 'string' &&
+    o.version.length > 0 &&
+    typeof o.url === 'string' &&
+    o.url.length > 0 &&
+    (o.notes == null || typeof o.notes === 'string')
+  )
+}
+
 export function checkUpdate(url: string): Promise<UpdateInfo | null> {
-  return invoke<UpdateInfo>('check_update', { url }).catch(() => null)
+  return invoke<unknown>('check_update', { url })
+    .then((v) => (isUpdateInfo(v) ? v : null))
+    .catch(() => null)
 }
 
 /** 侧栏「重命名」：同目录改名（目标已存在会被 Rust 拒绝） */
@@ -233,6 +263,11 @@ export function savePdfDialog(): Promise<string | null> {
  */
 export function exportPdfNative(path: string): Promise<void> {
   return invoke('export_pdf', { path })
+}
+
+/** Windows 支持直接写 PDF；Linux/macOS 回退系统打印对话框（不先让用户选不存在的输出路径） */
+export function pdfExportNativeSupported(): Promise<boolean> {
+  return invoke<boolean>('pdf_export_native').catch(() => false)
 }
 
 // ── 侧栏「查找」tab 的全局搜索 ──

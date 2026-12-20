@@ -97,9 +97,7 @@ fn lk<T: IsMenuItem<Wry> + 'static>(v: T) -> &'static dyn IsMenuItem<Wry> {
 pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
     use id::*;
 
-    let item = |id: &str, t: &str, accel: Option<&str>| {
-        MenuItem::with_id(app, id, t, true, accel)
-    };
+    let item = |id: &str, t: &str, accel: Option<&str>| MenuItem::with_id(app, id, t, true, accel);
     let check = |id: &str, t: &str, checked: bool, accel: Option<&str>| {
         CheckMenuItem::with_id(app, id, t, true, checked, accel)
     };
@@ -226,7 +224,12 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
     )?;
 
     // ── 视图（带勾选；勾选状态由 update_menu 同步）──
-    let v_sidebar = check(TOGGLE_SIDEBAR, "显示／隐藏侧边栏", true, Some("CmdOrCtrl+Shift+L"))?;
+    let v_sidebar = check(
+        TOGGLE_SIDEBAR,
+        "显示／隐藏侧边栏",
+        true,
+        Some("CmdOrCtrl+Shift+L"),
+    )?;
     let v_outline = check(SHOW_OUTLINE, "大纲", false, Some("CmdOrCtrl+Shift+1"))?;
     let v_files = check(SHOW_FILES, "文件列表", true, Some("CmdOrCtrl+Shift+2"))?;
     let v_source = check(TOGGLE_SOURCE, "源代码模式", false, Some("CmdOrCtrl+/"))?;
@@ -378,8 +381,14 @@ pub fn update_menu(
         state.recent.remove(&it).map_err(e)?;
     }
     if recent_files.is_empty() {
-        let empty = MenuItem::with_id(&app, "unsupported:最近使用的文件", "（空）", false, None::<&str>)
-            .map_err(e)?;
+        let empty = MenuItem::with_id(
+            &app,
+            "unsupported:最近使用的文件",
+            "（空）",
+            false,
+            None::<&str>,
+        )
+        .map_err(e)?;
         state.recent.append(&empty).map_err(e)?;
     } else {
         for path in &recent_files {

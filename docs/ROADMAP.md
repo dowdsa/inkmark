@@ -183,15 +183,15 @@ sudo apt update && sudo apt install -y \
 ## 3. 测试策略
 
 - ~~无正式单测要求（自用项目）~~（2026-10-12 更新：现在有三层，跑法见 `AGENTS.md` 第 4 节）：
-  - `npm test` —— 解析层单测 9 条（node 内置 runner，零依赖；锁 GFM 单波浪线补丁与扩展语法 round-trip）
-  - `cd src-tauri && cargo test` —— 在跑的 14 条
+  - `npm test` —— 解析层/路径单测 25 条（node 内置 runner，零依赖；锁 GFM 单波浪线补丁、扩展语法 round-trip、路径 UNC/大小写与图片 title）
+  - `cd src-tauri && cargo test` —— 在跑的 19 条
   - `npm run probe` —— 无头 Chromium 里的界面自查（条数用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）
   - **但没有 CI**：以上全靠人想起来才跑（见 6.5.23）
 - 以下必须手动回归：
   - 每次升级 Milkdown/ProseMirror 版本后跑一遍 IME 回归清单
   - 保存流程用「kill -9 模拟崩溃」验证 tmp+rename 原子性
 - 勾选式回归清单在 `docs/REGRESSION.md`，改完东西按它跑一遍
-- 机器能跑的：`cd src-tauri && cargo test`（14 个单测）+ `npx tsc --noEmit` + `npm run build` + `npm test` + `npm run probe`
+- 机器能跑的：`cd src-tauri && cargo test`（19 个单测）+ `npx tsc --noEmit` + `npm run build` + `npm test`（25 条）+ `npm run probe`（107 条）
 
 ## 4. 风险与应对
 

@@ -63,6 +63,8 @@ window.__TAURI_INTERNALS__ = {
     if (cmd === 'search_in_folder') return { hits: ${hits}, truncated: false };
     if (cmd === 'list_markdown_files') return { files: ['/tmp/demo.md', '/tmp/notes/todo.md', '/tmp/notes/journal.md', '/tmp/readme.txt'], truncated: false };
     if (cmd === 'copy_image') return 'assets/img.png';
+    if (cmd === 'read_file_base64') return 'aGVsbG8=';
+    if (cmd === 'pdf_export_native') return false;
     return null;
   },
 }

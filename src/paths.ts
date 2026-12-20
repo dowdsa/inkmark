@@ -46,21 +46,53 @@ export function dirname(path: string): string {
   const s = sep(path)
   const parts = path.split(/[\\/]/).filter(Boolean)
   parts.pop()
+  // UNC 网络路径：\\server\share\a.md → \\server\share（不能压成单反斜杠，否则 Windows 当成当前盘根路径）
+  const unc = path.startsWith('\\\\') ? '\\\\' : path.startsWith('//') ? '//' : null
+  if (unc) return unc + parts.join(s)
   // 绝对路径要保留根：Unix 的开头 / 不能被 filter(Boolean) 吃掉，Windows 盘符同理
   const absolute = /^[\\/]/.test(path)
   if (/^[A-Za-z]:$/.test(parts[0] ?? '')) return parts.length === 1 ? parts[0] + s : parts.join(s) // C:\a.md → C:\
   return (absolute ? s : '') + parts.join(s)
 }
 
-/** from 目录到 to 的相对路径（POSIX 风格 / 分隔）；Windows 跨盘返回 null（没法相对）。
-    比较区分大小写：Linux 上大小写不同就是不同文件，Windows 上带着原始大小写也能解析。 */
+/** from 目录到 to 的相对路径（POSIX 风格 / 分隔）；Windows 跨盘 / 跨 UNC 共享返回 null（没法相对）。
+    Windows 路径按大小写不敏感比较（\\.\\server\\share 和 \\server\\share 的段都按小写比），
+    Linux 路径保持大小写敏感。 */
 export function relativePath(fromDir: string, to: string): string | null {
-  const a = fromDir.replace(/\\/g, '/').split('/').filter(Boolean)
-  const b = to.replace(/\\/g, '/').split('/').filter(Boolean)
-  const driveA = /^[A-Za-z]:$/.test(a[0] ?? '') ? a[0].toLowerCase() : ''
-  const driveB = /^[A-Za-z]:$/.test(b[0] ?? '') ? b[0].toLowerCase() : ''
-  if (driveA !== driveB) return null
+  const normDir = (p: string) => p.replace(/\\/g, '/').replace(/\/{2,}/g, '/')
+  const aRaw = normDir(fromDir).split('/').filter(Boolean)
+  const bRaw = normDir(to).split('/').filter(Boolean)
+  const rootOf = (p: string, parts: string[]): { kind: string; key: string; rest: string[] } => {
+    const drive = /^[A-Za-z]:$/.test(parts[0] ?? '') ? parts[0].toLowerCase() : ''
+    if (drive) return { kind: 'drive', key: drive, rest: parts.slice(1) }
+    if (/^(?:\\\/|\\\\|\/\/)/.test(p)) {
+      // UNC: \\server\share 是根；POSIX // 合并后按普通绝对路径处理（没有 server/share 语义）
+      const unc = /^\\\\([^\\/]+)\\([^\\/]+)/.exec(p) ?? /^\/\/([^\/]+)\/([^\/]+)/.exec(p)
+      if (unc) {
+        const rest = parts.slice(2)
+        return { kind: 'unc', key: `//${unc[1].toLowerCase()}/${unc[2].toLowerCase()}`, rest }
+      }
+    }
+    return { kind: p.startsWith('/') ? 'posix' : 'rel', key: '', rest: parts }
+  }
+  const windows = /^[A-Za-z]:/.test(fromDir) || /^[A-Za-z]:/.test(to) ||
+    fromDir.startsWith('\\\\') || to.startsWith('\\\\') || fromDir.includes('\\') || to.includes('\\')
+  const ra = rootOf(fromDir, aRaw)
+  const rb = rootOf(to, bRaw)
+  if (ra.kind !== rb.kind || ra.key !== rb.key) return null
+  const a = windows ? ra.rest.map((x) => x.toLowerCase()) : ra.rest
+  const b = windows ? rb.rest.map((x) => x.toLowerCase()) : rb.rest
   let i = 0
   while (i < a.length && i < b.length && a[i] === b[i]) i++
-  return [...Array(a.length - i).fill('..'), ...b.slice(i)].join('/')
+  return [...Array(a.length - i).fill('..'), ...rb.rest.slice(i)].join('/')
+}
+
+/** 把 Markdown 图片的 src 变成要加载的本地路径：远程/data/协议 URL 原样返回（null），
+    绝对路径原样返回，相对路径按文档目录拼好。 */
+export function resolveImagePath(src: string, docDir: string | null): string | null {
+  if (!src) return null
+  if (/^[A-Za-z]:[\\/]/.test(src) || src.startsWith('/') || src.startsWith('\\\\') || src.startsWith('//')) return src
+  if (/^[a-z][a-z0-9+.-]*:/i.test(src)) return null // http:, https:, data:, blob:, asset:, file: …
+  if (!docDir) return null
+  return joinPath(docDir, src)
 }

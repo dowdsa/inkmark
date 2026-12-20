@@ -36,18 +36,19 @@ fn watch_file(
         .ok_or("路径没有文件名，无法监听")?
         .to_os_string();
     let handle = app.clone();
-    let mut watcher = notify::recommended_watcher(move |res: Result<notify::Event, notify::Error>| {
-        let Ok(event) = res else { return };
-        // 同目录其它文件的改动忽略，只看目标文件
-        if event
-            .paths
-            .iter()
-            .any(|p| p.file_name() == Some(name.as_os_str()))
-        {
-            let _ = handle.emit("inkmark://file-changed", ());
-        }
-    })
-    .map_err(|e| format!("启动文件监听失败: {e}"))?;
+    let mut watcher =
+        notify::recommended_watcher(move |res: Result<notify::Event, notify::Error>| {
+            let Ok(event) = res else { return };
+            // 同目录其它文件的改动忽略，只看目标文件
+            if event
+                .paths
+                .iter()
+                .any(|p| p.file_name() == Some(name.as_os_str()))
+            {
+                let _ = handle.emit("inkmark://file-changed", ());
+            }
+        })
+        .map_err(|e| format!("启动文件监听失败: {e}"))?;
     watcher
         .watch(&dir, RecursiveMode::NonRecursive)
         .map_err(|e| format!("监听目录失败 {dir:?}: {e}"))?;
@@ -102,6 +103,21 @@ fn encoding_of(path: &str) -> TextEncoding {
         .unwrap_or(TextEncoding::Utf8)
 }
 
+fn forget_encoding(path: &str) {
+    if let Ok(mut guard) = encoding_cache().lock() {
+        guard.remove(path);
+    }
+}
+
+/// 重命名后把原路径的编码记忆搬到新路径（旧路径无记录时不动缓存）
+fn move_encoding(old: &str, new: &str) {
+    if let Ok(mut guard) = encoding_cache().lock() {
+        if let Some(enc) = guard.remove(old) {
+            guard.insert(new.to_string(), enc);
+        }
+    }
+}
+
 /// 读文件为 UTF-8 文本：剥 BOM；非 UTF-8 时按 GB18030 兜底（Windows 记事本 ANSI 中文）。
 /// 读到的编码记在缓存里，write_file 会按同一编码写回。
 #[tauri::command(async)]
@@ -110,10 +126,10 @@ fn read_file(path: String) -> Result<FileContent, String> {
     let mtime = file_mtime(&path)?;
     let bytes = fs::read(&path).map_err(|e| format!("读取失败 {path}: {e}"))?;
     let (content, enc) = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        (
-            String::from_utf8_lossy(&bytes[3..]).into_owned(),
-            TextEncoding::Utf8Bom,
-        )
+        match std::str::from_utf8(&bytes[3..]) {
+            Ok(s) => (s.to_string(), TextEncoding::Utf8Bom),
+            Err(_) => return Err(format!("读取失败 {path}: UTF-8 BOM 文件包含无效字节")),
+        }
     } else if let Ok(s) = std::str::from_utf8(&bytes) {
         (s.to_string(), TextEncoding::Utf8)
     } else {
@@ -160,10 +176,17 @@ fn encode_for_path(path: &str, content: &str) -> Vec<u8> {
 /// 临时文件名带进程号与序号，并发保存（自动保存 + Ctrl+S）不会互相踩。
 #[tauri::command(async)]
 fn write_file(path: String, content: String) -> Result<u64, String> {
+    use std::io::Write as _;
     let seq = TMP_SEQ.fetch_add(1, AtomicOrdering::Relaxed);
     let tmp = format!("{path}.{}.{}.inkmark-tmp", std::process::id(), seq);
     let bytes = encode_for_path(&path, &content);
-    fs::write(&tmp, bytes).map_err(|e| format!("写入失败 {path}: {e}"))?;
+    let mut file = fs::File::create(&tmp).map_err(|e| format!("写入失败 {path}: {e}"))?;
+    if let Err(e) = file.write_all(&bytes).and_then(|_| file.sync_all()) {
+        drop(file);
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("写入失败 {path}: {e}"));
+    }
+    drop(file);
     // Windows 上目标可能被其他程序短暂锁住，重试几次再报错
     let mut last_err = None;
     for attempt in 0..5 {
@@ -256,7 +279,11 @@ fn read_dir_tree(path: String) -> Result<Vec<FileNode>, String> {
             has_sub: is_dir,
         });
     }
-    out.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| natural_cmp(&a.name, &b.name)));
+    out.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| natural_cmp(&a.name, &b.name))
+    });
     Ok(out)
 }
 
@@ -323,7 +350,22 @@ fn import_pandoc(format: String, source: String) -> Result<String, String> {
     String::from_utf8(out.stdout).map_err(|e| format!("Pandoc 输出不是合法 UTF-8: {e}"))
 }
 
-/// 检查更新：从指定 URL 拉一个 JSON（{version, url, notes}），原样返回给前端。
+#[derive(serde::Serialize, serde::Deserialize)]
+struct UpdateInfo {
+    version: String,
+    url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    notes: Option<String>,
+}
+
+/// 校验更新 JSON 形状并规范成前端 `UpdateInfo` 期望的字段
+fn parse_update_info(json: serde_json::Value) -> Result<serde_json::Value, String> {
+    let info: UpdateInfo =
+        serde_json::from_value(json).map_err(|e| format!("解析更新信息失败: {e}"))?;
+    serde_json::to_value(info).map_err(|e| format!("序列化更新信息失败: {e}"))
+}
+
+/// 检查更新：从指定 URL 拉一个 JSON（{version, url, notes}），校验形状后返回给前端。
 /// 拉不到不炸（网络错误返回 Err，前端静默忽略）。比较版本、弹提示、开浏览器都是前端的事。
 #[tauri::command(async)]
 fn check_update(url: String) -> Result<serde_json::Value, String> {
@@ -334,7 +376,7 @@ fn check_update(url: String) -> Result<serde_json::Value, String> {
     let json: serde_json::Value = res
         .into_json()
         .map_err(|e| format!("解析更新信息失败: {e}"))?;
-    Ok(json)
+    parse_update_info(json)
 }
 
 /// 侧栏「重命名」：同目录改名。目标已存在就拒绝，不静默覆盖
@@ -351,13 +393,17 @@ fn rename_path(old: String, new: String) -> Result<(), String> {
             return Err(format!("目标路径已存在: {new}"));
         }
     }
-    fs::rename(&old, &new).map_err(|e| format!("重命名失败 {old} → {new}: {e}"))
+    fs::rename(&old, &new).map_err(|e| format!("重命名失败 {old} → {new}: {e}"))?;
+    move_encoding(&old, &new);
+    Ok(())
 }
 
 /// 侧栏「删除」：移到系统回收站（可从回收站恢复，同 Typora），不是直接抹掉
 #[tauri::command(async)]
 fn delete_path(path: String) -> Result<(), String> {
-    trash::delete(&path).map_err(|e| format!("删除失败 {path}: {e}"))
+    trash::delete(&path).map_err(|e| format!("删除失败 {path}: {e}"))?;
+    forget_encoding(&path);
+    Ok(())
 }
 
 #[derive(serde::Serialize)]
@@ -413,14 +459,52 @@ fn list_markdown_files(root: String) -> Result<MarkdownList, String> {
         }
     }
     out.sort();
-    Ok(MarkdownList { files: out, truncated })
+    Ok(MarkdownList {
+        files: out,
+        truncated,
+    })
 }
 
-/// 崩溃恢复快照：未保存的正文 + 对应文件路径（未命名文档为 None）
-#[derive(serde::Serialize, serde::Deserialize)]
-struct Snapshot {
+/// 崩溃恢复快照：所有标签页的未保存正文 + 每页待落盘图片（兼容旧版单页字段 path/content）
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct SnapshotImage {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    data: String,
+    #[serde(default)]
+    mime: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct SnapshotTab {
+    #[serde(default)]
     path: Option<String>,
+    #[serde(default)]
     content: String,
+    #[serde(default)]
+    saved_content: String,
+    #[serde(default)]
+    mtime: Option<u64>,
+    #[serde(default)]
+    caret: Option<usize>,
+    #[serde(default)]
+    images: Vec<SnapshotImage>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct Snapshot {
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    content: String,
+    #[serde(default)]
+    tabs: Vec<SnapshotTab>,
+    #[serde(default)]
+    active: usize,
 }
 
 fn snapshot_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -436,8 +520,7 @@ fn write_snapshot_file(file: &PathBuf, snap: &Snapshot) -> Result<(), String> {
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
     }
-    fs::write(file, serde_json::to_vec(snap).unwrap())
-        .map_err(|e| format!("写入快照失败: {e}"))
+    fs::write(file, serde_json::to_vec(snap).unwrap()).map_err(|e| format!("写入快照失败: {e}"))
 }
 
 fn read_snapshot_file(file: &PathBuf) -> Option<Snapshot> {
@@ -447,12 +530,8 @@ fn read_snapshot_file(file: &PathBuf) -> Option<Snapshot> {
 }
 
 #[tauri::command(async)]
-fn write_snapshot(
-    app: tauri::AppHandle,
-    path: Option<String>,
-    content: String,
-) -> Result<(), String> {
-    write_snapshot_file(&snapshot_file(&app)?, &Snapshot { path, content })
+fn write_snapshot(app: tauri::AppHandle, snapshot: Snapshot) -> Result<(), String> {
+    write_snapshot_file(&snapshot_file(&app)?, &snapshot)
 }
 
 #[tauri::command(async)]
@@ -558,7 +637,10 @@ mod tests {
         let mut bom = vec![0xEF, 0xBB, 0xBF];
         bom.extend_from_slice("# \u{6807}\u{9888}".as_bytes());
         fs::write(&path, bom).unwrap();
-        assert_eq!(read_file(path.clone()).unwrap().content, "# \u{6807}\u{9888}");
+        assert_eq!(
+            read_file(path.clone()).unwrap().content,
+            "# \u{6807}\u{9888}"
+        );
         fs::remove_file(&path).unwrap();
     }
 
@@ -660,10 +742,8 @@ mod tests {
 
     #[test]
     fn snapshot_roundtrip_and_missing_is_none() {
-        let file = std::env::temp_dir().join(format!(
-            "inkmark-snapshot-{}.json",
-            std::process::id()
-        ));
+        let file =
+            std::env::temp_dir().join(format!("inkmark-snapshot-{}.json", std::process::id()));
         let _ = fs::remove_file(&file);
         assert!(read_snapshot_file(&file).is_none());
 
@@ -672,6 +752,7 @@ mod tests {
             &Snapshot {
                 path: Some("/tmp/a.md".into()),
                 content: "未保存的内容".into(),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -685,10 +766,46 @@ mod tests {
             &Snapshot {
                 path: None,
                 content: "新文档".into(),
+                ..Default::default()
             },
         )
         .unwrap();
         assert!(read_snapshot_file(&file).unwrap().path.is_none());
+
+        // 多标签 + 待落盘图片：全部随快照恢复
+        let multi = Snapshot {
+            path: None,
+            content: String::new(),
+            tabs: vec![
+                SnapshotTab {
+                    path: None,
+                    content: "![x](assets/img-1.png)".into(),
+                    saved_content: String::new(),
+                    mtime: None,
+                    caret: Some(4),
+                    images: vec![SnapshotImage {
+                        name: "img-1.png".into(),
+                        data: "aGVsbG8=".into(),
+                        mime: "image/png".into(),
+                    }],
+                },
+                SnapshotTab {
+                    path: Some("/tmp/b.md".into()),
+                    content: "B 改动".into(),
+                    saved_content: "B".into(),
+                    mtime: Some(123),
+                    caret: None,
+                    images: vec![],
+                },
+            ],
+            active: 1,
+        };
+        write_snapshot_file(&file, &multi).unwrap();
+        let back = read_snapshot_file(&file).unwrap();
+        assert_eq!(back.active, 1);
+        assert_eq!(back.tabs.len(), 2);
+        assert_eq!(back.tabs[0].images[0].name, "img-1.png");
+        assert_eq!(back.tabs[1].saved_content, "B");
 
         fs::remove_file(&file).unwrap();
     }
@@ -720,7 +837,10 @@ mod tests {
             fs::read(dir.join("assets/img-1.png")).unwrap(),
             b"\x89PNG-fake".to_vec()
         );
-        assert_eq!(fs::read(dir.join("assets/img-1-2.png")).unwrap(), b"second".to_vec());
+        assert_eq!(
+            fs::read(dir.join("assets/img-1-2.png")).unwrap(),
+            b"second".to_vec()
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -775,28 +895,174 @@ mod tests {
         assert!(res.hits[0].path.ends_with("real.md"));
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn encoding_cache_moves_on_rename_and_clears_on_delete() {
+        let old = tmp_path("enc-rename-gbk");
+        let new = tmp_path("enc-rename-gbk-new");
+        let gbk = [0xD6, 0xD0, 0xCE, 0xC4];
+        fs::write(&old, gbk).unwrap();
+        assert_eq!(read_file(old.clone()).unwrap().content, "中文");
+        assert!(matches!(encoding_of(&old), TextEncoding::Gb18030));
+        rename_path(old.clone(), new.clone()).unwrap();
+        assert!(matches!(encoding_of(&new), TextEncoding::Gb18030));
+        assert!(matches!(encoding_of(&old), TextEncoding::Utf8));
+        // 同一路径改名（Windows 大小写改名的等价场景）不能把记录弄丢
+        rename_path(new.clone(), new.clone()).unwrap();
+        assert!(matches!(encoding_of(&new), TextEncoding::Gb18030));
+        write_file(new.clone(), "中文".into()).unwrap();
+        assert_eq!(fs::read(&new).unwrap(), gbk);
+        let _ = fs::remove_file(&new);
+
+        let bom = tmp_path("enc-delete-bom");
+        fs::write(&bom, [&[0xEF, 0xBB, 0xBF][..], b"x"].concat()).unwrap();
+        assert_eq!(read_file(bom.clone()).unwrap().content, "x");
+        assert!(matches!(encoding_of(&bom), TextEncoding::Utf8Bom));
+        delete_path(bom.clone()).unwrap();
+        assert!(matches!(encoding_of(&bom), TextEncoding::Utf8));
+    }
+
+    #[test]
+    fn read_file_rejects_invalid_utf8_after_bom() {
+        let path = tmp_path("bom-bad");
+        fs::write(&path, [&[0xEF, 0xBB, 0xBF][..], &[0xFF, 0xFE]].concat()).unwrap();
+        match read_file(path.clone()) {
+            Err(e) => assert!(e.contains("BOM") && e.contains("无效字节"), "{e}"),
+            Ok(_) => panic!("invalid UTF-8 after BOM must be rejected"),
+        }
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn search_in_folder_skips_oversized_files_and_sets_truncated() {
+        use std::io::Write as _;
+        let dir = std::env::temp_dir().join(format!("inkmark-search-big-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut big = fs::File::create(dir.join("big.md")).unwrap();
+        big.write_all(b"needle\n").unwrap();
+        big.set_len(5 * 1024 * 1024 + 1).unwrap();
+        drop(big);
+        fs::write(dir.join("small.md"), "needle here").unwrap();
+        let res = search_in_folder(dir.to_string_lossy().into(), "needle".into());
+        assert!(res.truncated);
+        assert_eq!(res.hits.len(), 1);
+        assert!(res.hits[0].path.ends_with("small.md"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn concurrent_save_image_reserves_distinct_names_and_preserves_both() {
+        let dir =
+            std::env::temp_dir().join(format!("inkmark-test-img-race-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let payloads = [b"first-image".to_vec(), b"second-image".to_vec()];
+        let handles: Vec<_> = payloads
+            .iter()
+            .map(|bytes| {
+                let dir = dir.to_string_lossy().into_owned();
+                let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+                std::thread::spawn(move || save_image(dir, "same.png".into(), data))
+            })
+            .collect();
+        let rels: Vec<String> = handles
+            .into_iter()
+            .map(|h| h.join().unwrap().unwrap())
+            .collect();
+        assert_ne!(rels[0], rels[1]);
+        let mut got = vec![
+            fs::read(dir.join(&rels[0])).unwrap(),
+            fs::read(dir.join(&rels[1])).unwrap(),
+        ];
+        got.sort();
+        let mut expected = payloads;
+        expected.sort();
+        assert_eq!(got, expected);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parse_update_info_validates_shape() {
+        let ok = parse_update_info(serde_json::json!({
+            "version": "0.2.0",
+            "url": "https://inkmark.lhaox.com/download/x.exe",
+            "notes": "修复若干问题"
+        }))
+        .unwrap();
+        assert_eq!(ok["version"], "0.2.0");
+        assert_eq!(ok["url"], "https://inkmark.lhaox.com/download/x.exe");
+        assert_eq!(ok["notes"], "修复若干问题");
+
+        let no_notes = parse_update_info(serde_json::json!({
+            "version": "0.2.0",
+            "url": "https://example.invalid/app"
+        }))
+        .unwrap();
+        assert!(no_notes.get("notes").is_none());
+
+        assert!(parse_update_info(serde_json::json!({})).is_err());
+        assert!(parse_update_info(serde_json::json!({
+            "version": 2,
+            "url": "https://example.invalid/app"
+        }))
+        .is_err());
+        assert!(parse_update_info(serde_json::json!({
+            "version": "0.2.0",
+            "url": "https://example.invalid/app",
+            "notes": 123
+        }))
+        .is_err());
+    }
 }
 
-/// assets 里已有同名文件时自动改成 `name-2.png` / `name-3.png`，不静默覆盖已有图片
-fn unique_asset_path(assets: &Path, name: &str) -> PathBuf {
-    let candidate = assets.join(name);
-    if !candidate.exists() {
-        return candidate;
+/// 图片目录并发写入互斥：重名探测 + create_new 预约 + 落盘作为一个临界区
+static ASSET_LOCK: Mutex<()> = Mutex::new(());
+
+/// 第 n 个候选文件名：n=1 原名，n>=2 自动改成 `name-2.png` / `name-3.png`
+fn asset_candidate(assets: &Path, name: &str, n: u32) -> PathBuf {
+    if n <= 1 {
+        return assets.join(name);
     }
     let p = Path::new(name);
     let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("image");
     let ext = p.extension().and_then(|s| s.to_str());
-    for n in 2u32.. {
-        let file = match ext {
-            Some(e) => format!("{stem}-{n}.{e}"),
-            None => format!("{stem}-{n}"),
-        };
-        let c = assets.join(file);
-        if !c.exists() {
-            return c;
+    let file = match ext {
+        Some(e) => format!("{stem}-{n}.{e}"),
+        None => format!("{stem}-{n}"),
+    };
+    assets.join(file)
+}
+
+/// 在锁内用 create_new 原子预约唯一文件名，写入并 fsync；失败清理半成品
+fn write_unique_asset(
+    assets: &Path,
+    name: &str,
+    write: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+) -> std::io::Result<PathBuf> {
+    let _guard = ASSET_LOCK
+        .lock()
+        .map_err(|_| std::io::Error::other("图片写入锁失败"))?;
+    for n in 1u32.. {
+        let dest = asset_candidate(assets, name, n);
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&dest)
+        {
+            Ok(mut file) => {
+                let res = write(&mut file).and_then(|_| file.sync_all());
+                drop(file);
+                if let Err(e) = res {
+                    let _ = fs::remove_file(&dest);
+                    return Err(e);
+                }
+                return Ok(dest);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
         }
     }
-    candidate
+    unreachable!()
 }
 
 fn asset_rel_path(dest: &Path) -> Result<String, String> {
@@ -808,13 +1074,14 @@ fn asset_rel_path(dest: &Path) -> Result<String, String> {
 /// 粘贴图片落盘：写入 `doc目录/assets/文件名`（重名自动加后缀），返回文档内的相对路径
 #[tauri::command(async)]
 fn save_image(dir: String, name: String, data: String) -> Result<String, String> {
+    use std::io::Write;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data)
         .map_err(|e| format!("图片数据解码失败: {e}"))?;
     let assets = PathBuf::from(&dir).join("assets");
     fs::create_dir_all(&assets).map_err(|e| format!("创建 assets 目录失败: {e}"))?;
-    let dest = unique_asset_path(&assets, &name);
-    fs::write(&dest, bytes).map_err(|e| format!("图片写入失败: {e}"))?;
+    let dest = write_unique_asset(&assets, &name, |f| f.write_all(&bytes))
+        .map_err(|e| format!("图片写入失败: {e}"))?;
     asset_rel_path(&dest)
 }
 
@@ -893,8 +1160,11 @@ fn copy_image(dir: String, src: String) -> Result<String, String> {
         .ok_or_else(|| format!("无法从路径取文件名: {src}"))?;
     let assets = PathBuf::from(&dir).join("assets");
     fs::create_dir_all(&assets).map_err(|e| format!("创建 assets 目录失败: {e}"))?;
-    let dest = unique_asset_path(&assets, &name);
-    fs::copy(&src_path, &dest).map_err(|e| format!("复制图片失败 {src}: {e}"))?;
+    let mut src_file = fs::File::open(&src_path).map_err(|e| format!("复制图片失败 {src}: {e}"))?;
+    let dest = write_unique_asset(&assets, &name, |f| {
+        std::io::copy(&mut src_file, f).map(|_| ())
+    })
+    .map_err(|e| format!("复制图片失败 {src}: {e}"))?;
     asset_rel_path(&dest)
 }
 
@@ -932,7 +1202,10 @@ struct SearchResult {
 #[tauri::command(async)]
 fn search_in_folder(root: String, query: String) -> SearchResult {
     let mut hits = Vec::new();
-    let empty = || SearchResult { hits: Vec::new(), truncated: false };
+    let empty = || SearchResult {
+        hits: Vec::new(),
+        truncated: false,
+    };
     if query.trim().is_empty() {
         return empty();
     }
@@ -943,6 +1216,7 @@ fn search_in_folder(root: String, query: String) -> SearchResult {
     if let Ok(canon) = fs::canonicalize(&root) {
         visited.insert(canon);
     }
+    const MAX_SEARCH_FILE_BYTES: u64 = 5 * 1024 * 1024;
     let mut stack = vec![PathBuf::from(&root)];
     'outer: while let Some(dir) = stack.pop() {
         if hits.len() >= 200 || files >= 500 {
@@ -978,6 +1252,13 @@ fn search_in_folder(root: String, query: String) -> SearchResult {
                 .unwrap_or("")
                 .to_ascii_lowercase();
             if !matches!(ext.as_str(), "md" | "markdown" | "mkd" | "txt") {
+                continue;
+            }
+            let Ok(meta) = fs::metadata(&p) else {
+                continue;
+            };
+            if meta.len() > MAX_SEARCH_FILE_BYTES {
+                truncated = true;
                 continue;
             }
             files += 1;
@@ -1020,19 +1301,26 @@ async fn export_pdf(app: tauri::AppHandle, path: String) -> Result<(), String> {
     print_to_pdf(&win, &path)
 }
 
+/// 当前平台是否支持原生导出 PDF（不弹系统打印对话框）
+#[tauri::command]
+async fn pdf_export_native() -> bool {
+    cfg!(target_os = "windows")
+}
+
 #[cfg(target_os = "windows")]
 fn print_to_pdf(win: &tauri::WebviewWindow, path: &str) -> Result<(), String> {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2_7, ICoreWebView2PrintSettings,
+        ICoreWebView2PrintSettings, ICoreWebView2_7,
     };
     use webview2_com::PrintToPdfCompletedHandler;
-    use windows::core::{HSTRING, Interface};
+    use windows::core::{Interface, HSTRING};
 
     let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
     let target = path.to_string();
     win.with_webview(move |platform| {
         let result = (|| -> Result<(), String> {
-            let core = unsafe { platform.controller().CoreWebView2() }.map_err(|e| e.to_string())?;
+            let core =
+                unsafe { platform.controller().CoreWebView2() }.map_err(|e| e.to_string())?;
             let webview7: ICoreWebView2_7 = core.cast().map_err(|e| e.to_string())?;
             let done = tx.clone();
             // webview2-com 的 completed_callback 宏：闭包收 2 个参数（HRESULT→Result<()>、BOOL→bool）
@@ -1127,6 +1415,7 @@ pub fn run() {
             write_base64_file,
             search_in_folder,
             export_pdf,
+            pdf_export_native,
             list_markdown_files,
             rename_path,
             delete_path,
@@ -1138,10 +1427,3 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
-
-
-
-
-
-
-

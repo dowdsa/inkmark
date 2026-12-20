@@ -14,6 +14,7 @@ import { gfm } from '@milkdown/kit/preset/gfm'
 // 菜单「段落 / 格式」用的命令（都是 commonmark / gfm 自带，不自己写 schema）
 import {
   createCodeBlockCommand,
+  imageSchema,
   insertHrCommand,
   toggleEmphasisCommand,
   toggleInlineCodeCommand,
@@ -34,7 +35,7 @@ import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import type { Node as PMNode } from '@milkdown/kit/prose/model'
 import { DOMSerializer } from '@milkdown/kit/prose/model'
-import { $prose } from '@milkdown/kit/utils'
+import { $prose, $view } from '@milkdown/kit/utils'
 import { history } from '@milkdown/kit/plugin/history'
 import { upload, uploadConfig } from '@milkdown/kit/plugin/upload'
 import {
@@ -52,7 +53,9 @@ import {
   useEditor,
   useInstance,
 } from '@milkdown/react'
+import { convertFileSrc } from '@tauri-apps/api/core'
 import { findOffset, wordAt } from '../caret'
+import { resolveImagePath } from '../paths'
 import { taskCheckboxPlugin } from './taskCheckbox'
 import { findMatchesInText, type SearchOpts } from '../search'
 import {
@@ -391,6 +394,46 @@ export interface MarkdownEditorHandle {
   replaceAllMatches: (replacement: string) => void
 }
 
+/** 图片 node view：Markdown 里保留相对路径，显示时按当前文档目录转成 asset 文件 URL */
+function resolveImageDisplaySrc(
+  raw: string,
+  docDir: string | null,
+  resolvePending?: (src: string) => string | undefined,
+): string {
+  const pending = resolvePending?.(raw)
+  if (pending !== undefined) return pending
+  const local = resolveImagePath(raw, docDir)
+  return local ? convertFileSrc(local) : raw
+}
+
+function imageViewPlugin(
+  docDirRef: { current: string | null },
+  resolveImageRef: { current: ((src: string) => string | undefined) | undefined },
+) {
+  return $view(imageSchema.node, () => (initialNode: any) => {
+    let node = initialNode
+    const dom = document.createElement('img')
+    const sync = () => {
+      const raw = String(node.attrs.src ?? '')
+      dom.dataset.mdSrc = raw
+      dom.alt = String(node.attrs.alt ?? '')
+      dom.title = String(node.attrs.title ?? '')
+      dom.src = resolveImageDisplaySrc(raw, docDirRef.current, resolveImageRef.current)
+    }
+    sync()
+    return {
+      dom,
+      update(next: any) {
+        if (next.type !== node.type) return false
+        node = next
+        sync()
+        return true
+      },
+      ignoreMutation: () => true,
+    }
+  })
+}
+
 interface MarkdownEditorProps {
   defaultValue: string
   onChange: (markdown: string) => void
@@ -409,6 +452,10 @@ interface MarkdownEditorProps {
   onSelectionChange?: (text: string) => void
   /** 拼写检查（contenteditable 的 spellcheck 属性） */
   spellCheck?: boolean
+  /** 当前文档目录：把图片的相对 src 解析到文档目录下 */
+  docDir?: string | null
+  /** 未保存文档里暂存内存的图片（返回 data URL） */
+  resolveImage?: (src: string) => string | undefined
   /** 代码块显示行号（重启编辑器生效） */
   codeLineNumbers?: boolean
   /** 代码块缩进宽度（空格数） */
@@ -428,6 +475,8 @@ function EditorInner({
   onReady,
   onSelectionChange,
   spellCheck,
+  docDir,
+  resolveImage,
   codeLineNumbers,
   codeIndent,
   syntax,
@@ -446,6 +495,10 @@ function EditorInner({
   onSelRef.current = onSelectionChange
   const onReadyRef = useRef(onReady)
   onReadyRef.current = onReady
+  const docDirRef = useRef(docDir ?? null)
+  docDirRef.current = docDir ?? null
+  const resolveImageRef = useRef(resolveImage)
+  resolveImageRef.current = resolveImage
 
   const [loading, getInstance] = useInstance()
   const getView = () => (loading ? null : getInstance()?.ctx.get(editorViewCtx))
@@ -678,6 +731,15 @@ function EditorInner({
     if (view) view.dom.spellcheck = !!spellCheck
   }, [spellCheck, loading]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 文档目录变化（移动文件/首次保存）时刷新已渲染图片的地址
+  useEffect(() => {
+    const view = getView()
+    if (!view) return
+    view.dom.querySelectorAll<HTMLImageElement>('img[data-md-src]').forEach((img) => {
+      img.src = resolveImageDisplaySrc(img.dataset.mdSrc ?? '', docDir ?? null, resolveImage)
+    })
+  }, [docDir, resolveImage, loading]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // 代码块配置只在编辑器创建时读（改了由 App 重挂编辑器生效）
   const codeLineNumbersRef = useRef(!!codeLineNumbers)
   codeLineNumbersRef.current = !!codeLineNumbers
@@ -785,6 +847,7 @@ function EditorInner({
       builder = builder.use(mathInlineSchema).use(mathInlineView).use(mathBlockSchema).use(mathBlockView)
     }
     if (sw.diagram) builder = builder.use(mermaidPlugin)
+    builder = builder.use(imageViewPlugin(docDirRef, resolveImageRef))
     return builder
       .use(taskCheckboxPlugin)
       .use(searchPlugin)

@@ -121,3 +121,18 @@ test('字面波浪线/插入符不会被打包成语法，也不会被转义搞�
   // 含 $ 但不是公式（math 关）时保持字面
   assert.deepEqual(inlineTypes(sw(), '售价 $5 美元'), ['text'])
 })
+
+
+test('图片无 title 时补成空串，不会被 Milkdown imageSchema 丢掉', () => {
+  const proc = pipeline(sw())
+  const tree = proc.runSync(proc.parse('![图](assets/pic.png)'))
+  const para = tree.children[0] as { children: { type: string; title?: unknown; url?: string }[] }
+  assert.equal(para.children[0].type, 'image')
+  assert.equal(para.children[0].title, '')
+  assert.equal(para.children[0].url, 'assets/pic.png')
+  // 显式 title 保留
+  const proc2 = pipeline(sw())
+  const tree2 = proc2.runSync(proc2.parse('![图](assets/pic.png "标题")'))
+  const p2 = tree2.children[0] as { children: { title?: unknown }[] }
+  assert.equal(p2.children[0].title, '标题')
+})

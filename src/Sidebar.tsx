@@ -54,6 +54,7 @@ interface SidebarProps {
   sidebarWidth: number
   onResizeWidth: (px: number) => void
   busy: boolean
+  loadedDirs: string[]
   /** 侧栏「查找」tab 的全局搜索（文件夹内全文搜索） */
   searchQuery: string
   searchHits: SearchHit[]
@@ -203,11 +204,14 @@ function TreeChildren({
   onOpenFile: (p: string) => void
   activePath: string | null
 }) {
-  const { childrenOf } = useTree()
+  const { childrenOf, loadedDirs } = useTree()
   const kids = childrenOf(parentPath)
+  const loaded = loadedDirs.some((p) => samePath(p, parentPath))
   return (
     <>
-      {kids.length === 0 && <div className="empty-file-placehoder">加载中…</div>}
+      {kids.length === 0 && (
+        <div className="empty-file-placehoder">{loaded ? '空文件夹' : '加载中…'}</div>
+      )}
       {kids.map((n) => (
         <TreeNode key={n.path} node={n} depth={depth} expanded={expanded} onToggleDir={onToggleDir} onOpenFile={onOpenFile} activePath={activePath} />
       ))}
@@ -218,6 +222,7 @@ function TreeChildren({
 /** 从 Sidebar 的 React Context 拿树（TreeNode 递归要用）+ 重命名状态（省掉层层传 props） */
 interface TreeCtxValue {
   childrenOf: (parent: string) => FileNode[]
+  loadedDirs: string[]
   renaming: string | null
   startRename: (path: string) => void
   commitRename: (path: string, newName: string) => void
@@ -231,6 +236,7 @@ interface TreeCtxValue {
 }
 const TreeCtx = createContext<TreeCtxValue>({
   childrenOf: () => [],
+  loadedDirs: [],
   renaming: null,
   startRename: () => {},
   commitRename: () => {},
@@ -264,6 +270,7 @@ export function Sidebar({
   sidebarWidth,
   onResizeWidth,
   busy,
+  loadedDirs,
   searchQuery,
   searchHits,
   searchTruncated,
@@ -342,6 +349,7 @@ export function Sidebar({
     <TreeCtx.Provider
       value={{
         childrenOf,
+        loadedDirs,
         renaming,
         startRename: setRenaming,
         commitRename,

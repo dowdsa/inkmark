@@ -4,7 +4,7 @@ import { ALL_FEATURES, FEATURES } from './data'
 import { FAQ_ITEMS } from './faq'
 import { PLATFORMS, RELEASE } from './config'
 import type { PlatformId } from './config'
-import { DATA as PERF_DATA } from '../movie/src/data'
+import { DATA as PERF_DATA } from './perfData'
 
 const THEME_KEY = 'inkmark-site-theme'
 type SiteTheme = 'dark' | 'light'

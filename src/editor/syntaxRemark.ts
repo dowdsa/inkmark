@@ -34,6 +34,7 @@ export interface SyntaxSwitches {
 export type MdastNode = {
   type: string
   value?: string
+  title?: string | null
   children?: MdastNode[]
 }
 
@@ -161,11 +162,22 @@ export function registerSyntaxExtensions(processor: Processor, switches: SyntaxS
 }
 
 /**
+ * remark 把没有 title 的图片解析成 title: null，而 Milkdown 的 imageSchema 只接受 string，
+ * 会在构造 ProseMirror 节点时抛 RangeError，整张图片从文档里消失。
+ * 在交给 Milkdown 之前把缺失的 title 补成空串（保留显式 title）。
+ */
+export function normalizeImageTitles(tree: MdastNode) {
+  if (tree.type === 'image' && tree.title == null) tree.title = ''
+  for (const child of tree.children ?? []) normalizeImageTitles(child)
+}
+
+/**
  * 下标/上标的 mdast transformer（在 parse 之后跑，把 text 里的 ~x~ / ^x^ 拆成节点）。
  * 与 registerSyntaxExtensions 配对使用 —— `syntaxRemarkPlugins()` 按正确顺序返回两者。
  */
 export function syntaxTransformer(switches: SyntaxSwitches) {
   return () => (tree: MdastNode) => {
+    normalizeImageTitles(tree)
     transformSubSup(tree, switches.subscript, switches.superscript)
   }
 }

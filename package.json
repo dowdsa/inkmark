@@ -18,9 +18,6 @@
     "dev": "vite",
     "preview": "vite preview",
     "probe": "node scripts/ui-probe/checks.cjs",
-    "shots": "node scripts/ui-probe/shots.cjs",
-    "movie": "npm --prefix site/movie run render && npm --prefix site/movie run poster",
-    "record:demo": "node scripts/ui-probe/record-demo.cjs",
     "license:check": "node scripts/license-check.cjs",
     "hooks:install": "node scripts/install-hooks.cjs",
     "site:check": "node scripts/site-check.cjs",
@@ -61,7 +58,6 @@
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^6.0.2",
-    "esbuild": "^0.28.2",
     "micromark-extension-gfm-strikethrough": "^2.1.0",
     "typescript": "~6.0.3",
     "vite": "^8.0.16"

@@ -17,6 +17,7 @@ import mermaid from 'mermaid'
 import flowchart from 'flowchart.js'
 import 'katex/dist/katex.min.css'
 import {
+  normalizeImageTitles,
   syntaxRemarkPlugins,
   type SyntaxSwitches,
 } from './syntaxRemark'
@@ -26,9 +27,16 @@ export type { SyntaxSwitches }
 /** 下标/上标 transformer 需要的 mdast 节点形状（由 syntaxRemark 导出） */
 type MdastNode = { type: string; value?: string; children?: MdastNode[] }
 
-/** 按开关组装的 remark 插件（真正的实现在 syntaxRemark.ts，那边能被单测直接跑） */
+/** 按开关组装的 remark 插件（真正的实现在 syntaxRemark.ts，那边能被单测直接跑）。
+    同时无条件补全图片缺失的 title：Milkdown imageSchema 只接受 string，remark 的 null 会让整张图丢失。 */
 export function remarkSyntax(switches: SyntaxSwitches) {
-  return $remark('inkmarkSyntax', () => syntaxRemarkPlugins(switches)[0])
+  return $remark('inkmarkSyntax', () => {
+    const register = syntaxRemarkPlugins(switches)[0]
+    return function (this: ThisParameterType<typeof register>) {
+      register.call(this)
+      return (tree: Parameters<typeof normalizeImageTitles>[0]) => normalizeImageTitles(tree)
+    }
+  })
 }
 
 /** 下标/上标的 mdast transformer（在 parse 后跑） */

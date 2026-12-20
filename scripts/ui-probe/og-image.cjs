@@ -5,7 +5,7 @@
 //
 // 它**不截官网页面**（index.html 在被人改，而且分享图本来就该单独设计），
 // 而是内联一份一次性的 1200×630 HTML，照抄官网 <style> 里的 :root 变量与字体栈，
-// 用无头 Chromium 渲染成 PNG。截图素材直接引用仓库里已有的 site/public/assets/editor-dark.png。
+// 纯文字排版、不依赖截图素材，用无头 Chromium 渲染成 PNG。
 // 改构图就改下面 OG_HTML 那段，重跑即可。
 const path = require('path')
 const fs = require('fs')
@@ -38,89 +38,59 @@ const OG_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8" />
 <style>
-  /* :root 契约照抄 site/src/styles.css（背景/渐变/文字/边框/字体栈），零外部字体、零外部图片 */
+  /* :root 契约照抄 site/src/styles.css（浅色纸感、黑墨、细线、字体栈），零外部字体、零外部图片 */
   :root {
-    --bg: #050508;
-    --bg-card: rgba(255, 255, 255, 0.03);
-    --fg: #f0f4f8;
-    --fg-dim: #8b95a1;
-    --fg-faint: #48505a;
-    --border: rgba(255, 255, 255, 0.08);
-    --accent: #58a6ff;
-    --accent-glow: rgba(88, 166, 255, 0.25);
-    --accent-2: #a855f7;
-    --grad: linear-gradient(135deg, #58a6ff 0%, #a855f7 50%, #ff6b9d 100%);
+    --bg: #f4f5f6;
+    --fg: #101112;
+    --fg-dim: #56585c;
+    --line: rgba(16, 17, 18, 0.14);
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { width: ${W}px; height: ${H}px; overflow: hidden; }
   body {
-    background:
-      radial-gradient(620px 420px at 6% -8%, rgba(88, 166, 255, 0.16), transparent 62%),
-      radial-gradient(560px 400px at 96% 6%, rgba(168, 85, 247, 0.13), transparent 60%),
-      radial-gradient(480px 320px at 20% 108%, rgba(255, 107, 157, 0.07), transparent 60%),
-      var(--bg);
+    background: var(--bg);
     color: var(--fg);
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
       'Microsoft YaHei', sans-serif;
     -webkit-font-smoothing: antialiased;
   }
-  .stage { position: relative; width: ${W}px; height: ${H}px; padding: 58px 64px; display: flex; align-items: center; }
-
-  /* ── 左侧文案列 ─────────────────────────────── */
-  .col-left { width: 540px; }
-  h1 {
-    font-size: 56px; font-weight: 800; line-height: 1.18;
-    letter-spacing: -1.5px; margin-bottom: 22px;
+  .stage {
+    width: ${W}px; height: ${H}px; padding: 70px 76px;
+    display: flex; flex-direction: column; justify-content: space-between;
+    border: 1px solid var(--line);
   }
-  h1 .grad {
-    background: var(--grad); -webkit-background-clip: text; background-clip: text;
-    -webkit-text-fill-color: transparent;
-    filter: drop-shadow(0 0 26px var(--accent-glow));
-  }
-  .lede { font-size: 17px; line-height: 1.6; color: var(--fg-dim); margin-bottom: 34px; }
-  .stats { display: flex; gap: 14px; }
-  .stat {
-    font-family: var(--mono); font-size: 18px; font-weight: 600; color: var(--accent);
-    background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px;
-    padding: 11px 18px; white-space: nowrap;
-  }
-
-  /* ── 右侧界面截图 ───────────────────────────── */
-  .shot {
-    position: absolute; right: 64px; top: 100px;
-    width: 548px; height: 362px; border-radius: 12px; overflow: hidden;
-    border: 1px solid var(--border);
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 0 46px rgba(88, 166, 255, 0.14);
-  }
-  .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
-
-  /* ── 右下角品牌 ─────────────────────────────── */
-  .brand {
-    position: absolute; right: 64px; bottom: 42px; text-align: right; line-height: 1.5;
-  }
-  .brand .name {
-    font-size: 24px; font-weight: 800; letter-spacing: -0.5px;
-    background: var(--grad); -webkit-background-clip: text; background-clip: text;
-    -webkit-text-fill-color: transparent;
-  }
-  .brand .repo { font-family: var(--mono); font-size: 13px; color: var(--fg-dim); }
+  .top { display: flex; align-items: baseline; justify-content: space-between; }
+  .brand { font-size: 30px; font-weight: 750; letter-spacing: -0.035em; }
+  .version { font-family: var(--mono); font-size: 14px; color: var(--fg-dim); }
+  .title { font-size: 74px; font-weight: 800; line-height: 1.12; letter-spacing: -0.045em; }
+  .title .soft { font-weight: 300; letter-spacing: -0.035em; }
+  .lede { margin-top: 24px; font-size: 20px; line-height: 1.6; color: var(--fg-dim); }
+  .bottom { display: flex; align-items: flex-end; justify-content: space-between; }
+  .stats { display: flex; gap: 30px; font-family: var(--mono); font-size: 15px; }
+  .stat strong { display: block; font-size: 25px; font-weight: 650; letter-spacing: -0.03em; }
+  .stat span { color: var(--fg-dim); }
+  .repo { font-family: var(--mono); font-size: 14px; color: var(--fg-dim); }
+  .rule { height: 1px; background: var(--line); margin: 28px 0; }
 </style>
 </head>
 <body>
   <div class="stage">
-    <div class="col-left">
-      <h1>快得离谱的<br /><span class="grad">Markdown 编辑器</span></h1>
-      <p class="lede">对标 Typora · 为中文输入与大文档优化 · 安装包不到 5MB</p>
-      <div class="stats">
-        <span class="stat">220 ms/键</span>
-        <span class="stat">17× 快</span>
-        <span class="stat">0 云端</span>
+    <div>
+      <div class="top">
+        <div class="brand">inkmark</div>
+        <div class="version">v0.1.1</div>
       </div>
+      <div class="rule"></div>
+      <div class="title">快得离谱的<br /><span class="soft">Markdown 编辑器</span></div>
+      <p class="lede">对标 Typora · 为中文输入与大文档优化 · 本地使用，无云端</p>
     </div>
-    <div class="shot"><img id="editorShot" src="__SHOT_SRC__" alt="" /></div>
-    <div class="brand">
-      <div class="name">inkmark</div>
+    <div class="bottom">
+      <div class="stats">
+        <div class="stat"><strong>220 ms</strong><span>每键延迟</span></div>
+        <div class="stat"><strong>17×</strong><span>大文档提速</span></div>
+        <div class="stat"><strong>&lt; 5 MB</strong><span>安装包</span></div>
+      </div>
       <div class="repo">gitee.com/lian-haoxiong/inkmark</div>
     </div>
   </div>
@@ -130,25 +100,15 @@ const OG_HTML = `<!doctype html>
 ;(async () => {
   const { chromium } = loadPlaywright()
   const root = path.resolve(__dirname, '..', '..')
-  const shotPath = path.join(root, 'site', 'public', 'assets', 'editor-dark.png')
   const outPath = path.join(root, 'site', 'public', 'assets', 'og.png')
-  if (!fs.existsSync(shotPath)) throw new Error(`找不到截图素材：${shotPath}`)
-
-  // 注意：setContent 的页面 origin 是 about:blank，Chromium 会拒绝加载 file:// 子资源
-  // （图会碎成占位符）。所以把本地 PNG 直接内联成 data URI —— 也顺带保证离线自包含。
-  const shotDataUri = 'data:image/png;base64,' + fs.readFileSync(shotPath).toString('base64')
-  const html = OG_HTML.replace('__SHOT_SRC__', shotDataUri)
 
   const browser = await chromium.launch()
   try {
     const page = await browser.newPage({ viewport: { width: W, height: H } })
     page.on('pageerror', (e) => console.error('pageerror:', e.message))
-    await page.setContent(html, { waitUntil: 'networkidle' })
-    // 本地 <img> 要真的 decode 完再截，否则截出来是空块；字体同理
+    await page.setContent(OG_HTML, { waitUntil: 'networkidle' })
     await page.evaluate(async () => {
       await document.fonts.ready
-      const img = document.getElementById('editorShot')
-      if (img && !img.complete) await img.decode().catch(() => {})
     })
     await page.screenshot({ path: outPath, type: 'png' })
     const kb = fs.statSync(outPath).size / 1024

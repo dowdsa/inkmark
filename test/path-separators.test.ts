@@ -20,6 +20,7 @@ import {
   isSameOrInside,
   joinPath,
   relativePath,
+  resolveImagePath,
   samePath,
   sep,
 } from '../src/paths.ts'
@@ -125,4 +126,30 @@ test('sep 只在纯 Windows 写法时判 \\', () => {
   assert.equal(sep('C:\\a\\b'), '\\')
   assert.equal(sep('/a/b'), '/')
   assert.equal(sep('C:/a\\b'), '/') // 混合时按 POSIX 处理
+})
+
+
+test('回归：Windows UNC 网络路径保留开头双反斜杠', () => {
+  assert.equal(dirname('\\\\server\\share\\docs\\a.md'), '\\\\server\\share\\docs')
+  assert.equal(dirname('\\\\server\\share\\a.md'), '\\\\server\\share')
+  assert.equal(joinPath('\\\\server\\share\\docs', 'b.md'), '\\\\server\\share\\docs\\b.md')
+  assert.equal(relativePath('\\\\server\\share\\docs', '\\\\server\\share\\docs\\b.md'), 'b.md')
+  assert.equal(relativePath('\\\\server\\share', '\\\\other\\share\\b.md'), null)
+})
+
+test('回归：Windows 路径相对比较不区分大小写', () => {
+  assert.equal(relativePath('C:\\Users\\Me\\Docs', 'c:\\users\\me\\docs\\a.png'), 'a.png')
+  assert.equal(relativePath('C:\\Users\\Me\\Docs', 'D:\\other\\a.png'), null)
+  // Linux 仍然区分大小写
+  assert.equal(relativePath('/a/Docs', '/a/docs/a.png'), '../docs/a.png')
+})
+
+test('图片路径解析：相对路径按文档目录拼接，远程/data 原样，无目录不硬拼', () => {
+  assert.equal(resolveImagePath('assets/a.png', '/home/me/docs'), '/home/me/docs/assets/a.png')
+  assert.equal(resolveImagePath('..\\pics\\a.png', 'C:\\docs'), 'C:\\docs\\..\\pics\\a.png')
+  assert.equal(resolveImagePath('/abs/a.png', '/home/me/docs'), '/abs/a.png')
+  assert.equal(resolveImagePath('C:\\abs\\a.png', '/home/me/docs'), 'C:\\abs\\a.png')
+  assert.equal(resolveImagePath('https://example.com/a.png', '/home/me/docs'), null)
+  assert.equal(resolveImagePath('data:image/png;base64,xx', null), null)
+  assert.equal(resolveImagePath('assets/a.png', null), null)
 })

@@ -34,9 +34,6 @@
    外壳 → 自写 `src/styles/chrome.css`（侧栏/tab/文件树/状态栏/下拉菜单/搜索输入框）。
    教训：js-sequence 的 dist 是老式 bundle，用全局 `_`(underscore) 与 `Raphael`（包声明了依赖却没 require），
    **要先挂全局再动态 import**（静态 import 会被提升 → `_ is not defined`，模块图报错还会把整个编辑器挂掉）。
-   **例外（有意引进的）**：`site/movie/` 的 Remotion 是 source-available 许可、不是 OSI 开源，
-   个人与 ≤3 人团队免费（本项目符合）。它是**渲染演示片的 devDependency**，不进应用运行时、不进安装包，
-   产物是我们自己渲出来的视频文件 —— 所以不违反上面这条红线。别把它装进根目录的 `package.json`。
 
 ## 3. 技术栈与文件地图
 
@@ -68,16 +65,12 @@ src/types/                     本地 d.ts 覆盖（micromark-extension-mark / m
 src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要同步这里
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
 src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导入导出
-                            / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）+ 在跑的 14 个单测
+                            / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）+ 在跑的 19 个单测
 site/                       官网（React 19 + TS + Vite 黑白柔和静态站，不展示截图/录屏，闭源无仓库入口，三平台下载栏目 + Windows x64/ARM64/x86 + macOS arm64/x64 DMG + Linux AppImage/deb；SEO/GEO 预渲染 + JSON-LD + FAQ + robots/sitemap/llms.txt）：src/ 页面源码 + public/ 资源与 latest.json + dist/ 构建产物（npm run site:build）
-                            + 分享图 + download/ 安装包（截图/演示片素材仍可脚本重生成）
+                            + 分享图 + download/ 安装包
                             + 部署说明与待办清单（site/README.md）
-site/movie/                 官网演示片的 Remotion 工程：**独立 package.json / node_modules**（故意不并进主应用）
-                            src/data.ts 是实测数据与出处，重渲染 npm run movie
-scripts/ui-probe/shots.cjs  用探针那套生成官网截图（npm run shots）
-scripts/ui-probe/perf.cjs   打字延迟实测（npm run dev 后 node scripts/ui-probe/perf.cjs 30）——演示片的数据来源
-scripts/ui-probe/og-image.cjs 生成官网分享图 site/public/assets/og.png（单独设计的卡片，不是截页面）
-scripts/ui-probe/record-demo.cjs 录官网首屏那段真实界面演示（npm run record:demo，含转码；坑见 site/README）
+scripts/ui-probe/perf.cjs   打字延迟实测（npm run dev 后 node scripts/ui-probe/perf.cjs 30）
+scripts/ui-probe/og-image.cjs 生成官网分享图 site/public/assets/og.png（黑白纯文字卡片，不是截页面）
 scripts/site-check.cjs      官网发布数据一致性检查（npm run site:check；-- --deploy 加查部署前必改的三处 + 预渲染/JSON-LD）
 scripts/prerender-site.cjs  官网构建时预渲染：把 entry-server 渲染的正文与 JSON-LD 注入 site/dist/index.html
 .github/workflows/build-macos.yml  macOS arm64/x64 DMG 的 GitHub Actions 构建（macos-latest，workflow_dispatch，artifact 上传）
@@ -99,13 +92,10 @@ npm install                       # 依赖（node_modules 曾被环境重置，�
 npm run dev                       # 只跑 Vite（改 UI 时够用；改完 CSS 记得重启，见坑 6）
 npx tsc --noEmit && npm run build # 前端检查
 npm test                          # 单测（node 内置 runner，零依赖；解析层 round-trip + GFM 补丁 + 路径分隔符回归）
-npm run shots                     # 重新生成官网截图（需先 npm run dev）
-npm run movie                     # 重渲染官网 perf 演示片（首次要先 cd site/movie && npm install）
-npm run record:demo               # 重录官网首屏的真实界面演示（需先 npm run dev；坑见 site/README.md）
 npm run site:check                # 官网发布数据一致性检查（-- --deploy 加查部署前必须改的三处）
 npm run license:check             # 许可红线机器检查（依赖许可 + 专有资源路径/版权文本），pre-push 会自动跑
 npm run hooks:install             # 装 git 钩子（环境重置后要重跑一次；--force 才覆盖已有钩子）
-cd src-tauri && cargo test        # 14 个在跑的 Rust 单测
+cd src-tauri && cargo test        # 19 个在跑的 Rust 单测
 npm run tauri dev                 # 完整桌面端（需要 cargo 在 PATH：source ~/.cargo/env）
 npm run probe                     # 无头 Chromium 里自查界面（另开一个终端先跑 npm run dev）
 npm run build:win                 # 交叉编译 Windows 三架构安装包（x64/ARM64/x86）→ 自动投递到 G:\
@@ -238,7 +228,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 
 **C. 工程性问题（不影响功能，但会骗人）**
 11. ~~**`read_dir_tree_shows_dirs_first_and_filters_unsupported` 少了 `#[test]`**~~ **已修（2026-10-12）**：
-    补上 `#[test]` 后它在跑（现在共 14 个 Rust 单测），目录树排序/过滤真正被验证了。
+    补上 `#[test]` 后它在跑（现在共 19 个 Rust 单测），目录树排序/过滤真正被验证了。
 12. **`remarkSyntax` 的 GFM 单波浪线补丁依赖 micromark 扩展的内部形状**（`syntaxRemark.ts` 里整体替换
     `text[126]` 数组槽位）：升级 `micromark-extension-gfm` 可能**静默失效**，失效后 `~2~` 会被保存成 `~~2~~`。
     **已有单测兜底**（`npm test` 的两条断言：`~2~` 必须是 text、`~~x~~` 必须仍是 delete）—— 升级依赖后跑 npm test。
@@ -260,7 +250,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     **改样式必须改后面那一份**，改前面那份会被静默覆盖。
 17. **菜单 id 要四处手工对齐**：`src-tauri/src/menu.rs` 的 `mod id` ↔ `src/App.tsx` 的 `onMenu()` ↔
     `src/shortcuts.ts` 的 `EDITOR_KEYS` ↔ `src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键表（第四份是纯文案，最容易被忘）。
-18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **101 处 `c.ok()`**（旧记录写 62/70/83/85 都过期了；
+18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **107 处 `c.ok()`**（旧记录写 62/70/83/85 都过期了；
     `docs/REGRESSION.md` 与 `scripts/ui-probe/README.md` 已不再写条数，将来要写就用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）。
     **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：检查更新、侧栏拖宽、缩放、自动保存计时、
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
@@ -332,8 +322,14 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     「优先相对路径」只在图片位于文档目录内时生效（`../` 开头仍复制进 assets/）。
 32. **其它审计修复**：侧栏顶层过滤用 `samePath`；文件夹搜索 250ms 去抖 + 丢弃过期结果；Windows 大小写改名允许；
     PDF 导出在源码模式禁用并提示；导出 HTML 图表渲染失败保留源码；删掉死代码（printDoc/zoomLevel/matchLine/未用 SVG）。
-33. **测试**：Rust 14 个单测（含新增编码写回、图片重名、符号链接环、搜索跳过 node_modules）；
-    探针新增源码切标签、用户主题重启、相对图片守卫、保存清快照断言。
+33. **测试**：Rust 19 个单测（含编码写回、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 25 条（含路径 UNC/大小写、图片 title 规范化）；探针 107 条（含图表开关关闭导出、待落盘图片跨标签页）。
+
+**2026-10-12 二次审计修复（pre-push / 探针 / cargo test 覆盖）**
+34. **本地图片真正能显示**：Markdown 图片保留相对 src，编辑器里经 `resolveImagePath` + `convertFileSrc` 按当前文档目录转 asset URL；启用 `assetProtocol`（scope `**`）。同时修了 remark 把无 title 图片解析成 `null`、Milkdown imageSchema 只收 string 导致整张图被丢掉的原生 bug（`normalizeImageTitles`）。
+35. **多标签状态不丢**：`pendingImages` 随 tab stash 保存；切回 tab 不再把 `expectBaselineRef` 设成 stash 内容（否则 `handleEditorReady` 把当前内容回写成 `savedContent`，未保存标签被误标干净、快照不写）；重命名/移动会同步 `tabs`/`stashRef` 并重挂 watcher；崩溃快照保存所有标签页 + 每个 tab 的 pending 图片（Rust `Snapshot{path,content,tabs,active}` 兼容旧单页）。图片并发写入用 `ASSET_LOCK` + `create_new` 原子占名。
+36. **写入/导入可靠性**：重命名/删除迁移/清理编码缓存；UTF-8 BOM 非法尾字节直接报错不静默替换；`write_file` 写后 `sync_all` 再 rename；Pandoc 导入覆盖已打开文件会重载该 tab；搜索跳过 >5MB 文件并标 truncated。
+37. **跨平台/交互修正**：Linux/macOS 导出 PDF 不再先选无效路径（`pdf_export_native` 返回平台能力）；更新接口在 Rust 校验形状、前端校验并清 checking 状态；导出的 HTML 尊重图表开关；路径函数保留 UNC 双反斜杠、Windows 相对路径不区分大小写；空文件夹显示「空文件夹」而非永久加载中；搜索结果打开新文件后由新编辑器定位。
+38. **官网清理**：官网已无截图/视频，删除了 `site/movie` Remotion 工程、`shots.cjs`/`record-demo.cjs` 与旧媒体素材，性能数据迁到 `site/src/perfData.ts`；`esbuild` 从 devDependencies 移除（lock 同步）。
 
 ## 7. 已知未做（别当 bug）
 
