@@ -82,10 +82,12 @@ sudo apt update && sudo apt install -y \
 - [x] 崩溃恢复（2026-10-09）：输入停下 3 秒把未保存内容写进 `app_config_dir/snapshot.json`（放配置目录而不是系统临时目录，否则会被系统清理），启动时若有快照则问「恢复 / 丢弃」；主动关窗（无论存不存）清掉快照
 - [ ] `npm run tauri build` 出安装包
   - [x] Linux deb 已能出：`src-tauri/target/release/bundle/deb/inkmark_0.1.1_amd64.deb` 3.28 MiB（PRD 目标 <20MB ✓）（2026-10-09）
-  - [x] Windows NSIS 安装包：`inkmark_0.1.1_x64-setup.exe` 2.85 MiB（交叉编译成功；链见 BUILD.md，未签名所以装时会有 SmartScreen 提示）
-    - 实际用到的：`rustup target add x86_64-pc-windows-msvc` + `cargo install cargo-xwin` + `apt install llvm clang nsis` + `ln -sf /usr/bin/makensis /usr/local/bin/makensis.exe`
+  - [x] Windows NSIS 安装包（2026-10-12 补齐三架构）：`inkmark_0.1.1_x64-setup.exe`（5.42 MiB）、`inkmark_0.1.1_arm64-setup.exe`（5.19 MiB）、`inkmark_0.1.1_x86-setup.exe`（5.21 MiB）
+    - 实际用到的：`rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc i686-pc-windows-msvc` + `cargo install cargo-xwin` + `apt install llvm clang nsis` + `ln -sf /usr/bin/makensis /usr/local/bin/makensis.exe`
+    - ARM64 / x86 必须设 `XWIN_CROSS_COMPILER=clang`（`build:win` 自动设置）；默认 clang-cl 会给 clang 传 `/imsvc` 导致 ring 的 C 编译失败
     - 两点与 BUILD.md 原文不同：llvm 18 自带 `llvm-rc`（不用手建软链，也不需要 clang-cl 包装脚本）；Ubuntu 的 nsis 3.09 直接能用，**没有**必要覆盖成 3.11 的 Include/
     - 必须加 `--bundles nsis`：tauri.conf.json 里 targets 是 `"all"`，Windows 目标下会连带尝试 MSI(WiX)，而 WiX 在 Linux 上不可用
+    - 未验证 Windows 7/8（Tauri 2 / 现代 Rust 工具链不支持）；覆盖 Windows 10/11 x64、Windows 11 ARM64、Windows 10 32 位
 
 ### M4+ — 二期
 
@@ -127,7 +129,7 @@ sudo apt update && sudo apt install -y \
 - [x] **专注模式补完 + 标题层级角标（2026-10-12）**：压暗规则在许可拆除第二步被删没跟着搬（`--blur-text-color` 有人定义没人用是证据），
       现在 `App.css` 有完整的「非当前块压暗 / 图片与图 `opacity:.3` / 代码块非当前行压暗」；
       角标 `h3~h6.md-focus::before` 在 `content.css`（h1/h2 原版就不标）。探针各加断言，防止又变成「只打类名没人管样式」
-- [x] Windows NSIS 安装包交叉编译（`npm run build:win`，产物自动投递到 `G:\`）
+- [x] Windows NSIS 三架构安装包交叉编译（`npm run build:win` → x64/ARM64/x86，产物自动投递到 `G:\` 与 `site/public/download/`）
 - [x] 工程文档：`AGENTS.md`（项目记忆）、`docs/TYPORA_PARITY.md` 方向变更、本文档、`BUILD.md`
 
 ### 下一步（建议顺序）

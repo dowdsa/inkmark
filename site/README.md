@@ -52,29 +52,39 @@ export const RELEASE = {
 }
 ```
 
-`PLATFORMS` 是下载栏目的三平台卡片（Windows / macOS / Linux）。每个平台可配
-`available / url / fileName / size / md5 / version / note`：`available: false` 时页面显示禁用按钮「暂未提供安装包」，
-不放空链接；macOS / Linux 安装包就绪后把对应平台的 `available` 改为 `true` 并填上下载地址即可。
+`PLATFORMS` 是下载栏目的三平台卡片（Windows / macOS / Linux）。Windows 用 `variants` 列出三个架构：
+
+```ts
+variants: [
+  { id: 'x64',   label: 'x64（64 位 · 推荐）', url: RELEASE.url, fileName: RELEASE.name, size: RELEASE.size, md5: RELEASE.md5, version: RELEASE.version, available: true },
+  { id: 'arm64', label: 'ARM64',              url: './download/inkmark_0.1.1_arm64-setup.exe', fileName: '...', size: '5.19 MiB', md5: '...', version: '0.1.1', available: true },
+  { id: 'x86',   label: 'x86（32 位）',        url: './download/inkmark_0.1.1_x86-setup.exe',   fileName: '...', size: '5.21 MiB', md5: '...', version: '0.1.1', available: true },
+]
+```
+
+`available: false` 时页面显示禁用按钮「暂未提供安装包」，不放空链接；macOS / Linux 安装包就绪后把对应平台的
+`available` 改为 `true` 并填上下载地址即可（也可以照 Windows 用 `variants` 列表）。每次 `npm run build:win`
+会把 x64/ARM64/x86 三个安装包自动放进 `site/public/download/`。
 
 - **放本站**：把安装包拷进 `site/public/download/` 并一起提交（5MB 左右，Pages 能托管）。
   每次出包后同步更新 `version / size / md5 / url` 四处。
 - **挂外部**：`url` 换成完整直链（网盘/对象存储/Releases），就不用把二进制塞进仓库。
 
-出包后拿到 MD5：`md5sum /mnt/d/临时文件/inkmark_0.1.1_x64-setup.exe`。
+出包后拿到 MD5：`md5sum site/public/download/inkmark_0.1.1_*-setup.exe`。
 
 ## 检查更新怎么接
 
 应用里的「检查更新」（启动 2 秒后静默一次 + 帮助菜单手动）读的就是 `site/public/latest.json`：
 
 ```json
-{ "version": "0.1.2", "url": "https://<你的域名>/download/inkmark_0.1.2_x64-setup.exe", "notes": "这一版改了什么" }
+{ "version": "0.1.2", "url": "https://inkmark.lhaox.com/#download", "notes": "这一版改了什么" }
 ```
 
 三个字段：`version` 逐段数值比（`0.1.2 > 0.1.1`，比当前版本不高就不提示）、`url` 是模态框「前往下载」打开的地址、
 `notes` 可选。**`url` 必须是完整地址**——清单是应用直接读的，相对路径点了没地方去。
 
 官网域名为 `https://inkmark.lhaox.com`：`src/App.tsx` 的 `UPDATE_URL` 已指向 `https://inkmark.lhaox.com/latest.json`，
-`site/public/latest.json` 的 `url` 已指向该域名下的安装包。部署后把 `site/dist/` 上传到该域名即可；
+`site/public/latest.json` 的 `url` 已指向该域名的下载栏目（`/#download`，多架构共用一个入口）。部署后把 `site/dist/` 上传到该域名即可；
 如果之后换域名，这三处（`UPDATE_URL`、`latest.json` 的 `url`、`site/index.html` 的 `og:image`/`canonical`/`og:url`）要一起改，并重新打包安装包。
 
 发新版时的顺序：出包 → 拷进 `site/public/download/` → 更新 `site/public/latest.json` 和 `site/src/config.ts` 的 `RELEASE` → `npm run site:build` → 部署 `site/dist/` → 重新打包（带新的 `UPDATE_URL`）。
@@ -161,7 +171,7 @@ npm run site:check -- --deploy        # 部署前：额外查「只有部署时�
 `--deploy` 专门盯三处「上线时必须和域名对齐」的地方，没改就拒绝通过：
 
 1. `site/index.html` 的 `og:image` —— 爬虫不解析相对路径，必须是 `https://inkmark.lhaox.com/assets/og.png`
-2. `site/public/latest.json` 的 `url` —— 应用直接读它，必须是该域名下的完整地址
+2. `site/public/latest.json` 的 `url` —— 应用直接读它，必须是该域名下的完整地址（当前指向 `/#download`，让三架构用户自己选对应安装包）
 3. `src/App.tsx` 的 `UPDATE_URL` —— 必须是 `https://inkmark.lhaox.com/latest.json`
 
 ## 分享图（og:image）怎么重生成

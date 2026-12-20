@@ -395,7 +395,7 @@ export default function App() {
           </p>
           <div className="hero-rule hi" style={{ animationDelay: '0.54s' }}>
             <span>WYSIWYG</span>
-            <span>Windows 10 / 11 x64</span>
+            <span>Windows x64 / ARM64 / x86</span>
             <span>本地优先 · 无云端</span>
           </div>
         </div>
@@ -473,7 +473,35 @@ export default function App() {
                 <h3>{platform.name}</h3>
                 <p className="platform-req">{platform.requirement}</p>
                 <p className="platform-format">{platform.format}</p>
-                {platform.available && platform.url && platform.fileName ? (
+                {platform.variants && platform.variants.length > 0 ? (
+                  <div className="variant-list">
+                    {platform.variants.map((variant) => (
+                      <div className="variant-row" key={variant.id}>
+                        <div className="variant-info">
+                          <span className="variant-label">{variant.label}</span>
+                          <span className="variant-meta">
+                            {variant.requirement}
+                            {variant.size ? ` · ${variant.size}` : ''}
+                          </span>
+                        </div>
+                        {variant.available && variant.url && variant.fileName ? (
+                          <a
+                            className="variant-btn"
+                            href={variant.url}
+                            download={variant.fileName}
+                            title={variant.md5 ? `MD5 ${variant.md5}` : undefined}
+                          >
+                            下载
+                          </a>
+                        ) : (
+                          <button className="variant-btn" disabled>
+                            准备中
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : platform.available && platform.url && platform.fileName ? (
                   <>
                     <a className="btn btn-primary platform-btn" href={platform.url} download={platform.fileName}>
                       下载 {platform.name} 安装包

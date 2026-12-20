@@ -69,7 +69,7 @@ src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要�
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
 src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导入导出
                             / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）+ 在跑的 14 个单测
-site/                       官网（React 19 + TS + Vite 黑白柔和静态站，不展示截图/录屏，闭源无仓库入口，三平台下载栏目）：src/ 页面源码 + public/ 资源与 latest.json + dist/ 构建产物（npm run site:build）
+site/                       官网（React 19 + TS + Vite 黑白柔和静态站，不展示截图/录屏，闭源无仓库入口，三平台下载栏目 + Windows x64/ARM64/x86 三架构）：src/ 页面源码 + public/ 资源与 latest.json + dist/ 构建产物（npm run site:build）
                             + 分享图 + download/ 安装包（截图/演示片素材仍可脚本重生成）
                             + 部署说明与待办清单（site/README.md）
 site/movie/                 官网演示片的 Remotion 工程：**独立 package.json / node_modules**（故意不并进主应用）
@@ -106,13 +106,16 @@ npm run hooks:install             # 装 git 钩子（环境重置后要重跑一
 cd src-tauri && cargo test        # 14 个在跑的 Rust 单测
 npm run tauri dev                 # 完整桌面端（需要 cargo 在 PATH：source ~/.cargo/env）
 npm run probe                     # 无头 Chromium 里自查界面（另开一个终端先跑 npm run dev）
-npm run build:win                 # 交叉编译 Windows 安装包 → 自动投递到 G:\
+npm run build:win                 # 交叉编译 Windows 三架构安装包（x64/ARM64/x86）→ 自动投递到 G:\
+npm run build:win:x64             # 只构建 x64
+npm run build:win:arm64           # 只构建 ARM64（XWIN_CROSS_COMPILER=clang）
+npm run build:win:x86             # 只构建 x86 32 位（XWIN_CROSS_COMPILER=clang）
 ```
 
 系统依赖（Linux/交叉编译，装过；环境重置后要重装）：
-`rustup`（1.99）+ `x86_64-pc-windows-msvc` target + `cargo-xwin` + `apt install llvm clang nsis`
+`rustup`（1.99）+ `x86_64-pc-windows-msvc` / `aarch64-pc-windows-msvc` / `i686-pc-windows-msvc` targets + `cargo-xwin` + `apt install llvm clang nsis`
 + `ln -sf /usr/bin/makensis /usr/local/bin/makensis.exe`。细节见 `docs/BUILD.md`。
-**Windows 安装包未签名**，装的时候要点「更多信息 → 仍要运行」。
+**Windows 安装包未签名**，装的时候要点「更多信息 → 仍要运行」；支持 Windows 10/11 x64、Windows 11 ARM64、Windows 10 32 位（未验证 Windows 7/8，Tauri 2 / Rust / WebView2 已不支持）。
 
 ## 5. 当前界面方向：**经典模式**（2026-10-09 变更）
 
@@ -259,8 +262,9 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
 19. **官网域名为 `https://inkmark.lhaox.com`**：`src/App.tsx` 的 `UPDATE_URL` 与 `site/public/latest.json` 的 `url` 已指向该域名，
     `site/index.html` 的 `og:image` / `canonical` / `og:url` 也已是该域名的绝对地址；剩余动作只是把 `site/dist/` 部署上去。
-    每次出包仍须同步 `site/src/config.ts` 的 `RELEASE` 的 `version/size/md5/url` 与 `site/public/latest.json` 的版本
-    （当前包按 `site/public/download/` 里的包核对：5,685,766 字节 / md5 `85c16b2b2a4ea93ac531c1b31c2f2998`）。
+    每次出包仍须同步 `site/src/config.ts` 的 `RELEASE` 与 Windows 三架构 variants 的 `size/md5`，以及 `site/public/latest.json` 的版本
+    （当前包按 `site/public/download/` 里的包核对：x64 5,685,766 字节 / md5 `85c16b2b2a4ea93ac531c1b31c2f2998`；
+    arm64 5,445,127 字节 / md5 `28e3497ef3a2c19ac8cfc3f46b7c285b`；x86 5,461,638 字节 / md5 `bab6f4c3bda79650f03430f3b13775f3`）。
 
 **B（续）2026-10-12 注释清扫时发现并修掉的**
 20. ~~**专注模式（F8）没有压暗效果**~~ **已修（2026-10-12）**：那组 `.on-focus-mode .md-end-block:not(.md-focus)…{color:var(--blur-text-color)}`

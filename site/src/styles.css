@@ -372,6 +372,31 @@ section { padding: 110px 0; position: relative; }
   cursor: not-allowed; opacity: 0.55; transform: none; box-shadow: none;
   background: var(--surface-2); color: var(--fg-dim); border-color: var(--line);
 }
+/* Windows 三架构下载行 */
+.variant-list { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
+.variant-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-solid);
+}
+.variant-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.variant-label { font-size: 13px; font-weight: 650; letter-spacing: -0.01em; color: var(--fg); }
+.variant-meta { font-family: var(--mono); font-size: 10px; line-height: 1.5; color: var(--fg-faint); }
+.variant-btn {
+  flex: none;
+  padding: 6px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 12px; font-weight: 600; line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 0.2s, color 0.2s, transform 0.25s var(--ease);
+}
+.variant-btn:hover { background: var(--fg); color: var(--bg); }
+.variant-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .platform-meta { font-family: var(--mono); font-size: 10.5px; line-height: 1.7; color: var(--fg-faint); margin-top: 14px; overflow-wrap: anywhere; }
 .platform-meta code { font-family: var(--mono); }
 .platform-note { font-size: 12.5px; line-height: 1.7; color: var(--fg-dim); margin-top: 12px; }

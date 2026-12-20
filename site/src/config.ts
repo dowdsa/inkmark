@@ -9,6 +9,18 @@ export const RELEASE = {
 
 export type PlatformId = 'windows' | 'macos' | 'linux'
 
+export type PlatformVariant = {
+  id: string
+  label: string
+  requirement: string
+  available: boolean
+  url?: string
+  fileName?: string
+  size?: string
+  md5?: string
+  version?: string
+}
+
 export type PlatformRelease = {
   id: PlatformId
   name: string
@@ -21,6 +33,7 @@ export type PlatformRelease = {
   size?: string
   md5?: string
   version?: string
+  variants?: PlatformVariant[]
 }
 
 // 下载栏目按系统展示；没有安装包时 available: false，页面显示「暂未提供安装包」，不放空链接
@@ -28,15 +41,45 @@ export const PLATFORMS: PlatformRelease[] = [
   {
     id: 'windows',
     name: 'Windows',
-    requirement: 'Windows 10 / 11 · x64',
+    requirement: 'Windows 10 / 11 · 支持 x64 / ARM64 / x86',
     format: 'NSIS 安装包（.exe）',
     note: '未签名，首次运行时 Windows 会拦一下：点「更多信息 → 仍要运行」。',
     available: true,
-    url: RELEASE.url,
-    fileName: RELEASE.name,
-    size: RELEASE.size,
-    md5: RELEASE.md5,
-    version: RELEASE.version,
+    variants: [
+      {
+        id: 'x64',
+        label: 'x64（64 位 · 推荐）',
+        requirement: 'Windows 10 / 11 x64',
+        available: true,
+        url: RELEASE.url,
+        fileName: RELEASE.name,
+        size: RELEASE.size,
+        md5: RELEASE.md5,
+        version: RELEASE.version,
+      },
+      {
+        id: 'arm64',
+        label: 'ARM64',
+        requirement: 'Windows 11 ARM64',
+        available: true,
+        url: './download/inkmark_0.1.1_arm64-setup.exe',
+        fileName: 'inkmark_0.1.1_arm64-setup.exe',
+        size: '5.19 MiB',
+        md5: '28e3497ef3a2c19ac8cfc3f46b7c285b',
+        version: '0.1.1',
+      },
+      {
+        id: 'x86',
+        label: 'x86（32 位）',
+        requirement: 'Windows 10 32 位',
+        available: true,
+        url: './download/inkmark_0.1.1_x86-setup.exe',
+        fileName: 'inkmark_0.1.1_x86-setup.exe',
+        size: '5.21 MiB',
+        md5: 'bab6f4c3bda79650f03430f3b13775f3',
+        version: '0.1.1',
+      },
+    ],
   },
   {
     id: 'macos',

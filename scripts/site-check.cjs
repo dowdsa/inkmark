@@ -82,13 +82,43 @@ if (external) {
   }
 }
 
-// ── 4. 下载栏目必须覆盖三个平台 ──
+// ── 4. 下载栏目必须覆盖三个平台 + Windows 三架构安装包真实存在 ──
 const platformIds = ['windows', 'macos', 'linux']
 const missingPlatforms = platformIds.filter((id) => !new RegExp(`id:\\s*'${id}'`).test(configSrc))
 if (missingPlatforms.length) fail(`site/src/config.ts 的 PLATFORMS 缺少平台：${missingPlatforms.join(', ')}`)
 else pass('下载栏目覆盖 Windows / macOS / Linux')
 if (!appSrc.includes('PLATFORMS.map')) fail('site/src/App.tsx 没有渲染 PLATFORMS 下载栏目')
 else pass('下载栏目由 PLATFORMS 驱动')
+if (!appSrc.includes('platform.variants')) fail('site/src/App.tsx 没有渲染 Windows 多架构下载项')
+else pass('下载栏目渲染 Windows 多架构下载项')
+
+const windowsVariants = (configSrc.match(/variants:\s*\[([\s\S]*?)\n\s*\],/) || [])[1] || ''
+const winArchs = ['x64', 'arm64', 'x86']
+const missingArchs = winArchs.filter((arch) => !new RegExp(`id:\\s*'${arch}'`).test(windowsVariants))
+if (missingArchs.length) fail(`Windows 下载配置缺少架构：${missingArchs.join(', ')}`)
+else pass('Windows 下载配置覆盖 x64 / ARM64 / x86')
+for (const arch of ['arm64', 'x86']) {
+  const block = (windowsVariants.match(new RegExp(`id:\\s*'${arch}'[\\s\\S]*?\\n\\s*\\},`)) || [])[0] || ''
+  const url = (block.match(/url:\s*'([^']*)'/) || [])[1]
+  const fileName = (block.match(/fileName:\s*'([^']*)'/) || [])[1]
+  const size = (block.match(/size:\s*'([^']*)'/) || [])[1]
+  const md5 = (block.match(/md5:\s*'([^']*)'/) || [])[1]
+  if (!url || !fileName || !size || !md5) {
+    fail(`Windows ${arch} 缺少 url/fileName/size/md5 配置`)
+    continue
+  }
+  const file = path.join(ROOT, 'site/public', url.replace(/^.\//, ''))
+  if (!fs.existsSync(file)) {
+    fail(`Windows ${arch} 安装包不存在：${url}`)
+    continue
+  }
+  const actualMd5 = crypto.createHash('md5').update(fs.readFileSync(file)).digest('hex')
+  const actualSize = fs.statSync(file).size
+  const actualMib = (actualSize / 1024 / 1024).toFixed(2) + ' MiB'
+  if (actualMd5 !== md5) fail(`Windows ${arch} MD5 不符：文件实际 ${actualMd5}，站点写的 ${md5}`)
+  else if (actualMib !== size) fail(`Windows ${arch} 大小不符：文件实际 ${actualMib}，站点写的 ${size}`)
+  else pass(`Windows ${arch} 安装包一致（${actualSize.toLocaleString()} 字节，MD5 ${actualMd5}）`)
+}
 
 // ── 5. 引用到的本站资源必须存在 ──
 const srcFiles = ['site/index.html', ...fs.readdirSync(path.join(ROOT, 'site/src')).map((f) => `site/src/${f}`)]

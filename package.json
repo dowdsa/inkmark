@@ -5,7 +5,10 @@
   "type": "module",
   "scripts": {
     "build": "tsc && vite build",
-    "build:win": "tauri build --target x86_64-pc-windows-msvc --runner cargo-xwin --bundles nsis && cp -v src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe /mnt/g/",
+    "build:win": "node scripts/build-windows.cjs",
+    "build:win:x64": "node scripts/build-windows.cjs x64",
+    "build:win:arm64": "node scripts/build-windows.cjs arm64",
+    "build:win:x86": "node scripts/build-windows.cjs x86",
     "dev": "vite",
     "preview": "vite preview",
     "probe": "node scripts/ui-probe/checks.cjs",
