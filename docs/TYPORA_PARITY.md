@@ -209,6 +209,9 @@ Tab（Windows/Linux 版布局，`info-panel-tab`）：左边一个「文件」�
 **已经一致的**（主题 CSS 直接生效）：body（Open Sans 16px/行高1.6/#333）、h1（36px/700/16px 边距）、段落、列表（padding-left 30px）、blockquote（#777 + 4px #dfe2e9 左边线 + 0 15px）、表格（collapse/th 700/6px 13px）、行内代码（#f3f4f4/0.9em）。
 
 **当时不一致、已修**：
+- 偏好设置弹窗（2026-10-12）：许可拆除时把 `#theme-preview-grid` / `.theme-preview-div` / `.theme-preview-content` 的样式一起删了，
+  三个主题预览退化成 680px 宽、上下堆叠的巨大 iframe；已补回 150×200 横排卡片（选中描边 + 勾选角标），
+  并统一弹窗内边距、分区标题/行距/复选框网格，关闭按钮固定在弹窗右上角（内容滚动时不跟着滚走）
 - `hr`：实测 `border-top:0`（被 Milkdown 的 prosemirror 样式盖掉），照抄 github.css 原值 `height:2px; background:#e7e7e7; border:0 none; box-sizing:content-box`
 - 代码块：主题的 `.md-fences` 四条规则（1px #e7eaed 边框、#f8f8f8 底、圆角 3px、0.9em、上下边距 15px/8px-6px）落不到我们的 `.milkdown-code-block` 上，已按原值补到组件容器
 

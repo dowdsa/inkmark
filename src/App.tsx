@@ -1668,7 +1668,8 @@ export default function App() {
             <span className="panel-modal-close" title="关闭" onClick={() => setDialog(null)}>
               ✕
             </span>
-            {dialog === 'prefs' && (
+            <div className="panel-modal-body">
+              {dialog === 'prefs' && (
               <PrefsPanel
                 autosaveMs={autosaveMs}
                 onSetAutosave={setAutosaveMs}
@@ -1716,6 +1717,7 @@ export default function App() {
                 </p>
               </div>
             )}
+            </div>
           </div>
         </div>
       )}

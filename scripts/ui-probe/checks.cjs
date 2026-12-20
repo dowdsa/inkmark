@@ -89,6 +89,21 @@ const { openApp, checker } = require('./harness.cjs')
 
     await app.menu('preferences')
     c.ok('菜单「偏好设置」→ 弹窗', await app.has('.panel-modal'))
+    const prefLayout = await page.evaluate(() => {
+      const modal = document.querySelector('.panel-modal').getBoundingClientRect()
+      const cells = [...document.querySelectorAll('.theme-preview-content')].map((el) => el.getBoundingClientRect())
+      return cells.length >= 2 && cells.every((r) => Math.round(r.width) === 150 && Math.round(r.height) === 200 && r.left >= modal.left && r.right <= modal.right) &&
+        cells.every((r) => Math.abs(r.top - cells[0].top) < 2)
+    })
+    c.ok('偏好设置：主题预览横排且 150×200（不纵向堆满弹窗）', prefLayout)
+    const closePinned = await page.evaluate(() => {
+      const body = document.querySelector('.panel-modal-body')
+      body.scrollTop = body.scrollHeight
+      const btn = document.querySelector('.panel-modal-close').getBoundingClientRect()
+      const modal = document.querySelector('.panel-modal').getBoundingClientRect()
+      return btn.top >= modal.top && btn.bottom <= modal.bottom && btn.right <= modal.right && btn.top - modal.top < 40
+    })
+    c.ok('偏好设置：滚动到底部后关闭按钮仍固定在弹窗右上角', closePinned)
     await page.keyboard.press('Escape')
     await page.waitForTimeout(300)
     c.ok('Esc 关掉弹窗（keydown 闭包必须拿到最新的 dialog 状态）', !(await app.has('.panel-modal')))

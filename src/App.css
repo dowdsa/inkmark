@@ -555,60 +555,48 @@ button {
 /* 弹窗形式的面板（偏好设置 / 关于 / 快捷键）*/
 .panel-modal {
   position: relative;
-  max-width: 820px;
+  display: flex;
+  flex-direction: column;
+  width: min(760px, calc(100vw - 48px));
+  max-width: 760px;
   max-height: 86vh;
+  padding: 0;
+  overflow: hidden;
+}
+
+.panel-modal-body {
+  flex: 1;
+  min-height: 0;
+  padding: 20px 24px;
   overflow-y: auto;
 }
 
 .panel-modal-close {
   position: absolute;
-  top: 8px;
-  right: 12px;
+  top: 12px;
+  right: 14px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
   cursor: pointer;
-  opacity: 0.6;
+  opacity: 0.55;
 }
 
 .panel-modal-close:hover {
+  background: var(--item-hover-bg-color, #f0f1f3);
   opacity: 1;
 }
 
 /* 面板原本是给 ☰ 内容区用的，标题 40px 在弹窗里太大 */
 .panel-modal .megamenu-menu-panel h1 {
   margin: 0 0 16px;
+  padding-right: 28px;
   font-size: 24px;
   line-height: 1.3;
-}
-
-/* ── 偏好设置面板的排版 ──
-   这个面板的样式必须我们自己定：Typora 的偏好设置是独立 webview（.uni-preference-panel），
-   它的样式表不在 resources/style/ 里；而能借用的 `.megamenu-menu-panel table td` 是
-   nowrap + overflow:hidden（为纯文本列表设计的），拿它装分段控件和主题预览格的结果是：
-   主题格 5 个挤一行、第 5 个被裁掉，分段按钮被拉到 186px 宽。所以这里用 flex 行，不用 table。 */
-.pref-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 24px;
-  max-width: 760px;
-  padding: 12px 0;
-  border-top: 1px solid var(--window-border-color, #e5e5e5);
-}
-
-.pref-row-label {
-  flex: 0 0 96px;
-  padding-top: 3px; /* 跟右侧控件第一行的文字对齐 */
-  font-size: 14px;
-  color: var(--text-color);
-  opacity: 0.8;
-}
-
-.pref-row-value {
-  flex: 1;
-  min-width: 0; /* 不加这句，子元素的 intrinsic 宽度会把行撑破 */
-}
-
-/* Typora 的 .menu-style-btn 是 width:calc(25% - 2px)（占满容器），容器不封顶就成了一排巨型按钮 */
-.pref-row-value .menu-item-container {
-  max-width: 400px;
 }
 
 /* 说明文字：不限宽的话一行能拉到 900px 以上 */
@@ -888,36 +876,44 @@ button {
 
 /* ── 偏好设置面板（照 Typora 偏好设置的排版：分区标题 + 左标签右控件 + 复选框行）── */
 .pref-panel {
-  padding: 8px 36px 28px;
+  padding: 0 0 4px;
 }
 
-.pref-panel h1 {
-  font-size: 28px;
+/* 主题 CSS 是全局注入的，会给所有 h1/p 带上下边距、下边框和默认字号，这里必须显式压回去 */
+.panel-modal .pref-panel h1 {
+  margin: 0 0 2px;
+  padding: 0 28px 0 0;
+  border: 0;
+  font-size: 24px;
   font-weight: 600;
-  margin: 8px 0 4px;
+  line-height: 1.35;
 }
 
 .pref-section-title {
-  margin: 22px 0 4px;
-  font-size: 15px;
+  margin: 20px 0 6px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--text-color);
+  letter-spacing: 0.02em;
+  color: var(--control-text-color, #777);
 }
 
 .pref-row {
   display: flex;
   align-items: flex-start;
-  gap: 24px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--window-border-color, #e5e5e5);
+  gap: 20px;
+  padding: 9px 0;
+}
+
+.pref-row + .pref-row {
+  border-top: 1px solid var(--window-border-color, #e5e5e5);
 }
 
 .pref-row-label {
-  flex: 0 0 150px;
-  padding-top: 2px;
-  font-size: 14px;
+  flex: 0 0 120px;
+  padding-top: 3px;
+  font-size: 13.5px;
   color: var(--text-color);
-  opacity: 0.8;
+  opacity: 0.75;
 }
 
 .pref-row-value {
@@ -928,10 +924,11 @@ button {
 /* 复选框行：一行一个设置 + 例句说明（对齐 Typora 的 Panel.json 文案结构） */
 .pref-check {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   gap: 8px;
-  padding: 5px 0;
-  font-size: 14px;
+  padding: 4px 0;
+  font-size: 13.5px;
+  line-height: 1.55;
   color: var(--text-color);
   cursor: pointer;
 }
@@ -943,7 +940,7 @@ button {
   height: 14px;
   margin: 0;
   flex: none;
-  transform: translateY(1px);
+  transform: translateY(3px);
 }
 
 .pref-check-label {
@@ -954,24 +951,45 @@ button {
 .pref-check-example {
   color: var(--control-text-color, #777);
   font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.pref-check-list .pref-check {
+  display: grid;
+  grid-template-columns: 14px 76px 1fr;
+  column-gap: 10px;
+  align-items: start;
+}
+
+.pref-check-list .pref-check input[type='checkbox'] {
+  transform: translateY(3px);
+}
+
+.pref-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 20px;
 }
 
 /* 自动保存的分段单选 */
 .pref-seg {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .pref-seg-item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 14px;
+  padding: 4px 12px;
   font-size: 13px;
+  line-height: 1.5;
   border: 1px solid var(--window-border-color, #ddd);
   border-radius: 4px;
   cursor: pointer;
   color: var(--text-color);
+  transition: background-color 0.12s, border-color 0.12s;
 }
 
 .pref-seg-item input {
@@ -988,10 +1006,71 @@ button {
   border-color: var(--accent, #0366d6);
 }
 
-.pref-hint {
-  margin: 10px 0 4px;
+.pref-hint,
+.pref-panel p.pref-hint {
+  margin: 6px 0 0;
   font-size: 12.5px;
+  line-height: 1.6;
   color: var(--control-text-color, #777);
+}
+
+/* 主题预览格：150×200 的 iframe，边框 + 圆角 + 选中描边（许可证拆除时随旧样式表一起丢了，重新补齐） */
+#theme-preview-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 6px 0 8px;
+  max-width: 700px;
+}
+
+.theme-preview-div {
+  position: relative;
+  width: 158px;
+  height: 208px;
+  box-sizing: border-box;
+  border: 4px solid rgba(121, 121, 121, 0.25);
+  border-radius: 8px;
+  background: var(--bg-color);
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+
+.theme-preview-div:hover {
+  border-color: rgba(66, 139, 202, 0.56);
+}
+
+.theme-preview-div.active,
+.theme-preview-div.active:hover {
+  border-color: var(--primary-color, #0366d6);
+}
+
+.theme-preview-div.active::after {
+  content: '✓';
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--primary-color, #0366d6);
+  color: var(--bg-color, #fff);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.theme-preview-content {
+  display: block;
+  width: 150px;
+  height: 200px;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  pointer-events: none;
 }
 
 /* 检查更新：右下角短暂提示（「正在检查…」/「已是最新」） */

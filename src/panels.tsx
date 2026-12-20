@@ -128,24 +128,26 @@ export function PrefsPanel({
             <input type="checkbox" checked={codeLineNumbers} onChange={(e) => onSetCodeLineNumbers(e.target.checked)} />
             显示行号（切换会重载编辑器，光标回到开头，同 Typora 的「重启后生效」）
           </label>
-          <label className="pref-check">
-            <input
-              type="radio"
-              name="code-indent"
-              checked={codeIndent === 2}
-              onChange={() => onSetCodeIndent(2)}
-            />
-            缩进 2 个空格
-          </label>
-          <label className="pref-check">
-            <input
-              type="radio"
-              name="code-indent"
-              checked={codeIndent === 4}
-              onChange={() => onSetCodeIndent(4)}
-            />
-            缩进 4 个空格
-          </label>
+          <div className="pref-inline">
+            <label className="pref-check">
+              <input
+                type="radio"
+                name="code-indent"
+                checked={codeIndent === 2}
+                onChange={() => onSetCodeIndent(2)}
+              />
+              缩进 2 个空格
+            </label>
+            <label className="pref-check">
+              <input
+                type="radio"
+                name="code-indent"
+                checked={codeIndent === 4}
+                onChange={() => onSetCodeIndent(4)}
+              />
+              缩进 4 个空格
+            </label>
+          </div>
         </div>
       </div>
 
