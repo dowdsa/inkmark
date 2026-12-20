@@ -175,6 +175,7 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
 
 13. **Tauri 同步 command 跑在主线程上**（改命令时必看）：磁盘 IO / 网络 / 子进程类命令必须标 `#[tauri::command(async)]`（函数保持同步签名也照样单测，macro 会丢线程池）。否则会卡主线程：启动 2 秒后的静默 `check_update`（同步 ureq）曾经堵住主线程，导致此时点「打开文件」调起系统选择器明显卡顿；`export_pandoc`/`import_pandoc`/搜索/目录遍历同理。`update_menu` 这类菜单操作保留同步（需要在主线程语义下操作原生菜单）。
 14. **侧栏收起后正文没铺满**：根节点 class 一直带 `pin-outline`（Typora 的 sticky 类），而 App.css 里曾写 `.pin-outline .typora-content { left: var(--sidebar-width) }` —— 它不判断侧栏是否显示，收起后正文右侧留 270px 空白（`.tab-strip` 同样）。左侧偏移必须由 `.sidebar-open` 控制（`chrome.css` 已有 `.sidebar-open .typora-content`，App.css 别再用 `.pin-outline` 覆盖它）；探针有「侧栏收起 left=0 / 展开=侧栏宽」两条断言。
+15. **侧栏底部那条「分割线」是 footer 边框**：`.sidebar-footer` 高 30px 与状态栏对齐，只在「文件」tab 显示；状态栏 `.ty-footer` 展开时 `left: var(--sidebar-width)`，否则会盖住 footer 按钮、只剩 41px 高 footer 的顶边线露在状态栏上方（看起来像多余分割线）。
 
 ## 6.5 已知 bug（未修，下次动手从这里挑）
 
@@ -250,7 +251,7 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
     **改样式必须改后面那一份**，改前面那份会被静默覆盖。
 17. **菜单 id 要四处手工对齐**：`src-tauri/src/menu.rs` 的 `mod id` ↔ `src/App.tsx` 的 `onMenu()` ↔
     `src/shortcuts.ts` 的 `EDITOR_KEYS` ↔ `src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键表（第四份是纯文案，最容易被忘）。
-18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **92 处 `c.ok()`**（旧记录写 62/70/83/85 都过期了；
+18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **96 处 `c.ok()`**（旧记录写 62/70/83/85 都过期了；
     `docs/REGRESSION.md` 与 `scripts/ui-probe/README.md` 已不再写条数，将来要写就用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）。
     **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：检查更新、侧栏拖宽、缩放、自动保存计时、
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
@@ -258,7 +259,7 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
     是占位地址，官网没部署前每次启动都静默失败（`ipc/checkUpdate` 把错误吞成 `null`，这是设计）；
     `site/latest.json` 的 `url` 也还是站内相对路径。**部署官网时这两处要一起换成真实地址**，
     并且 `site/index.html` 末尾 `RELEASE` 的 `version/size/md5/url` 四处必须跟着每次出包同步
-    （2026-10-12 已按 `site/download/` 里那个包核对：5,670,024 字节 / md5 `51452f771f4963cdd8364fc1f3793c68`）。
+    （2026-10-12 已按 `site/download/` 里那个包核对：5,668,687 字节 / md5 `9d207a57b879b6436b04a63eb7e68dba`）。
 
 **B（续）2026-10-12 注释清扫时发现并修掉的**
 20. ~~**专注模式（F8）没有压暗效果**~~ **已修（2026-10-12）**：那组 `.on-focus-mode .md-end-block:not(.md-focus)…{color:var(--blur-text-color)}`

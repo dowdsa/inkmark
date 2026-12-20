@@ -81,22 +81,25 @@
    文件树风格下才显示（同 Typora 的 use-file-tree-style） */
 .sidebar-footer {
   border-top: 1px solid var(--window-border);
-  flex: 0 0;
+  flex: 0 0 30px;
   width: 100%;
+  height: 30px;
+  box-sizing: border-box;
   background: inherit;
   z-index: 2;
   display: none;
   font-size: 13px;
   line-height: 30px;
-  padding: 4px 8px;
+  padding: 0 8px;
 }
 
-.use-file-tree-style .sidebar-footer {
+/* 只在「文件」tab 显示（同 Typora；大纲/查找页底部不该多一条空 footer） */
+.active-tab-files .use-file-tree-style .sidebar-footer {
   display: block;
 }
 
 .sidebar-footer .sidebar-footer-item {
-  padding-top: 2px;
+  line-height: 30px;
 }
 
 /* ── 文件树节点 ── */
@@ -220,6 +223,7 @@
   left: 0;
   right: 0;
   bottom: 0;
+  /* 侧栏展开时状态栏从侧栏右侧开始，别盖住侧栏 footer（侧栏 footer 高 30 与状态栏对齐） */
   display: block;
   color: inherit;
   font-size: 12px;
@@ -250,6 +254,10 @@
 .footer-item:hover {
   background: var(--item-hover-bg-color);
   color: var(--item-hover-text-color);
+}
+
+.sidebar-open .ty-footer {
+  left: var(--sidebar-width, 270px);
 }
 
 /* 字数统计弹出面板（点状态栏的 N 词 弹出的那个） */

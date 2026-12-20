@@ -82,6 +82,23 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('侧栏展开后正文让出侧栏宽度', await page.evaluate(() =>
       parseFloat(getComputedStyle(document.querySelector('.typora-content')).left) > 100),
       await page.evaluate(() => getComputedStyle(document.querySelector('.typora-content')).left))
+    await page.evaluate(() => document.querySelector('#info-panel-tab-file')?.click())
+    await page.waitForTimeout(300)
+    c.ok('侧栏 footer 与状态栏底部对齐、状态栏从侧栏右侧开始', await page.evaluate(() => {
+      const sf = document.querySelector('.sidebar-footer')?.getBoundingClientRect()
+      const tf = document.querySelector('.ty-footer')?.getBoundingClientRect()
+      return !!sf && !!tf && Math.abs(sf.bottom - tf.bottom) < 1 && Math.abs(sf.top - tf.top) < 1 && Math.abs(tf.left - sf.width) < 2
+    }), await page.evaluate(() => {
+      const sf = document.querySelector('.sidebar-footer')?.getBoundingClientRect()
+      const tf = document.querySelector('.ty-footer')?.getBoundingClientRect()
+      return JSON.stringify({ sf: sf && [sf.top, sf.bottom], tf: tf && [tf.left, tf.top, tf.bottom] })
+    }))
+    await page.evaluate(() => document.querySelector('#info-panel-tab-outline')?.click())
+    await page.waitForTimeout(200)
+    c.ok('大纲 tab 不显示侧栏 footer（底部不多一条空栏）', await page.evaluate(() => {
+      const el = document.querySelector('.sidebar-footer')
+      return !el || getComputedStyle(el).display === 'none'
+    }))
     await app.menu('focus-mode')
     c.ok('「专注模式」→ 根类 on-focus-mode 且当前块带 md-focus', (await page.evaluate(() => document.getElementById('root').firstElementChild.className.includes('on-focus-mode'))) && (await app.has('.md-focus')))
     // 压暗要真的量得出来：许可拆除时这条规则漏搬过一次（AGENTS.md 6.5.20），只断言类名抓不到
