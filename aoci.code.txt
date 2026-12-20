@@ -115,8 +115,8 @@ README.txt[SG4T]: F:下载目录说明：安装包放置位置与发布信息更
 latest.json[FC7T]: F:应用「检查更新」清单：version/url/notes | R:code:site/src/config.ts,code:src/App.tsx | A:- | S:部署时 url 必须是绝对地址；version 与其他四处版本号一致
 
 ===/<repository>/site/src/===
-App.tsx[AU7L]: F:官网 React 页面：首屏/功能/性能/全部功能/安装/页脚及黑白主题与计数器交互 | R:code:site/src/config.ts,code:site/src/data.tsx,code:site/src/styles.css,code:site/src/main.tsx | A:App,FeatureCard,Counter | S:RELEASE 数据全部从 config 读取；页面不展示截图或视频；滚动渐显用 IntersectionObserver 并尊重 prefers-reduced-motion；主题存 localStorage 的 inkmark-site-theme
+App.tsx[AU7L]: F:官网 React 页面：墨点画布首屏、bento 功能卡、实测曲线性能面板、全部功能/安装/页脚及主题切换 | R:code:site/src/config.ts,code:site/src/data.tsx,code:site/src/styles.css,code:site/src/main.tsx,code:site/movie/src/data.ts | A:App,FeatureCard,Counter,InkField,PerfCurve,ThemeIcon | S:RELEASE 数据全部从 config 读取；页面不展示截图或视频；墨点 canvas 用 IntersectionObserver 离屏暂停且尊重 prefers-reduced-motion；主题存 localStorage 的 inkmark-site-theme
 config.ts[FC7T]: F:官网发布配置：RELEASE（版本/大小/MD5/下载地址/文件名）与 SITE（仓库/反馈链接） | R:code:site/public/latest.json,code:site/public/download/README.txt | A:RELEASE,SITE | S:部署时只改这里；RELEASE 五字段与 site/public/latest.json 版本及包 MD5/大小一致；SITE 为空或非法时页面不渲染对应链接
 data.tsx[DU5T]: F:官网内容数据：6 个功能卡片（icon/title/text）与 18 条全部功能清单 | R:code:site/src/App.tsx | A:FEATURES,ALL_FEATURES | S:-
 main.tsx[EU5T]: F:官网 React 入口：createRoot 挂载 App 并引入全局样式 | R:code:site/src/App.tsx,code:site/src/styles.css | A:- | S:缺少 #root 时直接抛错；StrictMode 包裹
-styles.css[CU7L]: F:官网黑白简约样式：纸白/墨黑双主题、细线分隔、直角按钮、网格卡片、滚动渐显与响应式 | R:code:site/src/App.tsx | A:- | S:主题由 html[data-theme='dark'] 切换，与 App 写入的 dataset.theme 对应；无渐变/阴影/彩色强调；尊重 prefers-reduced-motion
+styles.css[CU7L]: F:官网柔和黑白样式：纸白/墨黑双主题、柔和阴影大圆角、bento 网格、深色性能面板与曲线、渐显与响应式 | R:code:site/src/App.tsx | A:- | S:主题由 html[data-theme='dark'] 切换，与 App 写入的 dataset.theme 对应；无彩色强调，仅灰度层次；尊重 prefers-reduced-motion
