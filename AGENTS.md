@@ -10,7 +10,7 @@
 个人自用、无云端、无协作。**当前处于「功能补齐完成（含多标签页/快速打开/扩展语法/图表围栏/Pandoc 导入导出/官网/检查更新），待人工验收」状态**（2026-10-11）。
 
 - 版本 0.1.1；窗口 1200×800；identifier `com.lianhaoxiong.inkmark`
-- **仓库里没有 LICENSE 文件**（自用项目；要开源自己挑一个）
+- **项目以闭源形式公开提供，保留所有权利**；仓库里没有 LICENSE 文件
 - 远程：`git@gitee.com:lian-haoxiong/inkmark.git`（main）
 
 ## 2. 三条不能破的规矩
@@ -19,7 +19,7 @@
 2. **界面一律对标 Typora**：改 UI 前先读 `docs/TYPORA_PARITY.md`；文案查 `/mnt/d/Typora/resources/locales/zh-Hans.lproj/*.json`，**不要自己意译**；
    没实现的功能**禁用并标注**，不做点了没反应的假按钮。
 3. **许可红线（已拆除，且有机器检查了）**：原先 `src/typora/` 下的 Typora 专有资源（CSS ~190KB + 字体 ~500KB + 图表库 diagram.min.js ~208KB）
-   已经全部替换为自写代码或 npm 合规依赖，目录已删除。**此仓库现在可以公开分发**。
+   已经全部替换为自写代码或 npm 合规依赖，目录已删除。**此仓库现在可以公开分发（项目按闭源形式公开提供，保留所有权利）**。
    这条过去只靠人记，现在由 `npm run license:check`（`scripts/license-check.cjs`，零依赖）三处卡住：
    ① 依赖许可（扫两个 lock，分「宽松 / 弱 copyleft / 需登记豁免 / 违规」，并从根 `dependencies` 做可达性分析区分「进安装包」和「只在开发期」；
    判不出许可的运行时依赖也算违规，兜底顺序是 lock → package.json → LICENSE 正文）；
@@ -261,7 +261,7 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
     是占位地址，官网没部署前每次启动都静默失败（`ipc/checkUpdate` 把错误吞成 `null`，这是设计）；
     `site/latest.json` 的 `url` 也还是站内相对路径。**部署官网时这两处要一起换成真实地址**，
     并且 `site/index.html` 末尾 `RELEASE` 的 `version/size/md5/url` 四处必须跟着每次出包同步
-    （2026-10-12 已按 `site/download/` 里那个包核对：5,685,461 字节 / md5 `ded0c1759384061485f55f85bc08017c`）。
+    （2026-10-12 已按 `site/download/` 里那个包核对：5,685,416 字节 / md5 `2dc5cde6abc58b60e67906adba7f86d1`）。
 
 **B（续）2026-10-12 注释清扫时发现并修掉的**
 20. ~~**专注模式（F8）没有压暗效果**~~ **已修（2026-10-12）**：那组 `.on-focus-mode .md-end-block:not(.md-focus)…{color:var(--blur-text-color)}`

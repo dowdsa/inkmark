@@ -209,18 +209,19 @@ export function LicensePanel() {
   return (
     <div className="megamenu-menu-panel">
       <h1>许可与出处</h1>
-      <p className="about-content-slogon">本程序代码</p>
+      <p className="about-content-slogon">本程序</p>
       <p className="preference-item-hint">
-        自用项目，仓库里没有 LICENSE 文件。要开源的话自己挑一个（MIT 就够）。
+        inkmark 以闭源形式公开提供，保留所有权利。未经作者许可，不得复制、修改、反编译或再分发本程序的源代码。
       </p>
-      <p className="about-content-slogon">开源许可</p>
+      <p className="about-content-slogon">界面与主题</p>
       <p className="preference-item-hint">
-        界面排版、主题与外壳样式均为本项目自写。图表库用 npm 的 mermaid（MIT）/
-        flowchart.js（MIT）/ js-sequence-diagrams（BSD-2），公式用 KaTeX（MIT）。
+        界面排版、主题与外壳样式均为本项目自写，不包含 Typora 的专有资源。
       </p>
-      <p className="about-content-slogon">依赖</p>
+      <p className="about-content-slogon">第三方组件</p>
       <p className="preference-item-hint">
-        Tauri 2 / React 19 / Milkdown 7（ProseMirror）/ CodeMirror 6 / html2canvas —— 均为 MIT 或同类宽松许可。
+        Tauri 2（MIT/Apache-2.0）/ React 19（MIT）/ Milkdown 7（MIT）/ CodeMirror 6（MIT）/
+        html2canvas（MIT）/ KaTeX（MIT）/ mermaid（MIT）/ flowchart.js（MIT）/
+        js-sequence-diagrams（BSD-2-Clause）。版权归各自作者所有，分别遵循上述开源许可。
       </p>
     </div>
   )

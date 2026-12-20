@@ -109,6 +109,9 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('Esc 关掉弹窗（keydown 闭包必须拿到最新的 dialog 状态）', !(await app.has('.panel-modal')))
     await app.menu('license')
     c.ok('菜单「许可与出处」→ 弹窗', (await app.text('.panel-modal h1')) === '许可与出处')
+    const licenseText = await page.evaluate(() => document.querySelector('.panel-modal')?.textContent ?? '')
+    c.ok('许可与出处：声明闭源公开提供并列出第三方组件许可',
+      licenseText.includes('闭源') && licenseText.includes('保留所有权利') && licenseText.includes('第三方组件'))
     await page.keyboard.press('Escape')
 
     // ③ 视图开关（给原生菜单推勾选状态、根类切换）
