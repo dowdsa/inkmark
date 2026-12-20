@@ -25,7 +25,7 @@ tsconfig.json[FV2T]: F:演示片工程的 TS 配置：ES2022、bundler、react-j
 .gitignore[CG2T]: F:忽略 Cargo 的 /target 与 Tauri 生成的 /gen/schemas | R:- | A:- | S:-
 Cargo.toml[FV7T]: F:Rust 壳依赖与发布配置：tauri 2、notify、trash、ureq、Windows 原生 PDF 的 webview2-com | R:code:src-tauri/tauri.conf.json,code:src-tauri/src/lib.rs | A:inkmark_lib | S:webview2-com 与 tauri 的 windows 版本必须一致；release 用 lto/strip/panic=abort
 build.rs[FV2T]: F:Tauri 构建脚本：调用 tauri_build::build() 生成上下文 | R:code:src-tauri/Cargo.toml | A:- | S:-
-tauri.conf.json[FV8T]: F:Tauri 应用配置：productName/identifier、窗口 1200×800、decorations=true、bundle 目标与图标 | R:code:src-tauri/Cargo.toml,code:package.json | A:- | S:decorations 必须保持 true（无边框窗口在 Windows 上不显示菜单栏）
+tauri.conf.json[FV8T]: F:Tauri 应用配置：productName/identifier、窗口 1200×800、decorations=true、bundle 目标与图标 | R:code:src-tauri/Cargo.toml,code:package.json | A:- | S:decorations 必须保持 true（无边框窗口在 Windows 上不显示菜单栏）；NSIS installerIcon/uninstallerIcon 用 icons/icon.ico 与桌面图标一致
 
 ===/<repository>/src-tauri/capabilities/===
 default.json[FS4T]: F:主窗口能力授权：opener/dialog 以及窗口最小化、关闭、拖拽、改标题 | R:code:src-tauri/tauri.conf.json | A:- | S:删掉 window 权限会让前端对应调用被拒
@@ -93,7 +93,7 @@ shots.cjs[XV5S]: F:官网截图生成器：用专门的展示文档拍浅/深色
 
 ===/<repository>/site/===
 README.md[CG5S]: F:官网部署说明：目录结构、本地预览、三种部署方式、下载地址怎么配、截图怎么更新 | R:code:site/index.html,code:scripts/ui-probe/shots.cjs | A:- | S:出包后同步 RELEASE 的 version/size/md5/url
-index.html[OU8L]: F:官网单页（暗色玻璃拟态）：首屏下载/徽章、6 个亮点卡、性能数字、主题、全部功能、安装与动画 | R:code:site/latest.json,code:src/App.tsx | A:- | S:末尾 RELEASE/SITE 常量是部署时唯一要改的地方；site:check 校验版本/MD5/兜底值；当前包 5.41 MiB md5 6ae595cf3a29196e1554a3af411055aa
+index.html[OU8L]: F:官网单页（暗色玻璃拟态）：首屏下载/徽章、6 个亮点卡、性能数字、主题、全部功能、安装与动画 | R:code:site/latest.json,code:src/App.tsx | A:- | S:末尾 RELEASE/SITE 常量是部署时唯一要改的地方；site:check 校验版本/MD5/兜底值；当前包 5.42 MiB md5 6278a3c474600c5c57ae5c17ff893025
 latest.json[OV3T]: F:应用检查更新读的清单：version、url、notes | R:code:site/index.html | A:- | S:出包同步 version 与 url；部署时换绝对地址
 
 ===/<repository>/site/download/===

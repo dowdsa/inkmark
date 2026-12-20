@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-12-19T16:41:56Z",
-  "updated_at": "2026-12-20T11:01:06Z",
+  "updated_at": "2026-12-20T11:09:48Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -17,9 +17,9 @@
     },
     "AGENTS.md": {
       "role": "index",
-      "sha256": "7f97c8184a33e57dd39773a2167028d361124c97a1518809f09a0647753a5b28",
+      "sha256": "2b9ec1aa729c59fca7207290922b18d7f892b76b83aa814b9bc6244e846447a7",
       "size": 53253,
-      "normalized_sha256": "7f97c8184a33e57dd39773a2167028d361124c97a1518809f09a0647753a5b28"
+      "normalized_sha256": "2b9ec1aa729c59fca7207290922b18d7f892b76b83aa814b9bc6244e846447a7"
     },
     "README.md": {
       "role": "index",
@@ -29,9 +29,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "2751ad102e39fe35bf8f2d18a4e0c94e3db710154f3acfd2c6ef6d69a8d85c88",
-      "size": 22868,
-      "normalized_sha256": "2751ad102e39fe35bf8f2d18a4e0c94e3db710154f3acfd2c6ef6d69a8d85c88"
+      "sha256": "4098f1e5a2af1103682305b2b2248fbaadb9632303d660df9b8c2d2a199a8c40",
+      "size": 22946,
+      "normalized_sha256": "4098f1e5a2af1103682305b2b2248fbaadb9632303d660df9b8c2d2a199a8c40"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -226,9 +226,9 @@
     },
     "site/index.html": {
       "role": "index",
-      "sha256": "dc2152e5ab1961a6ea58985e1cac16c5ccf50d5b4b5ea351f944046b40686a93",
+      "sha256": "372fc63707d987c4684c73631cc4073ea818a669382a46fc0fa3a04cdfef7744",
       "size": 40229,
-      "normalized_sha256": "dc2152e5ab1961a6ea58985e1cac16c5ccf50d5b4b5ea351f944046b40686a93"
+      "normalized_sha256": "372fc63707d987c4684c73631cc4073ea818a669382a46fc0fa3a04cdfef7744"
     },
     "site/latest.json": {
       "role": "index",
@@ -408,9 +408,9 @@
     },
     "src-tauri/tauri.conf.json": {
       "role": "index",
-      "sha256": "290ba495255ba19f908660c5cbbc6824b57bdae3905287b7766b621877c67ef5",
-      "size": 778,
-      "normalized_sha256": "290ba495255ba19f908660c5cbbc6824b57bdae3905287b7766b621877c67ef5"
+      "sha256": "96dab42956eda99ae478e39a08f4d7ed1059cd466779b0861e4eb50c24214095",
+      "size": 913,
+      "normalized_sha256": "96dab42956eda99ae478e39a08f4d7ed1059cd466779b0861e4eb50c24214095"
     },
     "src/App.css": {
       "role": "index",
