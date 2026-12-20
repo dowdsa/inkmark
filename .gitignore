@@ -22,6 +22,7 @@ site/public/download/*.deb
 site/public/download/*.AppImage
 site/public/download/*.dmg
 site/.ssr/
+*.tsbuildinfo
 
 # AOCI agent host integration (machine-bound; do not commit)
 .pi/mcp.json
