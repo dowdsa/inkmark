@@ -365,7 +365,7 @@ export default function App() {
             对标 Typora。为中文输入与大文档优化，700KB 文档打字不卡，安装包不到 5MB。
           </p>
           <div className="cta-row hi" style={{ animationDelay: '0.42s' }}>
-            <a className="btn btn-primary" id="download-windows" href={RELEASE.url} download={RELEASE.name}>
+            <a className="btn btn-primary" id="download-windows" href="#download">
               <svg
                 xmlns="http://www.w3.org/2000/svg"
                 width="17"
@@ -381,7 +381,7 @@ export default function App() {
                 <polyline points="7 10 12 15 17 10" />
                 <line x1="12" x2="12" y1="15" y2="3" />
               </svg>
-              下载 Windows 安装包
+              下载安装包
             </a>
             <a className="btn btn-ghost" href="#features">
               看看功能
@@ -519,7 +519,7 @@ export default function App() {
               <span className="n">1</span>
               <h3>下载</h3>
               <p>
-                点上面的下载按钮，拿到 <code>inkmark-setup.exe</code>（约 <span id="dl-size2">{RELEASE.size}</span>）。
+                在上方「下载」栏目选择对应系统的安装包，Windows 版约 <span id="dl-size2">{RELEASE.size}</span>。
               </p>
             </div>
             <div className="step rv" data-delay="2">

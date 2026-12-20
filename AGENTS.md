@@ -289,7 +289,7 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
 22. ~~**版本号有 5 处、没有任何一致性校验**~~ **已加检查（2026-10-12）**：`package.json`、`src-tauri/tauri.conf.json`、
     `src-tauri/Cargo.toml`、`site/public/latest.json`、`site/src/config.ts` 的 `RELEASE.version`。
     现在 `npm run site:check`（`scripts/site-check.cjs`，零依赖）一次比对：五处版本、真实包的 MD5 与 MiB、
-    App 是否从 `RELEASE` 读取、下载栏目是否覆盖 Windows/macOS/Linux、页面引用的本站资源在不在。
+    App/配置是否从 `RELEASE` 读取、下载栏目是否覆盖 Windows/macOS/Linux、页面引用的本站资源在不在。
     部署前另跑 `npm run site:check -- --deploy`，它专门盯三处「部署时才能定、没改就上线一定坏」的：
     `og:image` 相对地址、`latest.json` 的相对 url、`src/App.tsx` 的 `UPDATE_URL` 占位。
     （2026-10-12 核对：五处当时都是 `0.1.1`，没漂 —— 现在不用靠人记了）

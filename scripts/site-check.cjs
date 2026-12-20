@@ -54,9 +54,10 @@ else fail(`版本号不一致：${Object.entries(versions).map(([k, v]) => `${k}
 // ── 2. 页面数据必须从 RELEASE 读，不能写死 ──
 const appSrc = read('site/src/App.tsx')
 const usedFields = ['version', 'size', 'md5', 'url', 'name']
-const missingFields = usedFields.filter((field) => !appSrc.includes(`RELEASE.${field}`))
-if (missingFields.length) fail(`site/src/App.tsx 没有从 RELEASE 读取：${missingFields.join(', ')}`)
-else pass('页面版本/大小/MD5/下载地址/文件名均从 site/src/config.ts 读取')
+const releaseSource = `${appSrc}\n${configSrc}`
+const missingFields = usedFields.filter((field) => !releaseSource.includes(`RELEASE.${field}`))
+if (missingFields.length) fail(`App/config 没有从 RELEASE 读取：${missingFields.join(', ')}`)
+else pass('版本/大小/MD5/下载地址/文件名均从 site/src/config.ts 的 RELEASE 读取')
 
 // ── 3. 安装包：相对地址就必须文件真的在（.gitignore 排除了 *.exe，clone 出来部署会 404）──
 const external = /^https?:\/\//.test(release.url)
