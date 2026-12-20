@@ -4,7 +4,7 @@
 .gitattributes[CG3T]: F:统一 LF 行尾，各平台检出字节一致（AOCI 基线按原始字节） | R:- | A:- | S:AOCI 基线比对原始字节，缺它 Windows 的 autocrlf 会把整棵树标脏
 .gitignore[CG5T]: F:忽略 node_modules/dist/target、.aoci 运行时、.pi/mcp.json 等宿主配置与非提交产物 | R:code:src-tauri/.gitignore | A:- | S:.aoci 正式资产（aoci.txt/meta/code）不能进忽略表；site/download/*.exe 不提交
 AGENTS.md[CG8L]: F:项目记忆：约定/文件地图/命令/坑/已知未做 + AOCI 索引使用说明 | R:code:docs/ROADMAP.md,code:docs/REGRESSION.md,code:docs/TECH_STACK.md,code:docs/TYPORA_PARITY.md,code:docs/BUILD.md | A:- | S:改行为要同步 docs；界面以 TYPORA_PARITY 为权威；aoci 区块勿手改；IO/网络命令必须 async；侧栏 tab 高 54px 且可点；footer 只在文件 tab 且已打开文件夹时显示；安装包投递 /mnt/g
-README.md[CG5T]: F:项目简介：功能清单、性能数据、技术栈、开发/测试命令、文档索引、许可 | R:code:docs/ROADMAP.md,code:docs/TECH_STACK.md | A:- | S:开发命令含 cargo test（14 个 Rust 单测）、npm test、npm run probe、license:check；build:win 投递到 G 盘
+README.md[CG5T]: F:项目简介：功能清单、性能数据、技术栈、开发/测试命令、文档索引、许可 | R:code:docs/ROADMAP.md,code:docs/TECH_STACK.md | A:- | S:项目以闭源形式公开提供、保留所有权利（无 LICENSE 文件）；开发命令含 cargo test（14 个 Rust 单测）、npm test、npm run probe、license:check；build:win 投递到 G 盘
 index.html[EV3T]: F:Vite 应用入口 HTML：挂 #root 并加载 /src/main.tsx | R:code:src/main.tsx | A:- | S:-
 package.json[FV8T]: F:主应用清单：依赖（Milkdown/CodeMirror/KaTeX/mermaid）、脚本（dev/build/probe/test/shots/movie）与版本号 | R:code:src-tauri/Cargo.toml,code:src-tauri/tauri.conf.json | A:- | S:版本号 5 处同步：package.json/tauri.conf.json/Cargo.toml/site/latest.json/site/index.html，site:check 检查；build:win 安装包投递 /mnt/g
 tsconfig.json[FG5T]: F:前端 TS 配置：ES2020/bundler/strict、paths 映射 mdast-util-mark 本地 d.ts、jsx react-jsx | R:code:tsconfig.node.json,code:src/types/mdast-util-mark.d.ts | A:- | S:paths 映射到 src/types/mdast-util-mark.d.ts 是为了绕开上游 .ts 类型冲突
@@ -47,7 +47,7 @@ Tabbar.tsx[AU5T]: F:多标签条（多于一个标签才显示）：点标题切
 caret.ts[CG3T]: F:模式切换光标换算：findOffset 在文本里找光标前片段、wordAt 取光标前的词 | R:code:src/App.tsx | A:findOffset,wordAt | S:近似换算：重复内容会落到附近
 export.ts[DU5T]: F:导出 HTML 装配：就地渲染公式（KaTeX）与图表（共用编辑器渲染函数），内联 KaTeX CSS | R:code:src/editor/syntaxExtensions.ts,code:src/App.tsx | A:renderExportBody,KATEX_CSS | S:序列化出的代码块是 pre[data-language] 不是 code.language-xxx；KaTeX 字体回退系统字体；图表渲染抛错时保留原代码块
 main.tsx[EG4T]: F:前端入口：引入内容层/外壳 CSS，挂载 ErrorBoundary 与 App，应用主题 | R:code:src/App.tsx,code:src/theme.ts | A:- | S:applyThemeTransient 排在 App.css 后；启动不写 localStorage 防覆盖用户主题
-panels.tsx[AU6M]: F:四个弹窗面板：偏好设置（自动保存/拼写/相对路径/代码块/语法开关）、关于、快捷键、许可 | R:code:src/theme.ts,code:src/editor/syntaxExtensions.ts,code:src/App.tsx | A:PrefsPanel,AboutPanel,ShortcutsPanel,LicensePanel | S:偏好开关除拼写外都要重挂编辑器才生效；弹窗内层要 stopPropagation，否则按钮点不动；关于面板不显示自写/许可说明行
+panels.tsx[AU6M]: F:四个弹窗面板：偏好设置（自动保存/拼写/相对路径/代码块/语法开关）、关于、快捷键、许可 | R:code:src/theme.ts,code:src/editor/syntaxExtensions.ts,code:src/App.tsx | A:PrefsPanel,AboutPanel,ShortcutsPanel,LicensePanel | S:偏好开关除拼写外都要重挂编辑器才生效；弹窗内层要 stopPropagation，否则按钮点不动；许可弹窗声明闭源公开提供并列出第三方组件许可
 paths.ts[CG7T]: F:路径工具：sep/norm/basename/dirname/joinPath/samePath/isSameOrInside/relativePath（保持输入的分隔符风格） | R:code:src/App.tsx,code:src/Sidebar.tsx | A:samePath,isSameOrInside,joinPath,relativePath | S:比较一律走 samePath/isSameOrInside、拼名字走 joinPath，别手写 + '/' 或 startsWith（Windows 原生反斜杠会错）
 search.ts[CG6T]: F:查找匹配规则（纯文本层）：字面/正则、大小写、整词；WYSIWYG 与源码模式共用 | R:code:src/SearchPanel.tsx,code:src/editor/MarkdownEditor.tsx | A:SearchOpts,EMPTY_SEARCH,findMatchesInText | S:整词只按 [A-Za-z0-9_] 判边界，中文无词边界；正则写半截会静默不匹配（不报错）
 shortcuts.ts[CG6T]: F:编辑器快捷键表：键到命令 id 的映射（与 menu.rs 的 mod id 同一批）与 eventKey 归一化 | R:code:src-tauri/src/menu.rs,code:src/App.tsx | A:EDITOR_KEYS,eventKey | S:改 menu.rs 的菜单 id 要同步这里与 App.tsx 的 onMenu；数字键用 e.code（Shift+5 会变 %）
@@ -83,7 +83,7 @@ site-check.cjs[XQ6S]: F:官网一致性检查：五处版本号、安装包 MD5/
 
 ===/<repository>/scripts/ui-probe/===
 README.md[CG4T]: F:探针说明：用法、环境前提、四个必踩的桩坑 | R:code:scripts/ui-probe/harness.cjs,code:scripts/ui-probe/checks.cjs | A:- | S:-
-checks.cjs[TQ8L]: F:界面自查断言（103 条）：菜单→动作、查找替换、导出、多标签、图表、安全与审计回归（源码切标签/主题/相对图片/清快照/侧栏 tab 可点/偏好设置主题预览） | R:code:scripts/ui-probe/harness.cjs,code:scripts/ui-probe/demo.md,code:src/App.tsx | A:- | S:需要先 npm run dev；catch 里要 c.ok 记失败（finally 的 process.exit 会吞异常）；图片要选 img[src]（正文里有 ProseMirror-separator 空 img）
+checks.cjs[TQ8L]: F:界面自查断言（104 条）：菜单→动作、查找替换、导出、多标签、图表、安全与审计回归（源码切标签/主题/相对图片/清快照/侧栏 tab 可点/偏好设置主题预览/许可弹窗文案） | R:code:scripts/ui-probe/harness.cjs,code:scripts/ui-probe/demo.md,code:src/App.tsx | A:- | S:需要先 npm run dev；catch 里要 c.ok 记失败（finally 的 process.exit 会吞异常）；图片要选 img[src]（正文里有 ProseMirror-separator 空 img）
 demo.md[TQ3T]: F:自查用示例文档：标题层级/列表/表格/代码块/公式/图表围栏（不是截图素材） | R:code:scripts/ui-probe/checks.cjs | A:- | S:改内容要重跑 probe（断言依赖文本）
 harness.cjs[TQ7S]: F:探针公共层：启动无头 Chromium、给 Tauri IPC 打桩（事件/文件/对话框）、loadDemo 与断言助手 | R:code:scripts/ui-probe/checks.cjs,code:scripts/ui-probe/demo.md | A:openApp,checker,demoDoc,stubScript | S:loadDemo 用唯一假路径；write_file 写进内存文件表；dialog open 可用 window.__dialogPath 覆盖；search/list 桩返回 {hits/files,truncated} 对象
 og-image.cjs[XV4S]: F:生成官网社交分享图 og:image（1200×630 PNG）到 site/assets/og.png，离线渲染 | R:code:site/index.html | A:- | S:构图改 OG_HTML；配色照抄 site/index.html 的 :root
@@ -93,7 +93,7 @@ shots.cjs[XV5S]: F:官网截图生成器：用专门的展示文档拍浅/深色
 
 ===/<repository>/site/===
 README.md[CG5S]: F:官网部署说明：目录结构、本地预览、三种部署方式、下载地址怎么配、截图怎么更新 | R:code:site/index.html,code:scripts/ui-probe/shots.cjs | A:- | S:出包后同步 RELEASE 的 version/size/md5/url
-index.html[OU8L]: F:官网单页（暗色玻璃拟态）：首屏下载/徽章、6 个亮点卡、性能数字、主题、全部功能、安装与动画 | R:code:site/latest.json,code:src/App.tsx | A:- | S:末尾 RELEASE/SITE 常量是部署时唯一要改的地方；site:check 校验版本/MD5/兜底值；当前包 5.42 MiB md5 ded0c1759384061485f55f85bc08017c
+index.html[OU8L]: F:官网单页（暗色玻璃拟态）：首屏下载/徽章、6 个亮点卡、性能数字、主题、全部功能、安装与动画 | R:code:site/latest.json,code:src/App.tsx | A:- | S:末尾 RELEASE/SITE 常量是部署时唯一要改的地方；site:check 校验版本/MD5/兜底值；当前包 5.42 MiB md5 2dc5cde6abc58b60e67906adba7f86d1
 latest.json[OV3T]: F:应用检查更新读的清单：version、url、notes | R:code:site/index.html | A:- | S:出包同步 version 与 url；部署时换绝对地址
 
 ===/<repository>/site/download/===
