@@ -42,6 +42,10 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('窗口外壳：侧边栏/状态栏/编辑区都在', (await app.has('#typora-sidebar')) && (await app.has('.ty-footer')) && (await app.has('#write')))
     c.ok('无自绘标题栏（已改用系统原生）', !(await app.has('#top-titlebar')))
     c.ok('侧栏 tab 有键盘可达性', (await app.style('#info-panel-tab-file', 'tabIndex')) === '0' || (await app.has('#info-panel-tab-file')))
+    c.ok('未打开文件夹时侧栏底部什么都不显示（无 footer 文字/分割线）', await page.evaluate(() => {
+      const el = document.querySelector('.sidebar-footer')
+      return !el || getComputedStyle(el).display === 'none'
+    }))
 
     // ② 菜单事件 → 动作（id 清单见 src-tauri/src/menu.rs 的 mod id）
     await app.loadDemo()

@@ -1555,6 +1555,7 @@ export default function App() {
     typewriterMode && 'ty-on-typewriter-mode',
     `active-tab-${sidebarTab}`,
     sidebarVisible ? 'sidebar-open' : '',
+    folder == null && 'ty-no-mount-folder',
     tabs.length > 1 && 'has-tabs',
   ]
     .filter(Boolean)

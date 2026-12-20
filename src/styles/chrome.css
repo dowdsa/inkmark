@@ -93,13 +93,24 @@
   padding: 0 8px;
 }
 
-/* 只在「文件」tab 显示（同 Typora；大纲/查找页底部不该多一条空 footer） */
-.active-tab-files .use-file-tree-style .sidebar-footer {
+/* 只在「文件」tab 且已打开文件夹时显示（同 Typora 的 ty-no-mount-folder） */
+.active-tab-files:not(.ty-no-mount-folder) .use-file-tree-style .sidebar-footer {
   display: block;
 }
 
 .sidebar-footer .sidebar-footer-item {
   line-height: 30px;
+}
+
+/* Typora 行为：平时只露「新建文件 +」，悬停侧栏才淡入「打开文件夹…」等文字 */
+.use-file-tree-style .sidebar-footer-item {
+  opacity: 0;
+}
+.use-file-tree-style #sidebar-new-file-btn {
+  opacity: 1;
+}
+.use-file-tree-style:hover .sidebar-footer-item:not(#sidebar-new-file-btn) {
+  opacity: 1;
 }
 
 /* ── 文件树节点 ── */
