@@ -77,8 +77,22 @@ const { openApp, checker } = require('./harness.cjs')
     await page.keyboard.press('Escape')
 
     // ③ 视图开关（给原生菜单推勾选状态、根类切换）
+    c.ok('侧栏开关：展开时显示左箭头（不旋转，点它收起）', await page.evaluate(() => {
+      const chev = document.querySelector('#outline-btn .outline-chevron')
+      const circle = document.querySelector('#outline-btn .outline-circle')
+      return !!chev && getComputedStyle(chev).display !== 'none' && getComputedStyle(chev).transform === 'none' &&
+        !!circle && getComputedStyle(circle).display === 'none'
+    }))
     await app.menu('toggle-sidebar')
     c.ok('「显示／隐藏侧边栏」→ 侧边栏消失', !(await app.has('#typora-sidebar')))
+    c.ok('侧栏开关：收起后显示空心圆（悬停才变实心）', await page.evaluate(() => {
+      const chev = document.querySelector('#outline-btn .outline-chevron')
+      const circle = document.querySelector('#outline-btn .outline-circle')
+      const dot = document.querySelector('#outline-btn .outline-dot')
+      return !!chev && getComputedStyle(chev).display === 'none' &&
+        !!circle && getComputedStyle(circle).display !== 'none' &&
+        !!dot && getComputedStyle(dot).display === 'none'
+    }))
     c.ok('侧栏收起后正文铺满（left 0，不再留侧栏空白）', await page.evaluate(() =>
       getComputedStyle(document.querySelector('.typora-content')).left === '0px'),
       await page.evaluate(() => getComputedStyle(document.querySelector('.typora-content')).left))

@@ -40,19 +40,11 @@ export function Statusbar({
           className={sidebarVisible ? 'sidebar-open' : ''}
           onClick={onToggleSidebar}
         >
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
+          <svg className="outline-circle" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
             <circle cx="8" cy="8" r="6.2" />
-            {sidebarVisible && <circle cx="8" cy="8" r="3" fill="currentColor" stroke="none" />}
+            <circle className="outline-dot" cx="8" cy="8" r="3" fill="currentColor" stroke="none" />
           </svg>
-          <svg
-            width="9"
-            height="9"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            style={{ transform: sidebarVisible ? 'rotate(180deg)' : undefined }}
-          >
+          <svg className="outline-chevron" width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M10 2L4 8l6 6" />
           </svg>
         </span>

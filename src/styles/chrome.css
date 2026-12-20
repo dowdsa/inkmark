@@ -271,6 +271,32 @@
   left: var(--sidebar-width, 270px);
 }
 
+/* 侧栏开关（Typora #outline-btn）：隐藏时=空心圆（悬停变实心），展开时=左箭头（点它收起） */
+#outline-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  opacity: 0.75;
+}
+#outline-btn:hover {
+  opacity: 1;
+}
+#outline-btn .outline-chevron,
+#outline-btn .outline-dot {
+  display: none;
+}
+#outline-btn:hover .outline-dot {
+  display: inline;
+}
+#outline-btn.sidebar-open .outline-circle {
+  display: none;
+}
+#outline-btn.sidebar-open .outline-chevron {
+  display: inline;
+}
+
 /* 字数统计弹出面板（点状态栏的 N 词 弹出的那个） */
 #footer-word-count-info {
   right: 4px;
