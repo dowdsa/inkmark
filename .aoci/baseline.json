@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-12-19T16:41:56Z",
-  "updated_at": "2026-12-20T10:37:13Z",
+  "updated_at": "2026-12-20T11:01:06Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -17,9 +17,9 @@
     },
     "AGENTS.md": {
       "role": "index",
-      "sha256": "1043e82e003a5b36264a851846a9d2e09c512fb4cd942980f64b64f9ed1d873b",
+      "sha256": "7f97c8184a33e57dd39773a2167028d361124c97a1518809f09a0647753a5b28",
       "size": 53253,
-      "normalized_sha256": "1043e82e003a5b36264a851846a9d2e09c512fb4cd942980f64b64f9ed1d873b"
+      "normalized_sha256": "7f97c8184a33e57dd39773a2167028d361124c97a1518809f09a0647753a5b28"
     },
     "README.md": {
       "role": "index",
@@ -29,9 +29,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "60fc857f6b904e8228e25167c742e80017b8b57033132ffc52f5d06e5bdc22da",
-      "size": 22822,
-      "normalized_sha256": "60fc857f6b904e8228e25167c742e80017b8b57033132ffc52f5d06e5bdc22da"
+      "sha256": "2751ad102e39fe35bf8f2d18a4e0c94e3db710154f3acfd2c6ef6d69a8d85c88",
+      "size": 22868,
+      "normalized_sha256": "2751ad102e39fe35bf8f2d18a4e0c94e3db710154f3acfd2c6ef6d69a8d85c88"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -226,9 +226,9 @@
     },
     "site/index.html": {
       "role": "index",
-      "sha256": "1d09cda8a3261e32849c5d9b38965e334c76b3921ec7f05baff8d59084c8c24c",
+      "sha256": "dc2152e5ab1961a6ea58985e1cac16c5ccf50d5b4b5ea351f944046b40686a93",
       "size": 40229,
-      "normalized_sha256": "1d09cda8a3261e32849c5d9b38965e334c76b3921ec7f05baff8d59084c8c24c"
+      "normalized_sha256": "dc2152e5ab1961a6ea58985e1cac16c5ccf50d5b4b5ea351f944046b40686a93"
     },
     "site/latest.json": {
       "role": "index",
@@ -516,9 +516,9 @@
     },
     "src/panels.tsx": {
       "role": "index",
-      "sha256": "c4d2f99d058a8708f34b2ca13bf2b35b5946153dd920c7660f76b58df83b699a",
-      "size": 9864,
-      "normalized_sha256": "c4d2f99d058a8708f34b2ca13bf2b35b5946153dd920c7660f76b58df83b699a"
+      "sha256": "cad9289d4e6a8d744bad9ee7fbd0d0aa2f2119824105982724924424541b5133",
+      "size": 9670,
+      "normalized_sha256": "cad9289d4e6a8d744bad9ee7fbd0d0aa2f2119824105982724924424541b5133"
     },
     "src/paths.ts": {
       "role": "index",
