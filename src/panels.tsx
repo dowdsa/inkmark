@@ -199,9 +199,6 @@ export function AboutPanel() {
           <span>版本 {version}</span> ✩ <span>Tauri 2 · React 19 · Milkdown 7</span>
         </div>
       </div>
-      <p className="preference-item-hint">
-        本项目的界面排版、主题与外壳全部自写，不含 Typora 的任何专有资源（细节见「许可与出处」）。
-      </p>
     </div>
   )
 }
