@@ -3,7 +3,7 @@
 ===/<repository>/===
 .gitattributes[CG3T]: F:统一 LF 行尾，各平台检出字节一致（AOCI 基线按原始字节） | R:- | A:- | S:AOCI 基线比对原始字节，缺它 Windows 的 autocrlf 会把整棵树标脏
 .gitignore[CG5T]: F:忽略 node_modules/dist/target、.aoci 运行时、.pi/mcp.json 等宿主配置与非提交产物 | R:code:src-tauri/.gitignore | A:- | S:.aoci 正式资产（aoci.txt/meta/code）不能进忽略表；site/download/*.exe 不提交
-AGENTS.md[CG8L]: F:项目记忆：约定/文件地图/命令/坑/已知未做 + AOCI 索引使用说明 | R:code:docs/ROADMAP.md,code:docs/REGRESSION.md,code:docs/TECH_STACK.md,code:docs/TYPORA_PARITY.md,code:docs/BUILD.md | A:- | S:改行为要同步 docs；界面以 TYPORA_PARITY 为权威；aoci 区块勿手改；IO/网络命令必须 async；侧栏左侧偏移由 .sidebar-open 控制；footer 只在文件 tab 且已打开文件夹时显示（ty-no-mount-folder）
+AGENTS.md[CG8L]: F:项目记忆：约定/文件地图/命令/坑/已知未做 + AOCI 索引使用说明 | R:code:docs/ROADMAP.md,code:docs/REGRESSION.md,code:docs/TECH_STACK.md,code:docs/TYPORA_PARITY.md,code:docs/BUILD.md | A:- | S:改行为要同步 docs；界面以 TYPORA_PARITY 为权威；aoci 区块勿手改；IO/网络命令必须 async；侧栏开关展开=左箭头/收起=空心圆；footer 只在文件 tab 且已打开文件夹时显示
 README.md[CG5T]: F:项目简介：功能清单、性能数据、技术栈、开发/测试命令、文档索引、许可 | R:code:docs/ROADMAP.md,code:docs/TECH_STACK.md | A:- | S:开发命令含 cargo test（14 个 Rust 单测）、npm test（解析层）、npm run probe（界面自查）、license:check
 index.html[EV3T]: F:Vite 应用入口 HTML：挂 #root 并加载 /src/main.tsx | R:code:src/main.tsx | A:- | S:-
 package.json[FV8T]: F:主应用清单：依赖（Milkdown/CodeMirror/KaTeX/mermaid）、脚本（dev/build/probe/test/shots/movie）与版本号 | R:code:src-tauri/Cargo.toml,code:src-tauri/tauri.conf.json | A:- | S:版本号 5 处同步：package.json/tauri.conf.json/Cargo.toml/site/latest.json/site/index.html，site:check 检查
@@ -42,7 +42,7 @@ Outline.tsx[AU5T]: F:大纲面板：parseHeadings 解析标题（跳过代码围
 QuickOpen.tsx[AU6S]: F:Ctrl+P 快速打开面板：子序列模糊匹配（文件名优先）、↑↓ 选择、Enter 打开、Esc 关闭，截断时提示 | R:code:src/App.tsx | A:QuickOpen | S:目录匹配比文件名匹配罚 1000 分；最多显示 12 行
 SearchPanel.tsx[AU6S]: F:查找/替换面板（id 照抄 Typora 的 #md-searchpanel）：计数、上一个/下一个、替换全部 | R:code:src/search.ts,code:src/App.tsx | A:SearchPanel | S:id/class 与 Typora 的 CSS 选择器对齐，改名会破坏样式
 Sidebar.tsx[AU8L]: F:侧栏：文件/大纲/查找 tab、懒加载文件树、右键菜单（重命名/删除到回收站/在文件管理器显示）、拖拽移动、拖宽 | R:code:src/Outline.tsx,code:src/App.tsx,code:src/paths.ts,code:src/SearchPanel.tsx | A:Sidebar,SidebarTab | S:弹层要 createPortal 到 body；tab id 必须是单数 info-panel-tab-file；use-file-tree-style 决定 footer 显示；右键/拖拽/顶层过滤路径比较都走 samePath；搜索截断时提示
-Statusbar.tsx[AU5S]: F:状态栏：侧栏开关、退出源码模式按钮、字数统计（含「选中部分」）与统计弹出面板 | R:code:src/App.tsx | A:Statusbar | S:有选区时显示「选中 N 词」；字数面板含选中部分统计
+Statusbar.tsx[AU5S]: F:状态栏：侧栏开关、退出源码模式按钮、字数统计（含「选中部分」）与统计弹出面板 | R:code:src/App.tsx | A:Statusbar | S:有选区时显示「选中 N 词」；侧栏开关展开显示左箭头、收起显示空心圆（悬停实心）
 Tabbar.tsx[AU5T]: F:多标签条（多于一个标签才显示）：点标题切换、中键/✕ 关闭、末尾 ＋ 新建、脏标签带 ● | R:code:src/App.tsx | A:Tabbar,TabInfo | S:-
 caret.ts[CG3T]: F:模式切换光标换算：findOffset 在文本里找光标前片段、wordAt 取光标前的词 | R:code:src/App.tsx | A:findOffset,wordAt | S:近似换算：重复内容会落到附近
 export.ts[DU5T]: F:导出 HTML 装配：就地渲染公式（KaTeX）与图表（共用编辑器渲染函数），内联 KaTeX CSS | R:code:src/editor/syntaxExtensions.ts,code:src/App.tsx | A:renderExportBody,KATEX_CSS | S:序列化出的代码块是 pre[data-language] 不是 code.language-xxx；KaTeX 字体回退系统字体；图表渲染抛错时保留原代码块
@@ -83,7 +83,7 @@ site-check.cjs[XQ6S]: F:官网一致性检查：五处版本号、安装包 MD5/
 
 ===/<repository>/scripts/ui-probe/===
 README.md[CG4T]: F:探针说明：用法、环境前提、四个必踩的桩坑 | R:code:scripts/ui-probe/harness.cjs,code:scripts/ui-probe/checks.cjs | A:- | S:-
-checks.cjs[TQ8L]: F:界面自查断言（97 条）：菜单→动作、查找替换、导出、多标签、图表、安全与审计回归（源码切标签/主题/相对图片/清快照/侧栏收起与 footer） | R:code:scripts/ui-probe/harness.cjs,code:scripts/ui-probe/demo.md,code:src/App.tsx | A:- | S:需要先 npm run dev；catch 里要 c.ok 记失败（finally 的 process.exit 会吞异常）；图片要选 img[src]（正文里有 ProseMirror-separator 空 img）
+checks.cjs[TQ8L]: F:界面自查断言（99 条）：菜单→动作、查找替换、导出、多标签、图表、安全与审计回归（源码切标签/主题/相对图片/清快照/侧栏收起与开关图标） | R:code:scripts/ui-probe/harness.cjs,code:scripts/ui-probe/demo.md,code:src/App.tsx | A:- | S:需要先 npm run dev；catch 里要 c.ok 记失败（finally 的 process.exit 会吞异常）；图片要选 img[src]（正文里有 ProseMirror-separator 空 img）
 demo.md[TQ3T]: F:自查用示例文档：标题层级/列表/表格/代码块/公式/图表围栏（不是截图素材） | R:code:scripts/ui-probe/checks.cjs | A:- | S:改内容要重跑 probe（断言依赖文本）
 harness.cjs[TQ7S]: F:探针公共层：启动无头 Chromium、给 Tauri IPC 打桩（事件/文件/对话框）、loadDemo 与断言助手 | R:code:scripts/ui-probe/checks.cjs,code:scripts/ui-probe/demo.md | A:openApp,checker,demoDoc,stubScript | S:loadDemo 用唯一假路径；write_file 写进内存文件表；dialog open 可用 window.__dialogPath 覆盖；search/list 桩返回 {hits/files,truncated} 对象
 og-image.cjs[XV4S]: F:生成官网社交分享图 og:image（1200×630 PNG）到 site/assets/og.png，离线渲染 | R:code:site/index.html | A:- | S:构图改 OG_HTML；配色照抄 site/index.html 的 :root
@@ -93,14 +93,14 @@ shots.cjs[XV5S]: F:官网截图生成器：用专门的展示文档拍浅/深色
 
 ===/<repository>/site/===
 README.md[CG5S]: F:官网部署说明：目录结构、本地预览、三种部署方式、下载地址怎么配、截图怎么更新 | R:code:site/index.html,code:scripts/ui-probe/shots.cjs | A:- | S:出包后同步 RELEASE 的 version/size/md5/url
-index.html[OU8L]: F:官网单页（暗色玻璃拟态）：首屏下载/徽章、6 个亮点卡、性能数字、主题、全部功能、安装与动画 | R:code:site/latest.json,code:src/App.tsx | A:- | S:末尾 RELEASE/SITE 常量是部署时唯一要改的地方；site:check 校验版本/MD5/兜底值；当前包 5.41 MiB md5 5f9b0b66100c5b30163e3f6d2a71a262
+index.html[OU8L]: F:官网单页（暗色玻璃拟态）：首屏下载/徽章、6 个亮点卡、性能数字、主题、全部功能、安装与动画 | R:code:site/latest.json,code:src/App.tsx | A:- | S:末尾 RELEASE/SITE 常量是部署时唯一要改的地方；site:check 校验版本/MD5/兜底值；当前包 5.41 MiB md5 81dadb515556102cea4480e5f00f2a51
 latest.json[OV3T]: F:应用检查更新读的清单：version、url、notes | R:code:site/index.html | A:- | S:出包同步 version 与 url；部署时换绝对地址
 
 ===/<repository>/site/download/===
 README.txt[CG2T]: F:说明：安装包放这里的约定与改下载地址的提示 | R:- | A:- | S:-
 
 ===/<repository>/src/styles/===
-chrome.css[CU6M]: F:自写外壳层样式：侧栏/tab/文件树/大纲/状态栏/下拉菜单/侧栏搜索/调宽把手 | R:code:src/styles/content.css,code:src/styles/theme-github.css,code:src/App.css | A:- | S:配色只能走主题变量；sidebar footer 30px 对齐状态栏，只在文件 tab 且非 ty-no-mount-folder 显示，悬停才淡入文字，展开时 .ty-footer 左移到侧栏右侧
+chrome.css[CU6M]: F:自写外壳层样式：侧栏/tab/文件树/大纲/状态栏/下拉菜单/侧栏搜索/调宽把手 | R:code:src/styles/content.css,code:src/styles/theme-github.css,code:src/App.css | A:- | S:配色只能走主题变量；sidebar footer 30px 对齐状态栏，只在文件 tab 且非 ty-no-mount-folder 显示；#outline-btn 展开=左箭头/收起=圆
 content.css[CU7L]: F:自写内容层排版：标题/段落/行内元素/列表/任务框/引用/表格/代码块/公式/图表/打印规则 | R:code:src/styles/theme-github.css,code:src/styles/theme-night.css,code:src/App.css | A:- | S:变量都带完整回退值（无主题也能看）；这是替代 base.css 的自写文件
 theme-github.css[CU6S]: F:浅色内置主题（id=github）：定义整套 CSS 变量（外壳与内容共用）与浅色微调 | R:code:src/styles/content.css,code:src/styles/chrome.css,code:src/theme.ts | A:- | S:变量契约要与 theme-night 对齐；改主题要两个文件对着改
 theme-night.css[CU6S]: F:深色内置主题（id=night）：同一套 CSS 变量的深色取值与内容层微调 | R:code:src/styles/content.css,code:src/styles/chrome.css,code:src/styles/theme-github.css | A:- | S:变量契约与 theme-github 一致（漏一条深色界面会有一块浅色）
