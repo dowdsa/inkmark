@@ -2,11 +2,11 @@
 
 ===/<repository>/===
 .gitattributes[CG3T]: F:统一 LF 行尾，各平台检出字节一致（AOCI 基线按原始字节） | R:- | A:- | S:AOCI 基线比对原始字节，缺它 Windows 的 autocrlf 会把整棵树标脏
-.gitignore[CG5T]: F:忽略 node_modules/dist/target、.aoci 运行时、.pi/mcp.json 等宿主配置与非提交产物 | R:code:src-tauri/.gitignore | A:- | S:.aoci 正式资产（aoci.txt/meta/code）不能进忽略表；site/public/download/*.exe 不提交
-AGENTS.md[CG8L]: F:项目记忆：约定/文件地图/命令/坑/已知未做 + AOCI 索引使用说明 | R:code:docs/ROADMAP.md,code:docs/REGRESSION.md,code:docs/TECH_STACK.md,code:docs/TYPORA_PARITY.md,code:docs/BUILD.md | A:- | S:改行为要同步 docs；界面以 TYPORA_PARITY 为权威；aoci 区块勿手改；IO/网络命令必须 async；侧栏 tab 高 54px 且可点；footer 只在文件 tab 且已打开文件夹时显示；build:win 出 x64/ARM64/x86 投递 /mnt/g；官网域名 inkmark.lhaox.com
-README.md[CG5T]: F:项目简介：功能清单、性能数据、技术栈、开发/测试命令、官网与文档索引、许可 | R:code:docs/ROADMAP.md,code:docs/TECH_STACK.md | A:- | S:项目以闭源形式公开提供、保留所有权利（无 LICENSE 文件）；官网域名 inkmark.lhaox.com（site:dev/site:build）；build:win 出 Windows x64/ARM64/x86 并投递 G 盘
+.gitignore[CG5T]: F:忽略 node_modules/dist/target、.aoci 运行时、.pi/mcp.json 等宿主配置与非提交产物 | R:code:src-tauri/.gitignore | A:- | S:.aoci 正式资产（aoci.txt/meta/code）不能进忽略表；site/public/download/*.exe 不提交；site/.ssr/ 为预渲染临时目录
+AGENTS.md[CG8L]: F:项目记忆：约定/文件地图/命令/坑/已知未做 + AOCI 索引使用说明 | R:code:docs/ROADMAP.md,code:docs/REGRESSION.md,code:docs/TECH_STACK.md,code:docs/TYPORA_PARITY.md,code:docs/BUILD.md | A:- | S:改行为要同步 docs；界面以 TYPORA_PARITY 为权威；aoci 区块勿手改；IO/网络命令必须 async；侧栏 tab 高 54px 且可点；footer 只在文件 tab 且已打开文件夹时显示；build:win 出 x64/ARM64/x86 投递 /mnt/g；官网域名 inkmark.lhaox.com；官网构建预渲染正文+JSON-LD
+README.md[CG5T]: F:项目简介：功能清单、性能数据、技术栈、开发/测试命令、官网与文档索引、许可 | R:code:docs/ROADMAP.md,code:docs/TECH_STACK.md | A:- | S:项目以闭源形式公开提供、保留所有权利（无 LICENSE 文件）；官网域名 inkmark.lhaox.com（site:dev/site:build，构建时预渲染正文并输出 JSON-LD 与 robots/sitemap/llms.txt）；build:win 出 Windows x64/ARM64/x86 并投递 G 盘
 index.html[EV3T]: F:Vite 应用入口 HTML：挂 #root 并加载 /src/main.tsx | R:code:src/main.tsx | A:- | S:-
-package.json[FV8T]: F:主应用清单：依赖（Milkdown/CodeMirror/KaTeX/mermaid）、脚本（dev/build/probe/test/shots/movie/site）与版本号 | R:code:src-tauri/Cargo.toml,code:src-tauri/tauri.conf.json,code:scripts/build-windows.cjs | A:- | S:版本号 5 处同步：package.json/tauri.conf.json/Cargo.toml/site/public/latest.json/site/src/config.ts，site:check 检查；site:dev/site:build 构建官网；build:win 出三架构并投递 /mnt/g
+package.json[FV8T]: F:主应用清单：依赖（Milkdown/CodeMirror/KaTeX/mermaid）、脚本（dev/build/probe/test/shots/movie/site）与版本号 | R:code:src-tauri/Cargo.toml,code:src-tauri/tauri.conf.json,code:scripts/build-windows.cjs,code:scripts/prerender-site.cjs | A:- | S:版本号 5 处同步：package.json/tauri.conf.json/Cargo.toml/site/public/latest.json/site/src/config.ts，site:check 检查；site:dev/site:build 构建官网，site:build 含 SSR 预渲染与 JSON-LD 注入；build:win 出三架构并投递 /mnt/g
 tsconfig.json[FG5T]: F:前端 TS 配置：ES2020/bundler/strict、paths 映射 mdast-util-mark 本地 d.ts、jsx react-jsx | R:code:tsconfig.node.json,code:src/types/mdast-util-mark.d.ts | A:- | S:paths 映射到 src/types/mdast-util-mark.d.ts 是为了绕开上游 .ts 类型冲突
 tsconfig.node.json[FG2T]: F:Vite 配置文件的 TS 配置（composite，含 vite.config.ts） | R:code:tsconfig.json | A:- | S:-
 vite.config.ts[FV6T]: F:Vite 配置：React 插件、cssMinify=esbuild、Tauri dev 固定 1420 端口并忽略 src-tauri | R:code:package.json,code:src-tauri/tauri.conf.json | A:- | S:cssMinify 必须保持 esbuild（lightningcss 对某些 CSS 规则会报错）
@@ -81,7 +81,8 @@ pre-push[XQ4T]: F:pre-push 钩子：推送前跑 license-check.cjs，不通过�
 build-windows.cjs[OV7T]: F:Windows 三架构安装包构建：依次编译 x64/ARM64/x86 NSIS 并投递 | R:code:package.json,code:src-tauri/tauri.conf.json | A:- | S:ARM64/x86 必须设 XWIN_CROSS_COMPILER=clang；产物复制到 /mnt/g 与 site/public/download；/mnt/g 不存在时跳过
 install-hooks.cjs[XQ3T]: F:把 scripts/git-hooks/ 钩子装进仓库 hooks 目录（git worktree 也认） | R:code:scripts/git-hooks/pre-push | A:- | S:已有且内容不同的钩子不覆盖，--force 覆盖
 license-check.cjs[XQ7M]: F:许可红线机器检查：依赖许可四档 + 可达性分析（进安装包/仅开发期）+ 专有资源路径/版权文本 | R:code:package.json,code:site/movie/package.json | A:- | S:判不出许可的运行时依赖也算违规；EXCEPTIONS 须显式登记；只扫 git ls-files 已跟踪文件
-site-check.cjs[XQ6S]: F:官网一致性检查：五处版本号、安装包 MD5/大小、App+config 是否从 RELEASE 读取、Windows 三架构配置与资源存在；--deploy 加查部署项 | R:code:site/src/config.ts,code:site/public/latest.json,code:package.json | A:- | S:--deploy 才查 og:image 相对地址 / latest.json 相对 url / UPDATE_URL 占位；PLATFORMS 必须含 windows/macos/linux 且 App 渲染 PLATFORMS.map 与 platform.variants；Windows arm64/x86 校验真实文件 MD5/大小
+prerender-site.cjs[OV7T]: F:官网构建时预渲染：把 SSR 渲染的正文与 JSON-LD 注入 site/dist/index.html 并清理临时目录 | R:code:site/src/entry-server.tsx,code:site/src/seo.ts,code:package.json | A:- | S:依赖 site/.ssr/entry-server.js；找不到 <div id="root"></div> 直接失败；只在 site:build 中调用
+site-check.cjs[XQ6S]: F:官网一致性检查：五处版本号、安装包 MD5/大小、三平台与 Windows 三架构、SEO/GEO 文件与预渲染管线；--deploy 加查部署项 | R:code:site/src/config.ts,code:site/public/latest.json,code:package.json | A:- | S:--deploy 才查 og:image 相对地址 / latest.json 相对 url / UPDATE_URL 占位 / dist 正文与 JSON-LD；PLATFORMS 必须含 windows/macos/linux 且 App 渲染 PLATFORMS.map 与 platform.variants；robots/sitemap/llms/llms-full 必须存在
 
 ===/<repository>/scripts/ui-probe/===
 README.md[CG4T]: F:探针说明：用法、环境前提、四个必踩的桩坑 | R:code:scripts/ui-probe/harness.cjs,code:scripts/ui-probe/checks.cjs | A:- | S:-
@@ -94,7 +95,7 @@ record-demo.cjs[XV5M]: F:官网首屏演示录屏：无头 Chromium 跑真实界
 shots.cjs[XV5S]: F:官网截图生成器：用专门的展示文档拍浅/深色编辑器界面到 site/public/assets/editor-{light,dark}.png | R:code:scripts/ui-probe/harness.cjs,code:site/index.html | A:- | S:需要先 npm run dev；用 SHOWCASE 文档不是 demo.md
 
 ===/<repository>/site/===
-README.md[CG5S]: F:官网 React+Vite 部署说明：黑白柔和页面（不展示截图/录屏，无仓库入口）、三平台下载栏目与 Windows 三架构、目录结构、本地预览/构建 | R:code:site/src/App.tsx,code:site/src/config.ts,code:scripts/build-windows.cjs | A:- | S:site:dev 走 5173，site:build 输出 site/dist；官网域名 https://inkmark.lhaox.com；出包后同步 site/src/config.ts 的 RELEASE/PLATFORMS variants 与 site/public/latest.json
+README.md[CG5S]: F:官网 React+Vite 部署说明：黑白柔和页面（不展示截图/录屏，无仓库入口）、三平台下载栏目与 Windows 三架构、SEO/GEO（预渲染/JSON-LD/FAQ/robots/sitemap/llms）、目录结构与部署 | R:code:site/src/App.tsx,code:site/src/config.ts,code:scripts/prerender-site.cjs | A:- | S:site:dev 走 5173，site:build 输出 site/dist（含预渲染与 JSON-LD）；官网域名 https://inkmark.lhaox.com；出包后同步 site/src/config.ts 的 RELEASE/PLATFORMS variants 与 site/public/latest.json
 index.html[OU8T]: F:官网 Vite 入口 HTML：标题/描述/og:image/canonical/应用图标 favicon 与 #root 挂载点 | R:code:site/src/App.tsx,code:site/src/styles.css | A:- | S:og:image/canonical/og:url 已指向 https://inkmark.lhaox.com；页面由 React 在浏览器渲染（非服务端）；favicon 用 public/assets/favicon.*（与安装包应用图标同源）
 tsconfig.json[FV4T]: F:官网 TypeScript 配置：DOM/ES2020、react-jsx、bundler、strict、vite/client 类型 | R:code:site/src/main.tsx | A:- | S:包含 src 与 vite.site.config.ts；vite/client 提供 CSS 导入声明
 
@@ -114,10 +115,17 @@ README.txt[SG4T]: F:下载目录说明：Windows 三架构安装包文件名与�
 
 ===/<repository>/site/public/===
 latest.json[FC7T]: F:应用「检查更新」清单：version/url/notes | R:code:site/src/config.ts,code:src/App.tsx | A:- | S:url 指向 https://inkmark.lhaox.com/#download（三架构共用入口）；version 与其他四处版本号一致
+llms-full.txt[SG4T]: F:官网完整产品说明（功能/性能/系统/安装/许可/隐私）供 AI 抓取引用 | R:code:site/public/llms.txt | A:- | S:内容须与官网事实一致；镜像站内文件，修改功能或数据时同步
+llms.txt[SG4T]: F:AI 抓取摘要入口：关键事实、官方页面与下载链接 | R:code:site/public/llms-full.txt | A:- | S:按 llmstxt.org 约定；版本、性能、系统支持与下载链接须与官网一致
+robots.txt[SG4T]: F:搜索引擎抓取规则：允许全站并声明 sitemap 与 llms.txt 地址 | R:code:site/public/sitemap.xml | A:- | S:Sitemap 必须为 https://inkmark.lhaox.com/sitemap.xml（site:check 校验）
+sitemap.xml[SG4T]: F:官网站点地图：声明首页 https://inkmark.lhaox.com/ | R:code:site/public/robots.txt | A:- | S:只列首页；域名与 canonical 一致
 
 ===/<repository>/site/src/===
-App.tsx[AU7L]: F:官网 React 页面：墨点画布首屏、bento 功能卡、实测曲线性能面板、三平台下载栏目（Windows x64/ARM64/x86 三架构）、全部功能/安装/页脚及主题切换 | R:code:site/src/config.ts,code:site/src/data.tsx,code:site/src/styles.css,code:site/src/main.tsx,code:site/movie/src/data.ts | A:App,FeatureCard,Counter,InkField,PerfCurve,PlatformIcon | S:RELEASE/PLATFORMS 全部从 config 读取；platform.variants 渲染架构下载行；页面不渲染仓库/反馈链接也不展示截图或视频；墨点 canvas 离屏暂停且尊重 prefers-reduced-motion
+App.tsx[AU7L]: F:官网 React 页面：墨点画布首屏、bento 功能卡、实测曲线性能面板、三平台下载栏目（Windows x64/ARM64/x86 三架构）、全部功能/常见问题/安装/页脚及主题切换 | R:code:site/src/config.ts,code:site/src/data.tsx,code:site/src/faq.ts,code:site/src/styles.css | A:App,FeatureCard,Counter,InkField,PerfCurve,PlatformIcon | S:RELEASE/PLATFORMS 全部从 config 读取；platform.variants 渲染架构下载行；FAQ 从 FAQ_ITEMS 渲染并保留语义化 details；页面不渲染仓库/反馈链接也不展示截图或视频
 config.ts[FC7T]: F:官网发布配置：RELEASE（版本/大小/MD5/下载地址/文件名）与 PLATFORMS 三平台下载项（Windows 含 variants x64/ARM64/x86） | R:code:site/public/latest.json,code:site/public/download/README.txt | A:RELEASE,PLATFORMS,PlatformId,PlatformRelease,PlatformVariant | S:部署时只改这里；RELEASE 与 latest.json 版本及包 MD5/大小一致；Windows variants 三架构真实包与 md5 由 site:check 校验；available: false 时禁止下载不放空链
 data.tsx[DU5T]: F:官网内容数据：6 个功能卡片（icon/title/text）与 18 条全部功能清单 | R:code:site/src/App.tsx | A:FEATURES,ALL_FEATURES | S:-
-main.tsx[EU5T]: F:官网 React 入口：createRoot 挂载 App 并引入全局样式 | R:code:site/src/App.tsx,code:site/src/styles.css | A:- | S:缺少 #root 时直接抛错；StrictMode 包裹
-styles.css[CU7L]: F:官网柔和黑白样式：纸白/墨黑双主题、柔和阴影大圆角、bento 网格、深色性能面板与曲线、三平台下载卡片、Windows 架构下载行、响应式 | R:code:site/src/App.tsx | A:- | S:主题由 html[data-theme='dark'] 切换，与 App 写入的 dataset.theme 对应；无彩色强调，仅灰度层次；尊重 prefers-reduced-motion
+entry-server.tsx[EU5T]: F:官网 SSR 入口：renderToString 渲染 App 正文与 JSON-LD 字符串 | R:code:site/src/App.tsx,code:site/src/seo.ts | A:render,renderJsonLd | S:只在构建期由 vite SSR 与 prerender-site.cjs 调用；JSON-LD 中的 < 需转义
+faq.ts[SU5T]: F:官网常见问题数据（6 条 Q/A）：系统支持、Typora 关系、联网账号、性能、签名、安装包与语法 | R:code:site/src/App.tsx,code:site/src/seo.ts | A:FAQ_ITEMS | S:页面可见内容与 JSON-LD FAQPage 共用同一份数据；修改需同步导出文案
+main.tsx[EU5T]: F:官网 React 入口：引入全局样式；生产预渲染后 hydrateRoot，开发或空容器用 createRoot | R:code:site/src/App.tsx,code:site/src/styles.css | A:- | S:缺少 #root 直接抛错；用 container.hasChildNodes() 判断是否 hydrate；StrictMode 包裹
+seo.ts[OG5T]: F:官网 SEO/GEO 结构化数据：生成 WebSite / SoftwareApplication / FAQPage 的 JSON-LD | R:code:site/src/config.ts,code:site/src/faq.ts | A:buildJsonLd | S:域名固定 https://inkmark.lhaox.com；版本/系统支持从 config 读取，FAQ 从 faq.ts 读取；output 由 prerender 脚本注入 head
+styles.css[CU7L]: F:官网柔和黑白样式：纸白/墨黑双主题、柔和阴影大圆角、bento 网格、深色性能面板与曲线、三平台下载卡片、Windows 架构下载行、FAQ 折叠样式、响应式 | R:code:site/src/App.tsx | A:- | S:主题由 html[data-theme='dark'] 切换，与 App 写入的 dataset.theme 对应；无彩色强调，仅灰度层次；FAQ summary 隐藏默认 marker 并用自定义 +/- 指示
