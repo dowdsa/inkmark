@@ -93,7 +93,7 @@ record-demo.cjs[XV5M]: F:官网首屏演示录屏：无头 Chromium 跑真实界
 shots.cjs[XV5S]: F:官网截图生成器：用专门的展示文档拍浅/深色编辑器界面到 site/public/assets/editor-{light,dark}.png | R:code:scripts/ui-probe/harness.cjs,code:site/index.html | A:- | S:需要先 npm run dev；用 SHOWCASE 文档不是 demo.md
 
 ===/<repository>/site/===
-README.md[CG5S]: F:官网 React+Vite 部署说明：目录结构、本地预览/构建、部署、下载地址与截图/演示片更新 | R:code:site/src/App.tsx,code:vite.site.config.ts | A:- | S:site:dev 走 5173，site:build 输出 site/dist；出包后同步 site/src/config.ts 的 RELEASE 与 site/public/latest.json
+README.md[CG5S]: F:官网 React+Vite 部署说明：黑白简约页面（不展示截图/录屏）、目录结构、本地预览/构建、部署与素材更新 | R:code:site/src/App.tsx,code:vite.site.config.ts | A:- | S:site:dev 走 5173，site:build 输出 site/dist；出包后同步 site/src/config.ts 的 RELEASE 与 site/public/latest.json
 index.html[OU8T]: F:官网 Vite 入口 HTML：标题/描述/og:image/favicon 与 #root 挂载点 | R:code:site/src/App.tsx,code:site/src/styles.css | A:- | S:og:image 部署前必须是绝对地址；页面由 React 在浏览器渲染（非服务端）
 tsconfig.json[FV4T]: F:官网 TypeScript 配置：DOM/ES2020、react-jsx、bundler、strict、vite/client 类型 | R:code:site/src/main.tsx | A:- | S:包含 src 与 vite.site.config.ts；vite/client 提供 CSS 导入声明
 
@@ -115,8 +115,8 @@ README.txt[SG4T]: F:下载目录说明：安装包放置位置与发布信息更
 latest.json[FC7T]: F:应用「检查更新」清单：version/url/notes | R:code:site/src/config.ts,code:src/App.tsx | A:- | S:部署时 url 必须是绝对地址；version 与其他四处版本号一致
 
 ===/<repository>/site/src/===
-App.tsx[AU7L]: F:官网 React 页面：首屏/演示/功能/性能/主题/安装/页脚及交互 | R:code:site/src/config.ts,code:site/src/data.tsx,code:site/src/styles.css,code:site/src/main.tsx | A:App,FeatureCard,Counter | S:RELEASE 数据全部从 config 读取；滚动渐显与视频懒加载用 IntersectionObserver 并尊重 prefers-reduced-motion；主题存 localStorage 的 inkmark-site-theme
+App.tsx[AU7L]: F:官网 React 页面：首屏/功能/性能/全部功能/安装/页脚及黑白主题与计数器交互 | R:code:site/src/config.ts,code:site/src/data.tsx,code:site/src/styles.css,code:site/src/main.tsx | A:App,FeatureCard,Counter | S:RELEASE 数据全部从 config 读取；页面不展示截图或视频；滚动渐显用 IntersectionObserver 并尊重 prefers-reduced-motion；主题存 localStorage 的 inkmark-site-theme
 config.ts[FC7T]: F:官网发布配置：RELEASE（版本/大小/MD5/下载地址/文件名）与 SITE（仓库/反馈链接） | R:code:site/public/latest.json,code:site/public/download/README.txt | A:RELEASE,SITE | S:部署时只改这里；RELEASE 五字段与 site/public/latest.json 版本及包 MD5/大小一致；SITE 为空或非法时页面不渲染对应链接
 data.tsx[DU5T]: F:官网内容数据：6 个功能卡片（icon/title/text）与 18 条全部功能清单 | R:code:site/src/App.tsx | A:FEATURES,ALL_FEATURES | S:-
 main.tsx[EU5T]: F:官网 React 入口：createRoot 挂载 App 并引入全局样式 | R:code:site/src/App.tsx,code:site/src/styles.css | A:- | S:缺少 #root 时直接抛错；StrictMode 包裹
-styles.css[CU7L]: F:官网样式：暗/浅主题变量、首屏光球/网格、玻璃卡片、滚动渐显与响应式 | R:code:site/src/App.tsx | A:- | S:主题由 html[data-theme='light'] 切换，与 App 写入的 dataset.theme 对应；尊重 prefers-reduced-motion
+styles.css[CU7L]: F:官网黑白简约样式：纸白/墨黑双主题、细线分隔、直角按钮、网格卡片、滚动渐显与响应式 | R:code:site/src/App.tsx | A:- | S:主题由 html[data-theme='dark'] 切换，与 App 写入的 dataset.theme 对应；无渐变/阴影/彩色强调；尊重 prefers-reduced-motion
