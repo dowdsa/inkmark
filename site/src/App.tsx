@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { ALL_FEATURES, FEATURES } from './data'
-import { RELEASE, SITE } from './config'
+import { PLATFORMS, RELEASE } from './config'
+import type { PlatformId } from './config'
 import { DATA as PERF_DATA } from '../movie/src/data'
 
 const THEME_KEY = 'inkmark-site-theme'
 type SiteTheme = 'dark' | 'light'
 
-const isHttpUrl = (url: string) => /^https?:\/\/\S+$/.test(url)
 
 function useInitialTheme(): SiteTheme {
   try {
@@ -22,6 +22,35 @@ function ThemeIcon() {
     <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
       <circle cx="12" cy="12" r="8" />
       <path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
+function PlatformIcon({ id }: { id: PlatformId }) {
+  if (id === 'windows') {
+    return (
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+        <rect x="4" y="4" width="7" height="7" rx="1" />
+        <rect x="13" y="4" width="7" height="7" rx="1" />
+        <rect x="4" y="13" width="7" height="7" rx="1" />
+        <rect x="13" y="13" width="7" height="7" rx="1" />
+      </svg>
+    )
+  }
+  if (id === 'macos') {
+    return (
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="4" y="4" width="16" height="12" rx="2" />
+        <path d="M8 20h8" />
+        <path d="M12 16v4" />
+      </svg>
+    )
+  }
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="m7 10 3 2-3 2" />
+      <path d="M13 14h4" />
     </svg>
   )
 }
@@ -299,9 +328,6 @@ export default function App() {
     copyTimer.current = window.setTimeout(() => setCopyText('复制'), 1200)
   }
 
-  const repoSite = isHttpUrl(SITE.repo)
-  const issuesSite = isHttpUrl(SITE.issues)
-
   return (
     <>
       <header className="bar">
@@ -313,8 +339,8 @@ export default function App() {
           <nav>
             <a href="#features">功能</a>
             <a href="#perf">性能</a>
+            <a href="#download">下载</a>
             <a href="#install">安装</a>
-            {repoSite && <a href={SITE.repo}>仓库</a>}
             <button className="icon-btn" id="theme-btn" title="切换黑白主题" aria-label="切换黑白主题" onClick={toggleTheme}>
               <ThemeIcon />
             </button>
@@ -339,7 +365,7 @@ export default function App() {
             对标 Typora。为中文输入与大文档优化，700KB 文档打字不卡，安装包不到 5MB。
           </p>
           <div className="cta-row hi" style={{ animationDelay: '0.42s' }}>
-            <a className="btn btn-primary" id="download" href={RELEASE.url} download={RELEASE.name}>
+            <a className="btn btn-primary" id="download-windows" href={RELEASE.url} download={RELEASE.name}>
               <svg
                 xmlns="http://www.w3.org/2000/svg"
                 width="17"
@@ -423,6 +449,51 @@ export default function App() {
         </div>
       </section>
 
+      <section id="download">
+        <div className="wrap">
+          <div className="section-head rv">
+            <h2 className="sec-title">下载 inkmark</h2>
+            <p className="sec-sub">支持 Windows、macOS、Linux。选择你的系统获取对应安装包。</p>
+          </div>
+          <div className="platform-grid">
+            {PLATFORMS.map((platform, index) => (
+              <article
+                key={platform.id}
+                className={`platform-card rv ${platform.available ? 'available' : 'pending'}`}
+                data-delay={index + 1}
+              >
+                <div className="platform-top">
+                  <span className="platform-icon">
+                    <PlatformIcon id={platform.id} />
+                  </span>
+                  <span className={`platform-status ${platform.available ? 'ready' : ''}`}>
+                    {platform.available ? '可用' : '准备中'}
+                  </span>
+                </div>
+                <h3>{platform.name}</h3>
+                <p className="platform-req">{platform.requirement}</p>
+                <p className="platform-format">{platform.format}</p>
+                {platform.available && platform.url && platform.fileName ? (
+                  <>
+                    <a className="btn btn-primary platform-btn" href={platform.url} download={platform.fileName}>
+                      下载 {platform.name} 安装包
+                    </a>
+                    <p className="platform-meta">
+                      {platform.version} · {platform.size} · MD5 <code>{platform.md5}</code>
+                    </p>
+                  </>
+                ) : (
+                  <button className="btn platform-btn" disabled>
+                    暂未提供安装包
+                  </button>
+                )}
+                <p className="platform-note">{platform.note}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
       <section id="all">
         <div className="wrap">
           <div className="section-head rv">
@@ -475,21 +546,7 @@ export default function App() {
       <footer>
         <div className="wrap">
           <p>© {new Date().getFullYear()} inkmark · 闭源公开使用 · 无云端不收集</p>
-          <p>
-            Tauri 2 / React 19 / Milkdown / CodeMirror 6 · 均为 MIT 或同类许可
-            {repoSite && (
-              <>
-                {' · '}
-                <a href={SITE.repo}>源码仓库</a>
-              </>
-            )}
-            {issuesSite && (
-              <>
-                {' · '}
-                <a href={SITE.issues}>问题反馈</a>
-              </>
-            )}
-          </p>
+          <p>Tauri 2 / React 19 / Milkdown / CodeMirror 6 · 均为 MIT 或同类许可</p>
         </div>
       </footer>
     </>

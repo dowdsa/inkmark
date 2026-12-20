@@ -69,7 +69,7 @@ src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要�
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
 src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导入导出
                             / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）+ 在跑的 14 个单测
-site/                       官网（React 19 + TS + Vite 黑白简约静态站，不展示截图/录屏）：src/ 页面源码 + public/ 资源与 latest.json + dist/ 构建产物（npm run site:build）
+site/                       官网（React 19 + TS + Vite 黑白柔和静态站，不展示截图/录屏，闭源无仓库入口，三平台下载栏目）：src/ 页面源码 + public/ 资源与 latest.json + dist/ 构建产物（npm run site:build）
                             + 分享图 + download/ 安装包（截图/演示片素材仍可脚本重生成）
                             + 部署说明与待办清单（site/README.md）
 site/movie/                 官网演示片的 Remotion 工程：**独立 package.json / node_modules**（故意不并进主应用）
@@ -289,7 +289,7 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
 22. ~~**版本号有 5 处、没有任何一致性校验**~~ **已加检查（2026-10-12）**：`package.json`、`src-tauri/tauri.conf.json`、
     `src-tauri/Cargo.toml`、`site/public/latest.json`、`site/src/config.ts` 的 `RELEASE.version`。
     现在 `npm run site:check`（`scripts/site-check.cjs`，零依赖）一次比对：五处版本、真实包的 MD5 与 MiB、
-    App 是否从 `RELEASE` 读取、页面引用的本站资源在不在、`SITE.repo` 配了没有。
+    App 是否从 `RELEASE` 读取、下载栏目是否覆盖 Windows/macOS/Linux、页面引用的本站资源在不在。
     部署前另跑 `npm run site:check -- --deploy`，它专门盯三处「部署时才能定、没改就上线一定坏」的：
     `og:image` 相对地址、`latest.json` 的相对 url、`src/App.tsx` 的 `UPDATE_URL` 占位。
     （2026-10-12 核对：五处当时都是 `0.1.1`，没漂 —— 现在不用靠人记了）

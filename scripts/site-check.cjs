@@ -81,12 +81,13 @@ if (external) {
   }
 }
 
-// ── 4. 仓库链接不能是死常量 ──
-const siteBlock = (configSrc.match(/const SITE = \{([\s\S]*?)\n\}/) || [])[1] || ''
-const repo = (siteBlock.match(/repo:\s*'([^']*)'/) || [])[1]
-if (!/^https?:\/\/\S+$/.test(repo)) {
-  fail(`SITE.repo 还没配（现在是「${repo}」）—— 页脚的仓库链接会被摘掉，官网等于没有仓库入口`)
-} else pass(`SITE.repo 已配：${repo}`)
+// ── 4. 下载栏目必须覆盖三个平台 ──
+const platformIds = ['windows', 'macos', 'linux']
+const missingPlatforms = platformIds.filter((id) => !new RegExp(`id:\\s*'${id}'`).test(configSrc))
+if (missingPlatforms.length) fail(`site/src/config.ts 的 PLATFORMS 缺少平台：${missingPlatforms.join(', ')}`)
+else pass('下载栏目覆盖 Windows / macOS / Linux')
+if (!appSrc.includes('PLATFORMS.map')) fail('site/src/App.tsx 没有渲染 PLATFORMS 下载栏目')
+else pass('下载栏目由 PLATFORMS 驱动')
 
 // ── 5. 引用到的本站资源必须存在 ──
 const srcFiles = ['site/index.html', ...fs.readdirSync(path.join(ROOT, 'site/src')).map((f) => `site/src/${f}`)]

@@ -8,7 +8,7 @@ site/
 ├── index.html                 Vite 入口（标题/描述/og:image/favicon + #root）
 ├── src/App.tsx                官网页面（首屏/功能/性能/主题/安装/页脚）
 ├── src/data.tsx               功能卡片与特性清单数据
-├── src/config.ts              发布数据 RELEASE + SITE（部署时只改这里）
+├── src/config.ts              发布数据 RELEASE + PLATFORMS 三平台下载配置（部署时只改这里）
 ├── src/styles.css             站点样式
 ├── src/main.tsx               React 挂载入口
 ├── public/assets/             静态资源：截图、演示片、分享图
@@ -50,8 +50,11 @@ export const RELEASE = {
   url: './download/inkmark_0.1.1_x64-setup.exe',   // ← 或换成网盘/Release 直链
   name: 'inkmark_0.1.1_x64-setup.exe',
 }
-export const SITE = { repo: 'https://gitee.com/<你>/inkmark', issues: '...' }
 ```
+
+`PLATFORMS` 是下载栏目的三平台卡片（Windows / macOS / Linux）。每个平台可配
+`available / url / fileName / size / md5 / version / note`：`available: false` 时页面显示禁用按钮「暂未提供安装包」，
+不放空链接；macOS / Linux 安装包就绪后把对应平台的 `available` 改为 `true` 并填上下载地址即可。
 
 - **放本站**：把安装包拷进 `site/public/download/` 并一起提交（5MB 左右，Pages 能托管）。
   每次出包后同步更新 `version / size / md5 / url` 四处。
@@ -147,7 +150,7 @@ npm run studio                        # 在 site/movie 里跑：Remotion Studio�
 手写一定漂，所以有零依赖的检查脚本 `scripts/site-check.cjs`：
 
 ```bash
-npm run site:check                    # 一致性：五处版本、MD5/大小对真实包、App 是否从 RELEASE 读取、资源存在、SITE.repo 是否已配
+npm run site:check                    # 一致性：五处版本、MD5/大小对真实包、App 是否从 RELEASE 读取、三平台覆盖、资源存在
 npm run site:check -- --deploy        # 部署前：额外查「只有部署时才能定」的三项（见下）
 ```
 
@@ -181,8 +184,7 @@ node scripts/ui-probe/og-image.cjs     # → site/public/assets/og.png（1200×6
       编辑器获焦时正文外圈有一圈黑色 focus ring），**没在站点侧偷偷遮**。
 - [x] **按现状部署会 404**：`.gitignore` 排除了 `site/public/download/*.exe`，而 `RELEASE.url` 默认指向本站 ——
       现在 `site:check` 会在「相对地址 + 文件不在」时直接报错，不再靠人记。
-- [x] **`SITE` 是死常量**：已接上（导航栏「仓库」+ 页脚「源码仓库／问题反馈」），
-      并且**没配就整条摘掉**，不留点了没反应的假链接。
+- [x] **仓库/反馈链接**：项目已改为闭源公开使用，导航与页脚不展示仓库入口，已移除 `SITE` 配置。
 - [x] **没有 `og:image`**：见上面「分享图」一节（部署前要换绝对地址，`--deploy` 会拦）。
 - [x] **禁用 JS 时数据是「—」、下载按钮指向一个目录**：旧静态单页版已把真实数据写进静态兜底值；
       React 版所有数据从 `src/config.ts` 读取，禁用 JS 时仅显示 `<noscript>` 提示。

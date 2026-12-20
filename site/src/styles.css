@@ -339,6 +339,43 @@ section { padding: 110px 0; position: relative; }
 .all-feats li:hover { color: var(--fg); padding-left: 10px; }
 .all-feats li:hover::before { background: var(--fg); transform: scale(1.45); }
 
+/* ── 下载（Windows / macOS / Linux）── */
+.platform-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; align-items: stretch; }
+.platform-card {
+  display: flex; flex-direction: column;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--surface);
+  backdrop-filter: blur(10px);
+  transition: transform 0.5s var(--ease), border-color 0.3s, box-shadow 0.5s var(--ease);
+}
+.platform-card.available { border-color: var(--line-strong); box-shadow: 0 26px 52px -40px var(--shadow); }
+.platform-card:hover { transform: translateY(-4px); border-color: var(--line-strong); box-shadow: 0 26px 52px -36px var(--shadow); }
+.platform-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 22px; }
+.platform-icon {
+  width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--line); border-radius: 14px;
+  background: var(--surface-2); color: var(--fg);
+}
+.platform-status {
+  font-family: var(--mono); font-size: 10px; letter-spacing: 0.04em;
+  padding: 2px 9px; border: 1px solid var(--line); border-radius: 99px;
+  color: var(--fg-faint);
+}
+.platform-status.ready { color: var(--fg); border-color: var(--line-strong); }
+.platform-card h3 { font-size: 23px; font-weight: 700; letter-spacing: -0.025em; margin-bottom: 4px; }
+.platform-req { font-size: 13px; color: var(--fg-dim); margin-bottom: 6px; }
+.platform-format { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.02em; color: var(--fg-faint); margin-bottom: 24px; }
+.platform-btn { width: 100%; margin-top: auto; }
+.platform-btn:disabled {
+  cursor: not-allowed; opacity: 0.55; transform: none; box-shadow: none;
+  background: var(--surface-2); color: var(--fg-dim); border-color: var(--line);
+}
+.platform-meta { font-family: var(--mono); font-size: 10.5px; line-height: 1.7; color: var(--fg-faint); margin-top: 14px; overflow-wrap: anywhere; }
+.platform-meta code { font-family: var(--mono); }
+.platform-note { font-size: 12.5px; line-height: 1.7; color: var(--fg-dim); margin-top: 12px; }
+
 /* ── 安装 ── */
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .step {
@@ -385,6 +422,7 @@ footer a:hover { color: var(--fg); }
   .feat:nth-child(6) { grid-column: span 2; }
   .perf-panel { grid-template-columns: 1fr; gap: 36px; padding: 40px 36px; }
   .perf-visual { max-width: 540px; }
+  .platform-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 680px) {
   .wrap { padding: 0 22px; }
@@ -413,6 +451,7 @@ footer a:hover { color: var(--fg); }
   .all-feats li { border-bottom: 1px solid var(--line); }
   .all-feats li:nth-last-child(-n + 2) { border-bottom: 1px solid var(--line); }
   .all-feats li:last-child { border-bottom: 0; }
+  .platform-card { padding: 24px; border-radius: 20px; }
   .steps { grid-template-columns: 1fr; gap: 12px; }
   .step { padding: 26px 24px; border-radius: 20px; }
 }
