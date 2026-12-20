@@ -80,7 +80,7 @@ pre-push[XQ4T]: F:pre-push 钩子：推送前跑 license-check.cjs，不通过�
 ===/<repository>/scripts/===
 install-hooks.cjs[XQ3T]: F:把 scripts/git-hooks/ 钩子装进仓库 hooks 目录（git worktree 也认） | R:code:scripts/git-hooks/pre-push | A:- | S:已有且内容不同的钩子不覆盖，--force 覆盖
 license-check.cjs[XQ7M]: F:许可红线机器检查：依赖许可四档 + 可达性分析（进安装包/仅开发期）+ 专有资源路径/版权文本 | R:code:package.json,code:site/movie/package.json | A:- | S:判不出许可的运行时依赖也算违规；EXCEPTIONS 须显式登记；只扫 git ls-files 已跟踪文件
-site-check.cjs[XQ6S]: F:官网一致性检查：五处版本号、安装包 MD5/大小、App 是否从 config 读取、资源存在；--deploy 加查部署项 | R:code:site/src/config.ts,code:site/public/latest.json,code:package.json | A:- | S:--deploy 才查 og:image 相对地址 / latest.json 相对 url / UPDATE_URL 占位
+site-check.cjs[XQ6S]: F:官网一致性检查：五处版本号、安装包 MD5/大小、App 是否从 config 读取、三平台覆盖与资源存在；--deploy 加查部署项 | R:code:site/src/config.ts,code:site/public/latest.json,code:package.json | A:- | S:--deploy 才查 og:image 相对地址 / latest.json 相对 url / UPDATE_URL 占位；PLATFORMS 必须含 windows/macos/linux 且 App 渲染 PLATFORMS.map
 
 ===/<repository>/scripts/ui-probe/===
 README.md[CG4T]: F:探针说明：用法、环境前提、四个必踩的桩坑 | R:code:scripts/ui-probe/harness.cjs,code:scripts/ui-probe/checks.cjs | A:- | S:-
@@ -93,7 +93,7 @@ record-demo.cjs[XV5M]: F:官网首屏演示录屏：无头 Chromium 跑真实界
 shots.cjs[XV5S]: F:官网截图生成器：用专门的展示文档拍浅/深色编辑器界面到 site/public/assets/editor-{light,dark}.png | R:code:scripts/ui-probe/harness.cjs,code:site/index.html | A:- | S:需要先 npm run dev；用 SHOWCASE 文档不是 demo.md
 
 ===/<repository>/site/===
-README.md[CG5S]: F:官网 React+Vite 部署说明：黑白简约页面（不展示截图/录屏）、目录结构、本地预览/构建、部署与素材更新 | R:code:site/src/App.tsx,code:vite.site.config.ts | A:- | S:site:dev 走 5173，site:build 输出 site/dist；出包后同步 site/src/config.ts 的 RELEASE 与 site/public/latest.json
+README.md[CG5S]: F:官网 React+Vite 部署说明：黑白柔和页面（不展示截图/录屏，无仓库入口）、三平台下载栏目、目录结构、本地预览/构建与素材更新 | R:code:site/src/App.tsx,code:site/src/config.ts,code:vite.site.config.ts | A:- | S:site:dev 走 5173，site:build 输出 site/dist；出包后同步 site/src/config.ts 的 RELEASE/PLATFORMS 与 site/public/latest.json
 index.html[OU8T]: F:官网 Vite 入口 HTML：标题/描述/og:image/favicon 与 #root 挂载点 | R:code:site/src/App.tsx,code:site/src/styles.css | A:- | S:og:image 部署前必须是绝对地址；页面由 React 在浏览器渲染（非服务端）
 tsconfig.json[FV4T]: F:官网 TypeScript 配置：DOM/ES2020、react-jsx、bundler、strict、vite/client 类型 | R:code:site/src/main.tsx | A:- | S:包含 src 与 vite.site.config.ts；vite/client 提供 CSS 导入声明
 
@@ -109,14 +109,14 @@ mdast-util-mark.d.ts[FG2T]: F:本地类型声明：把 mdast-util-mark 两个导
 micromark-extension-mark.d.ts[FG2T]: F:本地类型声明：micromark-extension-mark 的 pandocMark() 最小形状 | R:code:src/editor/syntaxRemark.ts | A:- | S:-
 
 ===/<repository>/site/public/download/===
-README.txt[SG4T]: F:下载目录说明：安装包放置位置与发布信息更新提示 | R:code:site/src/config.ts | A:- | S:-
+README.txt[SG4T]: F:下载目录说明：安装包放置位置与发布信息更新提示 | R:code:site/src/config.ts | A:- | S:macOS/Linux 安装包就绪后放本目录，并在 PLATFORMS 对应项填 url/fileName/size/md5/version 且设 available: true
 
 ===/<repository>/site/public/===
 latest.json[FC7T]: F:应用「检查更新」清单：version/url/notes | R:code:site/src/config.ts,code:src/App.tsx | A:- | S:部署时 url 必须是绝对地址；version 与其他四处版本号一致
 
 ===/<repository>/site/src/===
-App.tsx[AU7L]: F:官网 React 页面：墨点画布首屏、bento 功能卡、实测曲线性能面板、全部功能/安装/页脚及主题切换 | R:code:site/src/config.ts,code:site/src/data.tsx,code:site/src/styles.css,code:site/src/main.tsx,code:site/movie/src/data.ts | A:App,FeatureCard,Counter,InkField,PerfCurve,ThemeIcon | S:RELEASE 数据全部从 config 读取；页面不展示截图或视频；墨点 canvas 用 IntersectionObserver 离屏暂停且尊重 prefers-reduced-motion；主题存 localStorage 的 inkmark-site-theme
-config.ts[FC7T]: F:官网发布配置：RELEASE（版本/大小/MD5/下载地址/文件名）与 SITE（仓库/反馈链接） | R:code:site/public/latest.json,code:site/public/download/README.txt | A:RELEASE,SITE | S:部署时只改这里；RELEASE 五字段与 site/public/latest.json 版本及包 MD5/大小一致；SITE 为空或非法时页面不渲染对应链接
+App.tsx[AU7L]: F:官网 React 页面：墨点画布首屏、bento 功能卡、实测曲线性能面板、三平台下载栏目、全部功能/安装/页脚及主题切换 | R:code:site/src/config.ts,code:site/src/data.tsx,code:site/src/styles.css,code:site/src/main.tsx,code:site/movie/src/data.ts | A:App,FeatureCard,Counter,InkField,PerfCurve,PlatformIcon | S:RELEASE/PLATFORMS 全部从 config 读取，页面不渲染仓库/反馈链接；页面不展示截图或视频；无安装包时显示禁用按钮；墨点 canvas 离屏暂停且尊重 prefers-reduced-motion；主题存 localStorage 的 inkmark-site-theme
+config.ts[FC7T]: F:官网发布配置：RELEASE（版本/大小/MD5/下载地址/文件名）与 PLATFORMS 三平台下载项 | R:code:site/public/latest.json,code:site/public/download/README.txt | A:RELEASE,PLATFORMS,PlatformId,PlatformRelease | S:部署时只改这里；RELEASE 五字段与 latest.json 版本及包 MD5/大小一致；PLATFORMS 必须含 windows/macos/linux；available: false 时页面禁止下载不放空链
 data.tsx[DU5T]: F:官网内容数据：6 个功能卡片（icon/title/text）与 18 条全部功能清单 | R:code:site/src/App.tsx | A:FEATURES,ALL_FEATURES | S:-
 main.tsx[EU5T]: F:官网 React 入口：createRoot 挂载 App 并引入全局样式 | R:code:site/src/App.tsx,code:site/src/styles.css | A:- | S:缺少 #root 时直接抛错；StrictMode 包裹
-styles.css[CU7L]: F:官网柔和黑白样式：纸白/墨黑双主题、柔和阴影大圆角、bento 网格、深色性能面板与曲线、渐显与响应式 | R:code:site/src/App.tsx | A:- | S:主题由 html[data-theme='dark'] 切换，与 App 写入的 dataset.theme 对应；无彩色强调，仅灰度层次；尊重 prefers-reduced-motion
+styles.css[CU7L]: F:官网柔和黑白样式：纸白/墨黑双主题、柔和阴影大圆角、bento 网格、深色性能面板与曲线、三平台下载卡片、响应式 | R:code:site/src/App.tsx | A:- | S:主题由 html[data-theme='dark'] 切换，与 App 写入的 dataset.theme 对应；无彩色强调，仅灰度层次；尊重 prefers-reduced-motion
