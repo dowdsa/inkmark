@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// 生成官网社交分享图 og:image（1200×630 PNG，<200KB）→ site/assets/og.png
+// 生成官网社交分享图 og:image（1200×630 PNG，<200KB）→ site/public/assets/og.png
 //
 // 用法：node scripts/ui-probe/og-image.cjs        （不需要 npm run dev，离线渲染，零外部资源）
 //
 // 它**不截官网页面**（index.html 在被人改，而且分享图本来就该单独设计），
 // 而是内联一份一次性的 1200×630 HTML，照抄官网 <style> 里的 :root 变量与字体栈，
-// 用无头 Chromium 渲染成 PNG。截图素材直接引用仓库里已有的 site/assets/editor-dark.png。
+// 用无头 Chromium 渲染成 PNG。截图素材直接引用仓库里已有的 site/public/assets/editor-dark.png。
 // 改构图就改下面 OG_HTML 那段，重跑即可。
 const path = require('path')
 const fs = require('fs')
@@ -38,7 +38,7 @@ const OG_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8" />
 <style>
-  /* :root 契约照抄 site/index.html（背景/渐变/文字/边框/字体栈），零外部字体、零外部图片 */
+  /* :root 契约照抄 site/src/styles.css（背景/渐变/文字/边框/字体栈），零外部字体、零外部图片 */
   :root {
     --bg: #050508;
     --bg-card: rgba(255, 255, 255, 0.03);
@@ -130,8 +130,8 @@ const OG_HTML = `<!doctype html>
 ;(async () => {
   const { chromium } = loadPlaywright()
   const root = path.resolve(__dirname, '..', '..')
-  const shotPath = path.join(root, 'site', 'assets', 'editor-dark.png')
-  const outPath = path.join(root, 'site', 'assets', 'og.png')
+  const shotPath = path.join(root, 'site', 'public', 'assets', 'editor-dark.png')
+  const outPath = path.join(root, 'site', 'public', 'assets', 'og.png')
   if (!fs.existsSync(shotPath)) throw new Error(`找不到截图素材：${shotPath}`)
 
   // 注意：setContent 的页面 origin 是 about:blank，Chromium 会拒绝加载 file:// 子资源

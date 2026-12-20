@@ -1,9 +1,9 @@
 /**
  * 官网截图生成器：用一份**专门设计的展示文档**拍界面 —— 不是 demo.md（那是给断言用的）。
- * 产物给 site/ 用，UI 改了重跑一次即可。
+ * 产物给 site/ 官网用，UI 改了重跑一次即可。
  *
  * 用法：npm run shots          （需要先 npm run dev）
- * 输出：site/assets/editor-light.png、site/assets/editor-dark.png
+ * 输出：site/public/assets/editor-light.png、site/public/assets/editor-dark.png
  */
 const path = require('path')
 const fs = require('fs')
@@ -85,7 +85,7 @@ const SHOTS = [
 ]
 
 ;(async () => {
-  const outDir = path.join(__dirname, '..', '..', 'site', 'assets')
+  const outDir = path.join(__dirname, '..', '..', 'site', 'public', 'assets')
   fs.mkdirSync(outDir, { recursive: true })
 
   for (const shot of SHOTS) {

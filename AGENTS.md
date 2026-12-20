@@ -69,14 +69,14 @@ src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要�
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
 src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导入导出
                             / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）+ 在跑的 14 个单测
-site/                       官网（静态单页，零运行时依赖）：index.html + latest.json（检查更新的源）
+site/                       官网（React 19 + TS + Vite 静态站）：src/ 页面源码 + public/ 资源与 latest.json + dist/ 构建产物（npm run site:build）
                             + 真机截图 + perf 曲线片 + 首屏录屏 + 分享图 + download/ 安装包
                             + 部署说明与待办清单（site/README.md）
 site/movie/                 官网演示片的 Remotion 工程：**独立 package.json / node_modules**（故意不并进主应用）
                             src/data.ts 是实测数据与出处，重渲染 npm run movie
 scripts/ui-probe/shots.cjs  用探针那套生成官网截图（npm run shots）
 scripts/ui-probe/perf.cjs   打字延迟实测（npm run dev 后 node scripts/ui-probe/perf.cjs 30）——演示片的数据来源
-scripts/ui-probe/og-image.cjs 生成官网分享图 site/assets/og.png（单独设计的卡片，不是截页面）
+scripts/ui-probe/og-image.cjs 生成官网分享图 site/public/assets/og.png（单独设计的卡片，不是截页面）
 scripts/ui-probe/record-demo.cjs 录官网首屏那段真实界面演示（npm run record:demo，含转码；坑见 site/README）
 scripts/site-check.cjs      官网发布数据一致性检查（npm run site:check；-- --deploy 加查部署前必改的三处）
 scripts/license-check.cjs   许可红线机器检查（依赖许可四档 + 可达性分「进安装包/仅开发期」+ 专有资源路径/版权文本）
@@ -259,9 +259,9 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
 19. **「检查更新」（a466ef8 新增）当前是半接线状态**：`src/App.tsx:128` 的 `UPDATE_URL = 'https://inkmark.local/latest.json'`
     是占位地址，官网没部署前每次启动都静默失败（`ipc/checkUpdate` 把错误吞成 `null`，这是设计）；
-    `site/latest.json` 的 `url` 也还是站内相对路径。**部署官网时这两处要一起换成真实地址**，
-    并且 `site/index.html` 末尾 `RELEASE` 的 `version/size/md5/url` 四处必须跟着每次出包同步
-    （2026-10-12 已按 `site/download/` 里那个包核对：5,686,438 字节 / md5 `4de0dd825cef9b01f5c9fa409bca8f8c`）。
+    `site/public/latest.json` 的 `url` 也还是站内相对路径。**部署官网时这两处要一起换成真实地址**，
+    并且 `site/src/config.ts` 的 `RELEASE` 的 `version/size/md5/url` 四处必须跟着每次出包同步
+    （2026-10-12 已按 `site/public/download/` 里那个包核对：5,686,438 字节 / md5 `4de0dd825cef9b01f5c9fa409bca8f8c`）。
 
 **B（续）2026-10-12 注释清扫时发现并修掉的**
 20. ~~**专注模式（F8）没有压暗效果**~~ **已修（2026-10-12）**：那组 `.on-focus-mode .md-end-block:not(.md-focus)…{color:var(--blur-text-color)}`
@@ -287,10 +287,9 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
 
 **C（续）2026-10-12 记下的工程性缺口**
 22. ~~**版本号有 5 处、没有任何一致性校验**~~ **已加检查（2026-10-12）**：`package.json`、`src-tauri/tauri.conf.json`、
-    `src-tauri/Cargo.toml`、`site/latest.json`、`site/index.html` 的 `RELEASE.version`，
-    外加 `index.html` 里那份**禁用 JS 时显示的静态兜底值**（`#dl-version/#dl-size/#dl-md5/#dl-size2` 的初始文字）。
+    `src-tauri/Cargo.toml`、`site/public/latest.json`、`site/src/config.ts` 的 `RELEASE.version`。
     现在 `npm run site:check`（`scripts/site-check.cjs`，零依赖）一次比对：五处版本、真实包的 MD5 与 MiB、
-    静态兜底值、页面引用的本站文件在不在、`SITE.repo` 配了没有。
+    App 是否从 `RELEASE` 读取、页面引用的本站资源在不在、`SITE.repo` 配了没有。
     部署前另跑 `npm run site:check -- --deploy`，它专门盯三处「部署时才能定、没改就上线一定坏」的：
     `og:image` 相对地址、`latest.json` 的相对 url、`src/App.tsx` 的 `UPDATE_URL` 占位。
     （2026-10-12 核对：五处当时都是 `0.1.1`，没漂 —— 现在不用靠人记了）
@@ -310,7 +309,7 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
     contenteditable 鼠标点击也匹配 `:focus-visible`（实测确认，旧记录里的建议是错的）；
     正解是直接压编辑器自身：`App.css` 的 `.milkdown .ProseMirror:focus { outline: none }`，
     其他控件的键盘焦点指示（`:focus:not(:focus-visible)` 那条）保持原样；探针有断言守着。
-    **顺带一条限制**：全站现在 `grep -c tabindex site/index.html` = 0，也就是除了链接、按钮和 `<input>` 之外
+    **顺带一条限制**：全站现在 `grep -c tabindex site/src/App.tsx` = 0，也就是除了链接、按钮和 `<input>` 之外
     没有任何东西进得了 Tab 顺序 —— 功能卡标题（`<h3>`）、安装三步骤这些**本来就不该聚焦**，
     所以这条 focus ring 只在编辑器自己身上；别为了"让 Tab 走完全站"去给装饰性元素加 tabindex。
 

@@ -50,14 +50,16 @@ npm run build:win          # 交叉编译 Windows 安装包 → 自动投递到 
 
 ## 官网
 
-`site/` 是官网源码（静态单页，**运行时**零依赖、零外部请求）：功能、真机截图、演示片、下载与安装说明。
+`site/` 是官网源码（**React 19 + TypeScript + Vite** 构建的纯静态站，不需要后端）：功能、真机截图、演示片、下载与安装说明。
 部署与「下载地址怎么配」见 `site/README.md`；素材都能用探针那套重新生成：
 
 ```bash
 npm run dev      # 另开终端
-npm run shots    # → site/assets/editor-{light,dark}.png
-npm run movie    # → site/assets/perf-curve.mp4 + poster（首次要先 cd site/movie && npm install）
-npm run site:check          # 发布数据一致性（版本五处、MD5/大小对真实包、静态兜底值…）
+npm run site:dev   # 官网开发服务器（React + Vite，http://localhost:5173/）
+npm run site:build # 构建官网 → site/dist/
+npm run shots    # → site/public/assets/editor-{light,dark}.png
+npm run movie    # → site/public/assets/perf-curve.mp4 + poster（首次要先 cd site/movie && npm install）
+npm run site:check          # 发布数据一致性（版本五处、MD5/大小、页面引用配置、资源存在…）
 npm run site:check -- --deploy   # 部署前：额外拦 og:image / latest.json / UPDATE_URL 三处占位
 ```
 

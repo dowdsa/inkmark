@@ -4,8 +4,8 @@
   "type": "module",
   "description": "官网演示片的渲染工程（独立依赖，故意不并进主应用的 package.json）",
   "scripts": {
-    "render": "remotion render src/index.ts PerfCurve ../assets/perf-curve.mp4 --codec=h264 --crf=30",
-    "poster": "remotion still src/index.ts PerfCurve ../assets/perf-curve-poster.jpg --frame=262 --jpeg-quality=82",
+    "render": "remotion render src/index.ts PerfCurve ../public/assets/perf-curve.mp4 --codec=h264 --crf=30",
+    "poster": "remotion still src/index.ts PerfCurve ../public/assets/perf-curve-poster.jpg --frame=262 --jpeg-quality=82",
     "studio": "remotion studio src/index.ts"
   },
   "dependencies": {

@@ -161,7 +161,7 @@ sudo apt update && sudo apt install -y \
    深色主题下代码块头部语言栏仍是白底（6.5.25）、~~编辑器获焦后正文外圈有黑色 focus ring~~
    **已修（2026-10-12）**：`App.css` 里 `.milkdown .ProseMirror:focus { outline: none }`；
    实测 contenteditable 鼠标点击也匹配 `:focus-visible`，所以不能照 AGENTS 旧说法用 `:focus:not(:focus-visible)`
-8. **官网部署本身**：`og:image`、`site/latest.json` 的 `url`、`src/App.tsx` 的 `UPDATE_URL` 三处还是占位地址，
+8. **官网部署本身**：`og:image`、`site/public/latest.json` 的 `url`、`src/App.tsx` 的 `UPDATE_URL` 三处还是占位地址，
    等有真实域名后一起改；改完跑 `npm run site:check -- --deploy` 应当全绿（现在必然红三条，这是设计）。
    详见 `site/README.md`「部署」与「检查更新怎么接」两节
 9. **借鉴 MarkText 的工程实践**（2026-10-12 起，对照他们最近 30 个提交列的清单）：

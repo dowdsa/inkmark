@@ -4,7 +4,7 @@
  * 数据不是编的，全部来自实测（改前改后同一台机器、软件渲染、无头 Chromium）：
  *   3922 → 3433 → 785 → 220 ms/键，出处 commit 3667d68 与 scripts/ui-probe/perf.cjs。
  *   复跑：npm run dev 之后 `node scripts/ui-probe/perf.cjs 30`。
- * 配色抄站点自己的 :root（site/index.html），别在这儿另起一套，否则两边会漂。
+ * 配色抄站点自己的 :root（site/src/styles.css），别在这儿另起一套，否则两边会漂。
  */
 export const DATA = [
   { ms: 3922, tag: '起点', note: '每键全量序列化 markdown' },

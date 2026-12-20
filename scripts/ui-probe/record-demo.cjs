@@ -1,11 +1,11 @@
 /**
  * 官网产品演示视频录制器：在无头 Chromium 里用 Tauri IPC 打桩跑真实界面，
  * Playwright recordVideo 录 webm 原片（/tmp），再用 Remotion 自带 ffmpeg 转成
- * H.264 mp4 交付到 site/assets/。
+ * H.264 mp4 交付到 site/public/assets/。
  *
  * 用法：npm run dev                （另开终端先起 Vite，1420）
  *       node scripts/ui-probe/record-demo.cjs
- * 输出：site/assets/demo.mp4（1280×800，18–25 秒，<2MB）、site/assets/demo-poster.jpg
+ * 输出：site/public/assets/demo.mp4（1280×800，18–25 秒，<2MB）、site/public/assets/demo-poster.jpg
  *
  * 内容编排（固定顺序，见逐段注释）：
  *   1 打开文档 → 停，看清排版
@@ -191,7 +191,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 })()
 
 /**
- * 转码：原片 → site/assets/demo.mp4 + demo-poster.jpg。
+ * 转码：原片 → site/public/assets/demo.mp4 + demo-poster.jpg。
  *
  * 原片没有时长头（Playwright 的 webm 常态），得数帧算：videoDur = 帧数 / 25。
  * 白屏偏移是按**墙钟**记的，要换算成视频时间：ss = offset × videoDur / wall。
@@ -199,7 +199,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  */
 function transcode() {
   const RAW = path.join(RAW_DIR, 'demo.webm')
-  const OUT = path.resolve(__dirname, '../../site/assets')
+  const OUT = path.resolve(__dirname, '../../site/public/assets')
   const wall = parseFloat(fs.readFileSync(path.join(RAW_DIR, 'wall.txt'), 'utf8'))
   const offset = parseFloat(fs.readFileSync(path.join(RAW_DIR, 'offset.txt'), 'utf8'))
   const frames = Number(
