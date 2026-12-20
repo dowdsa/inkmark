@@ -46,12 +46,12 @@ Statusbar.tsx[AU5S]: F:状态栏：侧栏开关、退出源码模式按钮、字
 Tabbar.tsx[AU5T]: F:多标签条（多于一个标签才显示）：点标题切换、中键/✕ 关闭、末尾 ＋ 新建、脏标签带 ● | R:code:src/App.tsx | A:Tabbar,TabInfo | S:-
 caret.ts[CG3T]: F:模式切换光标换算：findOffset 在文本里找光标前片段、wordAt 取光标前的词 | R:code:src/App.tsx | A:findOffset,wordAt | S:近似换算：重复内容会落到附近
 export.ts[DU5T]: F:导出 HTML 装配：就地渲染公式（KaTeX）与图表（共用编辑器渲染函数），内联 KaTeX CSS | R:code:src/editor/syntaxExtensions.ts,code:src/App.tsx | A:renderExportBody,KATEX_CSS | S:序列化出的代码块是 pre[data-language] 不是 code.language-xxx；KaTeX 字体回退系统字体；图表渲染抛错时保留原代码块
-main.tsx[EG4T]: F:前端入口：引入内容层/外壳 CSS，挂载 ErrorBoundary 与 App，应用主题 | R:code:src/App.tsx,code:src/theme.ts | A:- | S:applyTheme 排在 App.css 后；启动 persist=false 防覆盖用户主题 id
+main.tsx[EG4T]: F:前端入口：引入内容层/外壳 CSS，挂载 ErrorBoundary 与 App，应用主题 | R:code:src/App.tsx,code:src/theme.ts | A:- | S:applyThemeTransient 排在 App.css 后；启动不写 localStorage 防覆盖用户主题
 panels.tsx[AU6M]: F:四个弹窗面板：偏好设置（自动保存/拼写/相对路径/代码块/语法开关）、关于、快捷键、许可 | R:code:src/theme.ts,code:src/editor/syntaxExtensions.ts,code:src/App.tsx | A:PrefsPanel,AboutPanel,ShortcutsPanel,LicensePanel | S:偏好开关除拼写外都要重挂编辑器才生效；弹窗内层要 stopPropagation，否则按钮点不动；关于面板不显示自写/许可说明行
 paths.ts[CG7T]: F:路径工具：sep/norm/basename/dirname/joinPath/samePath/isSameOrInside/relativePath（保持输入的分隔符风格） | R:code:src/App.tsx,code:src/Sidebar.tsx | A:samePath,isSameOrInside,joinPath,relativePath | S:比较一律走 samePath/isSameOrInside、拼名字走 joinPath，别手写 + '/' 或 startsWith（Windows 原生反斜杠会错）
 search.ts[CG6T]: F:查找匹配规则（纯文本层）：字面/正则、大小写、整词；WYSIWYG 与源码模式共用 | R:code:src/SearchPanel.tsx,code:src/editor/MarkdownEditor.tsx | A:SearchOpts,EMPTY_SEARCH,findMatchesInText | S:整词只按 [A-Za-z0-9_] 判边界，中文无词边界；正则写半截会静默不匹配（不报错）
 shortcuts.ts[CG6T]: F:编辑器快捷键表：键到命令 id 的映射（与 menu.rs 的 mod id 同一批）与 eventKey 归一化 | R:code:src-tauri/src/menu.rs,code:src/App.tsx | A:EDITOR_KEYS,eventKey | S:改 menu.rs 的菜单 id 要同步这里与 App.tsx 的 onMenu；数字键用 e.code（Shift+5 会变 %）
-theme.ts[CU6T]: F:主题系统：内置两套 + 用户主题（?inline 写唯一 style#inkmark-theme）、themeCss/themePreviewDoc | R:code:src/styles/theme-github.css,code:src/styles/theme-night.css,code:src/ipc/index.ts | A:applyTheme,currentThemeId,allThemes,themeCss,themePreviewDoc | S:主题 style 必须晚于 content.css/chrome.css/App.css 注入；id 保持 github/night；applyTheme(id,persist) 启动传 false 防覆盖未加载的用户主题
+theme.ts[CU6T]: F:主题系统：内置两套 + 用户主题（?inline 写唯一 style#inkmark-theme）、themeCss/themePreviewDoc | R:code:src/styles/theme-github.css,code:src/styles/theme-night.css,code:src/ipc/index.ts | A:applyTheme,applyThemeTransient,currentThemeId,allThemes,themeCss,themePreviewDoc | S:主题 style 必须晚于 content.css/chrome.css/App.css 注入；id 保持 github/night；applyTheme 写偏好，applyThemeTransient 启动不写 localStorage 防覆盖用户主题
 vite-env.d.ts[FG1T]: F:Vite 客户端类型引用（vite/client） | R:- | A:- | S:-
 zoom.ts[CU5T]: F:缩放：webview 的 setZoom 幂等档位（0.5–3），持久化在 localStorage | R:code:src/App.tsx,code:src/ipc/index.ts | A:initZoom,zoomIn,zoomOut,zoomReset | S:用 webview 的 zoom 而不是改 #write font-size（外壳不跟着动）
 
@@ -93,7 +93,7 @@ shots.cjs[XV5S]: F:官网截图生成器：用专门的展示文档拍浅/深色
 
 ===/<repository>/site/===
 README.md[CG5S]: F:官网部署说明：目录结构、本地预览、三种部署方式、下载地址怎么配、截图怎么更新 | R:code:site/index.html,code:scripts/ui-probe/shots.cjs | A:- | S:出包后同步 RELEASE 的 version/size/md5/url
-index.html[OU8L]: F:官网单页（暗色玻璃拟态）：首屏下载/徽章、6 个亮点卡、性能数字、主题、全部功能、安装与动画 | R:code:site/latest.json,code:src/App.tsx | A:- | S:末尾 RELEASE/SITE 常量是部署时唯一要改的地方；site:check 校验版本/MD5/兜底值；当前包 5.42 MiB md5 6278a3c474600c5c57ae5c17ff893025
+index.html[OU8L]: F:官网单页（暗色玻璃拟态）：首屏下载/徽章、6 个亮点卡、性能数字、主题、全部功能、安装与动画 | R:code:site/latest.json,code:src/App.tsx | A:- | S:末尾 RELEASE/SITE 常量是部署时唯一要改的地方；site:check 校验版本/MD5/兜底值；当前包 5.42 MiB md5 12caa4adce236ad834dfff83d3f8331e
 latest.json[OV3T]: F:应用检查更新读的清单：version、url、notes | R:code:site/index.html | A:- | S:出包同步 version 与 url；部署时换绝对地址
 
 ===/<repository>/site/download/===
