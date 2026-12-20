@@ -1,6 +1,6 @@
 # inkmark 官网（React + Vite 静态站）
 
-`site/` 是官网的 React 前端工程：**React 19 + TypeScript + Vite，纯静态构建、不需要后端服务**。
+`site/` 是官网的 React 前端工程：**React 19 + TypeScript + Vite，纯静态构建、不需要后端服务**，页面为黑白简约风格，不展示界面截图/录屏（`public/assets` 里的素材保留给分享图和素材归档）。
 生产构建产物在 `site/dist/`，丢到任意静态托管就能用。目录：
 
 ```text

@@ -69,8 +69,8 @@ src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要�
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
 src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导入导出
                             / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）+ 在跑的 14 个单测
-site/                       官网（React 19 + TS + Vite 静态站）：src/ 页面源码 + public/ 资源与 latest.json + dist/ 构建产物（npm run site:build）
-                            + 真机截图 + perf 曲线片 + 首屏录屏 + 分享图 + download/ 安装包
+site/                       官网（React 19 + TS + Vite 黑白简约静态站，不展示截图/录屏）：src/ 页面源码 + public/ 资源与 latest.json + dist/ 构建产物（npm run site:build）
+                            + 分享图 + download/ 安装包（截图/演示片素材仍可脚本重生成）
                             + 部署说明与待办清单（site/README.md）
 site/movie/                 官网演示片的 Remotion 工程：**独立 package.json / node_modules**（故意不并进主应用）
                             src/data.ts 是实测数据与出处，重渲染 npm run movie

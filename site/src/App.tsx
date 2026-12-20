@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import type { MouseEvent } from 'react'
 import { ALL_FEATURES, FEATURES } from './data'
 import { RELEASE, SITE } from './config'
 
@@ -10,21 +9,15 @@ const isHttpUrl = (url: string) => /^https?:\/\/\S+$/.test(url)
 
 function useInitialTheme(): SiteTheme {
   try {
-    return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark'
+    return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'
   } catch {
-    return 'dark'
+    return 'light'
   }
 }
 
 function FeatureCard({ icon, title, text, delay }: { icon: React.ReactNode; title: string; text: string; delay: number }) {
-  const onMouseMove = (e: MouseEvent<HTMLDivElement>) => {
-    const r = e.currentTarget.getBoundingClientRect()
-    e.currentTarget.style.setProperty('--mx', `${e.clientX - r.left}px`)
-    e.currentTarget.style.setProperty('--my', `${e.clientY - r.top}px`)
-  }
-
   return (
-    <div className="feat rv" data-delay={delay} onMouseMove={onMouseMove}>
+    <div className="feat rv" data-delay={delay}>
       <div className="ico-wrap">
         <svg
           xmlns="http://www.w3.org/2000/svg"
@@ -103,27 +96,6 @@ function useScrollEffects() {
       { threshold: 0.12 },
     )
     reveals.forEach((el) => io.observe(el))
-
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const videoIo = new IntersectionObserver(
-        (entries) =>
-          entries.forEach((entry) => {
-            const video = entry.target as HTMLVideoElement
-            if (entry.isIntersecting) {
-              if (!video.currentSrc && video.dataset.src) video.src = video.dataset.src
-              void video.play().catch(() => {})
-            } else {
-              video.pause()
-            }
-          }),
-        { threshold: 0.35 },
-      )
-      document.querySelectorAll<HTMLVideoElement>('video[data-src]').forEach((v) => videoIo.observe(v))
-      return () => {
-        io.disconnect()
-        videoIo.disconnect()
-      }
-    }
     return () => io.disconnect()
   }, [])
 }
@@ -177,7 +149,7 @@ export default function App() {
             <a href="#perf">性能</a>
             <a href="#install">安装</a>
             {repoSite && <a href={SITE.repo}>仓库</a>}
-            <button className="icon-btn" id="theme-btn" title="切换深浅色" onClick={toggleTheme}>
+            <button className="icon-btn" id="theme-btn" title="切换黑白主题" onClick={toggleTheme}>
               ◐
             </button>
           </nav>
@@ -185,10 +157,6 @@ export default function App() {
       </header>
 
       <section className="hero">
-        <div className="orb orb-1" />
-        <div className="orb orb-2" />
-        <div className="orb orb-3" />
-        <div className="grid-bg" />
         <div className="wrap">
           <div className="hero-badge hi">
             <span className="dot" />v{RELEASE.version}
@@ -196,7 +164,7 @@ export default function App() {
           <h1 className="hi" style={{ animationDelay: '0.12s' }}>
             快得离谱的
             <br />
-            <span className="grad">Markdown 编辑器</span>
+            <span className="hero-em">Markdown 编辑器</span>
           </h1>
           <p className="lede hi" style={{ animationDelay: '0.24s' }}>
             对标 Typora。为中文输入与大文档优化，700KB 文档打字不卡，安装包不到 5MB。
@@ -230,39 +198,11 @@ export default function App() {
               {copyText}
             </button>
           </p>
-          <figure className="hero-shot hi" style={{ animationDelay: '0.48s' }}>
-            <div className="frame">
-              <img
-                id="shot"
-                src={theme === 'dark' ? './assets/editor-dark.png' : './assets/editor-light.png'}
-                alt="inkmark 编辑器截图"
-              />
-            </div>
-          </figure>
-        </div>
-        <a className="scroll-hint" href="#features" aria-label="跳到功能一节">
-          ↓
-        </a>
-      </section>
-
-      <section id="demo">
-        <div className="wrap">
-          <figure className="perf-movie rv">
-            <video
-              id="demo-movie"
-              className="demo-movie"
-              poster="./assets/demo-poster.jpg"
-              muted
-              loop
-              playsInline
-              preload="none"
-              data-src="./assets/demo.mp4"
-              aria-label="inkmark 编辑器录屏：打开文档、逐字输入中文、渲染 mermaid 流程图、切换深浅主题"
-            />
-            <figcaption>
-              真实界面录屏（浏览器里跑同一套前端代码）· 中文为逐字按键输入，不宣称输入法能力
-            </figcaption>
-          </figure>
+          <div className="hero-rule hi" style={{ animationDelay: '0.48s' }}>
+            <span>WYSIWYG</span>
+            <span>Windows 10 / 11 x64</span>
+            <span>本地优先 · 无云端</span>
+          </div>
         </div>
       </section>
 
@@ -292,19 +232,6 @@ export default function App() {
             <h2 className="sec-title">快不是口号，是量出来的</h2>
             <p className="sec-sub">734KB Markdown 文档（75 万字符）· 同机同探针 · 连打 30 个字符取平均</p>
           </div>
-          <figure className="perf-movie rv" data-delay="1">
-            <video
-              id="perf-movie"
-              poster="./assets/perf-curve-poster.jpg"
-              muted
-              loop
-              playsInline
-              preload="none"
-              data-src="./assets/perf-curve.mp4"
-              aria-label="每键输入延迟从 3922ms 逐次优化到 220ms 的实测曲线"
-            />
-            <figcaption>同一台机器、软件渲染、无头 Chromium · 改前改后各跑一次才有可比性</figcaption>
-          </figure>
           <div className="perf-grid">
             <div className="rv" data-delay="1">
               <Counter target={220} suffix=" ms" />
@@ -322,28 +249,6 @@ export default function App() {
           <p className="perf-note rv" data-delay="4">
             剩余开销 81% 在浏览器排版引擎 —— 三个 O(n) 元凶（每键全量序列化、全量装饰、全量重建勾选框）都拆了。
           </p>
-        </div>
-      </section>
-
-      <div className="divider" />
-
-      <section id="themes">
-        <div className="wrap">
-          <div className="rv">
-            <p className="sec-label">主题</p>
-            <h2 className="sec-title">浅色 / 深色 / 你的 CSS</h2>
-            <p className="sec-sub">内置两个主题，往主题文件夹丢一个 .css 就能用你自己的。</p>
-          </div>
-          <div className="theme-row">
-            <div className="theme-shot rv" data-delay="1">
-              <img src="./assets/editor-light.png" alt="浅色主题" />
-              <span className="cap">浅色</span>
-            </div>
-            <div className="theme-shot rv" data-delay="2">
-              <img src="./assets/editor-dark.png" alt="深色主题" />
-              <span className="cap">深色</span>
-            </div>
-          </div>
         </div>
       </section>
 

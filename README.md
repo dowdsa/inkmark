@@ -50,7 +50,7 @@ npm run build:win          # 交叉编译 Windows 安装包 → 自动投递到 
 
 ## 官网
 
-`site/` 是官网源码（**React 19 + TypeScript + Vite** 构建的纯静态站，不需要后端）：功能、真机截图、演示片、下载与安装说明。
+`site/` 是官网源码（**React 19 + TypeScript + Vite** 构建的纯静态站，不需要后端，黑白简约风格）：功能、性能数据、下载与安装说明。
 部署与「下载地址怎么配」见 `site/README.md`；素材都能用探针那套重新生成：
 
 ```bash
