@@ -80,7 +80,7 @@ pre-push[XQ4T]: F:pre-push 钩子：推送前跑 license-check.cjs，不通过�
 ===/<repository>/scripts/===
 install-hooks.cjs[XQ3T]: F:把 scripts/git-hooks/ 钩子装进仓库 hooks 目录（git worktree 也认） | R:code:scripts/git-hooks/pre-push | A:- | S:已有且内容不同的钩子不覆盖，--force 覆盖
 license-check.cjs[XQ7M]: F:许可红线机器检查：依赖许可四档 + 可达性分析（进安装包/仅开发期）+ 专有资源路径/版权文本 | R:code:package.json,code:site/movie/package.json | A:- | S:判不出许可的运行时依赖也算违规；EXCEPTIONS 须显式登记；只扫 git ls-files 已跟踪文件
-site-check.cjs[XQ6S]: F:官网一致性检查：五处版本号、安装包 MD5/大小、App 是否从 config 读取、三平台覆盖与资源存在；--deploy 加查部署项 | R:code:site/src/config.ts,code:site/public/latest.json,code:package.json | A:- | S:--deploy 才查 og:image 相对地址 / latest.json 相对 url / UPDATE_URL 占位；PLATFORMS 必须含 windows/macos/linux 且 App 渲染 PLATFORMS.map
+site-check.cjs[XQ6S]: F:官网一致性检查：五处版本号、安装包 MD5/大小、App+config 是否从 RELEASE 读取、三平台覆盖与资源存在；--deploy 加查部署项 | R:code:site/src/config.ts,code:site/public/latest.json,code:package.json | A:- | S:--deploy 才查 og:image 相对地址 / latest.json 相对 url / UPDATE_URL 占位；PLATFORMS 必须含 windows/macos/linux 且 App 渲染 PLATFORMS.map
 
 ===/<repository>/scripts/ui-probe/===
 README.md[CG4T]: F:探针说明：用法、环境前提、四个必踩的桩坑 | R:code:scripts/ui-probe/harness.cjs,code:scripts/ui-probe/checks.cjs | A:- | S:-
@@ -115,7 +115,7 @@ README.txt[SG4T]: F:下载目录说明：安装包放置位置与发布信息更
 latest.json[FC7T]: F:应用「检查更新」清单：version/url/notes | R:code:site/src/config.ts,code:src/App.tsx | A:- | S:部署时 url 必须是绝对地址；version 与其他四处版本号一致
 
 ===/<repository>/site/src/===
-App.tsx[AU7L]: F:官网 React 页面：墨点画布首屏、bento 功能卡、实测曲线性能面板、三平台下载栏目、全部功能/安装/页脚及主题切换 | R:code:site/src/config.ts,code:site/src/data.tsx,code:site/src/styles.css,code:site/src/main.tsx,code:site/movie/src/data.ts | A:App,FeatureCard,Counter,InkField,PerfCurve,PlatformIcon | S:RELEASE/PLATFORMS 全部从 config 读取，页面不渲染仓库/反馈链接；页面不展示截图或视频；无安装包时显示禁用按钮；墨点 canvas 离屏暂停且尊重 prefers-reduced-motion；主题存 localStorage 的 inkmark-site-theme
+App.tsx[AU7L]: F:官网 React 页面：墨点画布首屏、bento 功能卡、实测曲线性能面板、三平台下载栏目、全部功能/安装/页脚及主题切换 | R:code:site/src/config.ts,code:site/src/data.tsx,code:site/src/styles.css,code:site/src/main.tsx,code:site/movie/src/data.ts | A:App,FeatureCard,Counter,InkField,PerfCurve,PlatformIcon | S:RELEASE/PLATFORMS 全部从 config 读取，页面不渲染仓库/反馈链接；首屏下载按钮锚到 #download 由下载栏目选择系统；无安装包时显示禁用按钮；墨点 canvas 离屏暂停且尊重 prefers-reduced-motion；主题存 localStorage 的 inkmark-site-theme
 config.ts[FC7T]: F:官网发布配置：RELEASE（版本/大小/MD5/下载地址/文件名）与 PLATFORMS 三平台下载项 | R:code:site/public/latest.json,code:site/public/download/README.txt | A:RELEASE,PLATFORMS,PlatformId,PlatformRelease | S:部署时只改这里；RELEASE 五字段与 latest.json 版本及包 MD5/大小一致；PLATFORMS 必须含 windows/macos/linux；available: false 时页面禁止下载不放空链
 data.tsx[DU5T]: F:官网内容数据：6 个功能卡片（icon/title/text）与 18 条全部功能清单 | R:code:site/src/App.tsx | A:FEATURES,ALL_FEATURES | S:-
 main.tsx[EU5T]: F:官网 React 入口：createRoot 挂载 App 并引入全局样式 | R:code:site/src/App.tsx,code:site/src/styles.css | A:- | S:缺少 #root 时直接抛错；StrictMode 包裹
