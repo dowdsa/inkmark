@@ -57,17 +57,26 @@ export function currentThemeId(): string {
   return allThemes().some((t) => t.id === saved) ? (saved as string) : 'github'
 }
 
-export function applyTheme(id: string, persist = true): void {
+function setThemeCss(id: string): Theme {
   const theme = find(id)
-  let el = document.getElementById(STYLE_ID) as HTMLStyleElement | null
+  let el = document.querySelector(`#${STYLE_ID}`) as HTMLStyleElement | null
   if (!el) {
     el = document.createElement('style')
     el.id = STYLE_ID
-    document.head.appendChild(el)
+    document.head.append(el)
   }
   el.textContent = theme.css
-  // 启动时用户主题还没加载完，不能拿回退的 github 覆盖用户存的 user:xxx 偏好
-  if (persist) localStorage.setItem(STORAGE_KEY, theme.id)
+  return theme
+}
+
+export function applyTheme(id: string): void {
+  const theme = setThemeCss(id)
+  localStorage.setItem(STORAGE_KEY, theme.id)
+}
+
+/** 启动时用户主题还没加载完，应用主题但不写 localStorage（别拿回退的 github 覆盖 user:xxx 偏好） */
+export function applyThemeTransient(id: string): void {
+  setThemeCss(id)
 }
 
 /** 基础排版 + 主题：导出 HTML 与主题预览 iframe 共用 */

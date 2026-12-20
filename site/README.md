@@ -3,7 +3,7 @@
 `site/` 是官网源码：**单文件 HTML + 内联 CSS/JS，零依赖、零外部请求**（字体走系统栈），
 丢到任意静态托管就能用。产物目录：
 
-```
+```text
 site/
 ├── index.html                 官网本体（部署时只改文件末尾的 RELEASE / SITE 两段常量）
 ├── latest.json                应用「检查更新」读的清单（见下面「检查更新怎么接」）
@@ -31,7 +31,7 @@ cd site && python3 -m http.server 8080     # 然后打开 http://localhost:8080
 三种都行，选一个：
 
 | 方式 | 做法 |
-|---|---|
+| --- | --- |
 | **Gitee Pages** | 仓库 → 服务 → Gitee Pages → 部署目录填 `site`（需实名 + 每次推送后手动更新） |
 | **Cloudflare Pages / Vercel** | 新建项目，构建命令留空，输出目录填 `site` |
 | **任意静态空间 / 对象存储** | 把 `site/` 整个目录传上去即可 |
@@ -172,7 +172,7 @@ node scripts/ui-probe/og-image.cjs     # → site/assets/og.png（1200×630）
 
 ## 待办（2026-10-12 实测核对过，动官网前先扫这里）
 
-**已修（2026-10-12）**
+### 已修（2026-10-12）
 
 - [x] **hero 缺真实演示**：首屏下面加了 `#demo` 一节，放真实界面录屏（`npm run record:demo`，见上面一节）。
       录屏里顺带暴露了两个应用侧的观感问题，已记进 `AGENTS.md` 6.5.25 / 6.5.26（深色主题下代码块头部仍是白底、
@@ -187,7 +187,7 @@ node scripts/ui-probe/og-image.cjs     # → site/assets/og.png（1200×630）
 - [x] **首屏下滑指示是 `<span onclick>`**（键盘点不动）：换成 `<a href="#features">` + `:focus-visible` 描边。
 - [x] `latest.json` 的相对 url：进了 `--deploy` 检查清单。
 
-**还没做（有意留下的，不是漏了）**
+### 还没做（有意留下的，不是漏了）
 
 - [ ] **六张功能卡各配 3–5s 微循环**：`site/movie` 那个工程能复用，但要先想清楚每格真的要说什么，
       不然不如现在的 CSS 动效 —— 没想清楚之前不做。

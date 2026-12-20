@@ -56,7 +56,7 @@ import {
   writeSnapshot,
 } from './ipc'
 import type { FileNode, SearchHit, Snapshot } from './ipc'
-import { applyTheme, currentThemeId, themeCss } from './theme'
+import { applyTheme, applyThemeTransient, currentThemeId, themeCss } from './theme'
 import { KATEX_CSS, renderExportBody } from './export'
 import type { ThemeId } from './theme'
 
@@ -1282,7 +1282,7 @@ export default function App() {
     void refreshUserThemes().then(() => {
       setThemes(allThemes())
       const tid = currentThemeId()
-      applyTheme(tid, false)
+      applyThemeTransient(tid)
       setThemeId(tid)
     })
   }, [])
@@ -1362,7 +1362,7 @@ export default function App() {
       const ok = await doSave()
       if (!ok) return // 保存被取消，留在当前文档
     }
-    await action?.()
+    action?.()
   }
 
   /** 恢复崩溃快照：磁盘内容当“已保存版本”，这样 dirty 状态是准的 */

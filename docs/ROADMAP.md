@@ -9,7 +9,7 @@
 本机（Ubuntu, kernel 6.8.0, x64, Node v24.20.0 / npm 11.19.0）：
 
 | 依赖 | 状态 | 动作 |
-|---|---|---|
+| --- | --- | --- |
 | Node.js / npm | ✅ v24 / v11 | 无需处理 |
 | Rust 工具链（cargo/rustc） | ❌ 未安装 | `rustup` 安装 |
 | webkit2gtk-4.1 | ❌ 缺失 | apt 安装 Tauri Linux 依赖 |
@@ -31,7 +31,7 @@ sudo apt update && sudo apt install -y \
 ## 1. 里程碑总览
 
 | 里程碑 | 内容 | 验收标准 | 预估 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | **M0** | 环境搭建 + 项目骨架 | `npm run tauri dev` 打开空窗口 | 0.5 天 |
 | **M1** | 核心编辑闭环 | 打开 md → 所见即所得编辑 → 保存，全流程可用 | 2 天 |
 | **M2** | 编辑体验补全 | 源码模式、大纲、字数、图片粘贴、自动保存 | 2 天 |
@@ -41,12 +41,14 @@ sudo apt update && sudo apt install -y \
 ## 2. 任务分解
 
 ### M0 — 环境与骨架
+
 - [x] 安装 rustup、webkit2gtk 系统依赖（2026-10-08 完成，Rust 1.99.0）
 - [x] `npm create tauri-app`（react-ts 模板）初始化项目（项目名 inkmark）
 - [x] 集成 Milkdown，空文档可输入（@milkdown/kit 7.22 + @milkdown/react）
 - [x] 配置窗口（尺寸 1200×800、标题栏）
 
 ### M1 — 核心闭环（最高优先级）
+
 - [x] Rust 命令：`read_file` / `write_file`（原子写）/ 文件对话框（tauri-plugin-dialog）/ 最近文件（app_config_dir/recent.json，上限 10）（2026-10-09）
 - [x] 前端 IPC 封装层 `src/ipc/`（2026-10-09）
 - [x] 打开文件 → Milkdown 加载内容并渲染（key 重挂载，2026-10-09）
@@ -58,6 +60,7 @@ sudo apt update && sudo apt install -y \
 - [x] 快捷键：Ctrl+O / Ctrl+S / Ctrl+N（2026-10-09）
 
 ### M2 — 编辑体验
+
 - [x] Milkdown 样式打磨：接近 Typora 视觉（行距、标题层级、代码块、表格、引用）（2026-10-09）
 - [x] 源码模式（Ctrl+/）：CodeMirror 6 挂载与双向切换（切换重挂载保内容，光标按“文本片段互相查找”近似迁移；精确偏移映射仍留 M3+）（2026-10-09）
 - [x] 大纲面板：标题提取（跳过代码围栏）+ 点击定位（所见即所得滚到标题、源码模式落光标）+ 折叠（2026-10-09）
@@ -69,6 +72,7 @@ sudo apt update && sudo apt install -y \
 - [x] 最近文件菜单（标题栏「文件」下拉，含新建/打开）（2026-10-09）
 
 ### M3 — 稳定性（发布门槛）
+
 - [ ] **IME 回归清单**（中文）：普通段落、标题、列表、表格、代码块内、撤销重做混合输入——500 字连续输入无异常。清单见 `docs/REGRESSION.md` 第 1 节，**必须人工用真实输入法跑，Agent 代不了**
 - [ ] 性能基线测试（2026-10-09 实测，容器 + 软件渲染，仅供参考绝对值、缩放关系可信）：
   - 100KB 文档：mount 860ms、输入延迟 avg **6.5ms** / p95 7ms、滚动 avg 14.3ms → **达标**
@@ -101,10 +105,12 @@ sudo apt update && sudo apt install -y \
       打开主题文件夹（含用户 `*.css` 主题）、导出 PDF（系统打印）、导出图片 PNG（html2canvas）、
       帮助→许可与出处、侧栏「查找」tab 的文件夹全文搜索
 - [x] 侧边栏文件树（懒加载 / 自然排序 / 打开文件夹 / 在文件管理器中显示 / 拖宽）——更早完成
-> 图表围栏补齐：```mermaid 之外，```flow（flowchart.js）与 ```sequence（@rokt33r/js-sequence-diagrams）也已渲染（都走 npm，见 `docs/TECH_STACK.md` 3.5）
+
+> 图表围栏补齐：mermaid 之外，flow（flowchart.js）与 sequence（@rokt33r/js-sequence-diagrams）也已渲染（都走 npm，见 `docs/TECH_STACK.md` 3.5）
 > 2026-10-10 修：**标签里带 `<br>` 的 mermaid 图全都不显示**（表现为「图表渲染超时」）。
 > 根因是 mermaid 的 htmlLabels 输出 HTML 写法（`<br>` 不闭合），我们按严格 XML 解析失败就退化成源码，
 > 而那条提前 return 的分支没撤 4 秒看门狗，把真因盖成了超时。修法见 AGENTS.md 第 6 节第 10 条。
+
 - [x] **快速打开（Ctrl+P）**：文件菜单「快速打开…」+ `src/QuickOpen.tsx`（模糊匹配/键盘导航/无文件夹时退化到最近文件）。
       打印让出 Ctrl+P（Typora 官方快捷键表：打印无默认加速键，之前是我们自己加的）
 - [x] **侧栏文件树右键菜单**：重命名（行内输入，目标已存在会被拒）、删除（移到系统回收站，可恢复）、
@@ -145,7 +151,7 @@ sudo apt update && sudo apt install -y \
    代码块行号/缩进/括号自动配对、状态栏「选中部分」字数统计。
    第二批已做（2026-10-10）：Markdown 语法开关（高亮 ==x==／下标 ~x~／上标 ^x^／内联公式 $x$ KaTeX），
    含输入即时转换（打上闭合符号立刻变格式，同 Typora 的即时渲染）。
-   图表（mermaid / ```flow / ```sequence）也已做（2026-10-10）：代码块下方渲染 SVG，代码本体保留可编辑（细节见 TECH_STACK 3.5）。
+   图表（mermaid / flow / sequence 代码块）也已做（2026-10-10）：代码块下方渲染 SVG，代码本体保留可编辑（细节见 TECH_STACK 3.5）。
    剩：安全设置
 5. ~~用户主题进入「主题」菜单（需要重建原生子菜单）~~：已做（2026-10-10）——`menu.rs` 启动时扫主题目录，
    探针有断言「用户主题也在菜单里且能切」。运行中新增的 .css 仍要重开应用（或从偏好设置里选）
@@ -187,7 +193,7 @@ sudo apt update && sudo apt install -y \
 ## 4. 风险与应对
 
 | 风险 | 概率 | 应对 |
-|---|---|---|
+| --- | --- | --- |
 | Milkdown IME 在中文场景有深层 bug | 中 | 退回裸 ProseMirror 定制（架构已预留，见 TECH_STACK 2.2） |
 | Tauri webview（webkit2gtk）渲染与 Chrome 有差异 | 中 | 以本机 Linux 为准；不承诺跨平台一致 |
 | 大文档性能不达标 | 中 | 先测基线再优化；备选方案 block 级懒加载 |

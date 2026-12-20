@@ -39,7 +39,7 @@ export function searchRegex(o: SearchOpts): RegExp | null {
 }
 
 function isWordChar(c: string | undefined): boolean {
-  return !!c && /[A-Za-z0-9_]/.test(c)
+  return c !== undefined && /[A-Za-z0-9_]/.test(c)
 }
 
 export function findMatchesInText(text: string, o: SearchOpts): TextMatch[] {

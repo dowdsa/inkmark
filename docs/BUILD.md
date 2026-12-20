@@ -38,6 +38,7 @@ npx tauri build --target x86_64-pc-windows-msvc --runner cargo-xwin --bundles ns
 ```
 
 注意：
+
 - **`--bundles nsis` 必须加**：tauri.conf.json 里 `targets` 是 `"all"`，Windows 目标下会连带尝试 MSI(WiX)，而 WiX 在 Linux 上不可用
 - 交叉编译未签名（无证书），装的时候会有 SmartScreen 提示，点「更多信息 → 仍要运行」
 - 安装程序运行时需要 WebView2（Win10/11 自带；缺失会去下 bootstrapper，要联网）

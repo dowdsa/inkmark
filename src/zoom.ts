@@ -27,7 +27,14 @@ export function zoomIn(): void {
 }
 
 export function zoomOut(): void {
-  apply([...STEPS].reverse().find((s) => s < current - 0.001) ?? 0.5)
+  let next = 0.5
+  for (let i = STEPS.length - 1; i >= 0; i--) {
+    if (STEPS[i] < current - 0.001) {
+      next = STEPS[i]
+      break
+    }
+  }
+  apply(next)
 }
 
 export function zoomReset(): void {

@@ -6,7 +6,7 @@
 
 ## 1. 总体架构
 
-```
+```text
 ┌─────────────────────────────────────────┐
 │  Web 前端（WebView 渲染）                │
 │  React 19 + Vite + TypeScript           │
@@ -27,7 +27,7 @@
 ### 2.1 桌面壳：Tauri 2（而非 Electron）
 
 | | Tauri 2 | Electron |
-|---|---|---|
+| --- | --- | --- |
 | 包体 | ~5–10MB | ~100–150MB |
 | 内存占用 | 低（系统 WebView） | 高（自带 Chromium） |
 | 后端语言 | Rust（安全、快） | Node.js |
@@ -42,7 +42,7 @@
 **Milkdown vs 裸 ProseMirror vs TipTap**：
 
 | | Milkdown | 裸 ProseMirror | TipTap |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 开箱 WYSIWYG Markdown | ✅（preset-commonmark 等） | ❌ 全部手写 schema/规则 | ⚠️ 偏富文本，md 语义弱 |
 | Markdown 序列化 | ✅ 内置（remark） | 手写 | 需扩展 |
 | 插件机制 | ✅ Composable 插件 | ✅ | ✅ |
@@ -59,7 +59,7 @@
 ### 2.4 其他依赖
 
 | 用途 | 选择 | 说明 |
-|---|---|---|
+| --- | --- | --- |
 | Markdown 解析 | remark（Milkdown 内置） | 不额外引入 markdown-it |
 | 代码块高亮 | CodeMirror 6 的 `@codemirror/language-data` | 在代码块内编辑 + 懒加载 143 种语言；早期计划里的 prism.js 预览面板实测会让代码块失去编辑态，已弃用 |
 | Markdown 渲染次要工具 | html2canvas | 只用于「导出图片」，动态 import 不进主包 |
@@ -73,7 +73,7 @@
 
 Tauri 命令（Rust `#[tauri::command]`）：
 
-```
+```text
 read_file(path) -> { content, mtime }
 write_file(path, content) -> { mtime }   // 原子写：tmp + rename
 open_file_dialog() -> path | null

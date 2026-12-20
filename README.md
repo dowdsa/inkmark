@@ -15,7 +15,7 @@
 - 主题：内置浅色 / 深色（自写）+ 用户主题（菜单「主题 → 打开主题文件夹」丢 .css 进去）
 - 专注模式（F8）、打字机模式（F9）、缩放（Ctrl+=/-/0）
 - Markdown 扩展语法开关（偏好设置）：高亮 `==x==`、下标 `~x~`、上标 `^x^`、内联公式（KaTeX）、
-  图表（mermaid / ```flow / ```sequence，用 npm 的 mermaid / flowchart.js / js-sequence-diagrams）
+  图表（mermaid / flow / sequence 代码块，用 npm 的 mermaid / flowchart.js / js-sequence-diagrams）
 - 导出：HTML（含/不含样式，**公式与图表已渲染进去**）、PDF（原生打印引擎）、图片 PNG、
   Word/EPUB/LaTeX（走系统 Pandoc）
 - 导入：Word (.docx) / LaTeX / HTML / EPUB → markdown（Pandoc），Typora 同款
@@ -69,7 +69,7 @@ npm run site:check -- --deploy   # 部署前：额外拦 og:image / latest.json 
 ## 文档
 
 | 文件 | 内容 |
-|---|---|
+| --- | --- |
 | `AGENTS.md` | 项目记忆（约定/坑/当前状态）——编码智能体每次会话先读它 |
 | `docs/PRD.md` | 产品需求 |
 | `docs/ROADMAP.md` | 开发计划与进度勾选 |

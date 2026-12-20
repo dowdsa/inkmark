@@ -33,7 +33,7 @@ npm run probe              # 跑 scripts/ui-probe/checks.cjs
 ## 文件
 
 | 文件 | 作用 |
-|---|---|
+| --- | --- |
 | `harness.cjs` | 打桩 + 打开页面 + `menu()`/`has()`/`box()`/`style()`/`shot()` 等助手 + 极简断言器 |
 | `checks.cjs` | 一套现成的检查（外壳、菜单→动作、视图开关、查找替换、编辑器命令、三条导出路径、pageerror） |
 | `demo.md` | 自查用文档：六级标题、列表、任务列表、表格、引用、代码块、中英混排 |
