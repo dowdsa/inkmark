@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { ALL_FEATURES, FEATURES } from './data'
+import { FAQ_ITEMS } from './faq'
 import { PLATFORMS, RELEASE } from './config'
 import type { PlatformId } from './config'
 import { DATA as PERF_DATA } from '../movie/src/data'
@@ -341,6 +342,7 @@ export default function App() {
             <a href="#perf">性能</a>
             <a href="#download">下载</a>
             <a href="#install">安装</a>
+            <a href="#faq">问答</a>
             <button className="icon-btn" id="theme-btn" title="切换黑白主题" aria-label="切换黑白主题" onClick={toggleTheme}>
               <ThemeIcon />
             </button>
@@ -533,6 +535,22 @@ export default function App() {
                 <li key={feature}>{feature}</li>
               ))}
             </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="faq">
+        <div className="wrap">
+          <div className="section-head rv">
+            <h2 className="sec-title">常见问题</h2>
+          </div>
+          <div className="faq-list rv">
+            {FAQ_ITEMS.map((item) => (
+              <details className="faq-item" key={item.question}>
+                <summary>{item.question}</summary>
+                <p>{item.answer}</p>
+              </details>
+            ))}
           </div>
         </div>
       </section>

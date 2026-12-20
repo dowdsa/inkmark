@@ -120,6 +120,24 @@ for (const arch of ['arm64', 'x86']) {
   else pass(`Windows ${arch} 安装包一致（${actualSize.toLocaleString()} 字节，MD5 ${actualMd5}）`)
 }
 
+// ── 4.5 SEO / GEO：必备静态文件与预渲染管线 ──
+for (const file of ['robots.txt', 'sitemap.xml', 'llms.txt', 'llms-full.txt']) {
+  if (!fs.existsSync(path.join(ROOT, 'site/public', file))) fail(`site/public/${file} 不存在（SEO/GEO 文件缺失）`)
+}
+const robots = read('site/public/robots.txt')
+if (!/Sitemap:\s*https:\/\/inkmark\.lhaox\.com\/sitemap\.xml/.test(robots)) {
+  fail('robots.txt 里的 Sitemap 不是 https://inkmark.lhaox.com/sitemap.xml')
+}
+const sitemap = read('site/public/sitemap.xml')
+if (!sitemap.includes('<loc>https://inkmark.lhaox.com/</loc>')) {
+  fail('sitemap.xml 没有包含 https://inkmark.lhaox.com/')
+}
+if (!String(pkg.scripts && pkg.scripts['site:build']).includes('prerender-site.cjs')) {
+  fail('package.json 的 site:build 没有调用 prerender-site.cjs（构建后正文不会预渲染）')
+} else {
+  pass('SEO/GEO 文件齐全，site:build 含构建时预渲染')
+}
+
 // ── 5. 引用到的本站资源必须存在 ──
 const srcFiles = ['site/index.html', ...fs.readdirSync(path.join(ROOT, 'site/src')).map((f) => `site/src/${f}`)]
 const checkedAssets = new Set()
@@ -149,6 +167,16 @@ if (DEPLOY) {
   if (!updateUrl) block('src/App.tsx 里没找到 UPDATE_URL')
   else if (/inkmark\.local/.test(updateUrl)) block(`UPDATE_URL 还是占位地址（${updateUrl}）—— 检查更新会一直静默失败`)
   else pass(`UPDATE_URL 已指向真实地址：${updateUrl}`)
+
+  // 部署前确认 site:build 产物已经过预渲染并带结构化数据
+  const distIndex = path.join(ROOT, 'site/dist/index.html')
+  if (!fs.existsSync(distIndex)) block('site/dist/index.html 不存在——先跑 npm run site:build')
+  else {
+    const distHtml = read('site/dist/index.html')
+    if (!/<div id="root">(?!<\/div>)[\s\S]{50,}/.test(distHtml)) block('site/dist/index.html 的 #root 是空的——预渲染没有生效')
+    if (!distHtml.includes('application/ld+json')) block('site/dist/index.html 缺少 JSON-LD 结构化数据')
+    else pass('site/dist/index.html 已预渲染正文并包含 JSON-LD')
+  }
 }
 
 // ── 输出 ──

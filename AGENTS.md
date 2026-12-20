@@ -69,7 +69,7 @@ src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要�
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
 src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导入导出
                             / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）+ 在跑的 14 个单测
-site/                       官网（React 19 + TS + Vite 黑白柔和静态站，不展示截图/录屏，闭源无仓库入口，三平台下载栏目 + Windows x64/ARM64/x86 三架构）：src/ 页面源码 + public/ 资源与 latest.json + dist/ 构建产物（npm run site:build）
+site/                       官网（React 19 + TS + Vite 黑白柔和静态站，不展示截图/录屏，闭源无仓库入口，三平台下载栏目 + Windows x64/ARM64/x86 三架构；SEO/GEO 预渲染 + JSON-LD + FAQ + robots/sitemap/llms.txt）：src/ 页面源码 + public/ 资源与 latest.json + dist/ 构建产物（npm run site:build）
                             + 分享图 + download/ 安装包（截图/演示片素材仍可脚本重生成）
                             + 部署说明与待办清单（site/README.md）
 site/movie/                 官网演示片的 Remotion 工程：**独立 package.json / node_modules**（故意不并进主应用）
@@ -78,7 +78,8 @@ scripts/ui-probe/shots.cjs  用探针那套生成官网截图（npm run shots）
 scripts/ui-probe/perf.cjs   打字延迟实测（npm run dev 后 node scripts/ui-probe/perf.cjs 30）——演示片的数据来源
 scripts/ui-probe/og-image.cjs 生成官网分享图 site/public/assets/og.png（单独设计的卡片，不是截页面）
 scripts/ui-probe/record-demo.cjs 录官网首屏那段真实界面演示（npm run record:demo，含转码；坑见 site/README）
-scripts/site-check.cjs      官网发布数据一致性检查（npm run site:check；-- --deploy 加查部署前必改的三处）
+scripts/site-check.cjs      官网发布数据一致性检查（npm run site:check；-- --deploy 加查部署前必改的三处 + 预渲染/JSON-LD）
+scripts/prerender-site.cjs  官网构建时预渲染：把 entry-server 渲染的正文与 JSON-LD 注入 site/dist/index.html
 scripts/license-check.cjs   许可红线机器检查（依赖许可四档 + 可达性分「进安装包/仅开发期」+ 专有资源路径/版权文本）
 scripts/install-hooks.cjs   把 git 钩子装进 .git/hooks（npm run hooks:install；已存在且不同则不覆盖，--force 才覆盖）
 scripts/git-hooks/pre-push  推送前自动跑 license:check —— .git/hooks 不进版本库，所以钩子本体要提交在这里

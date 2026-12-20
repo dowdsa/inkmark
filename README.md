@@ -53,7 +53,7 @@ npm run build:win:x86      # 只构建 x86（32 位）
 
 ## 官网
 
-`site/` 是官网源码（**React 19 + TypeScript + Vite** 构建的纯静态站，不需要后端，黑白简约风格）：功能、性能数据、下载与安装说明。
+`site/` 是官网源码（**React 19 + TypeScript + Vite** 构建的纯静态站，不需要后端，黑白简约风格）：功能、性能数据、下载与安装说明；构建时预渲染正文并输出 JSON-LD、robots/sitemap/llms.txt，便于搜索引擎与 AI 抓取。
 部署与「下载地址怎么配」见 `site/README.md`；素材都能用探针那套重新生成：
 
 ```bash

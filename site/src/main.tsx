@@ -1,12 +1,15 @@
 import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
+import { createRoot, hydrateRoot } from 'react-dom/client'
 import App from './App'
 import './styles.css'
 
 const container = document.querySelector('#root')
 if (!container) throw new Error('missing #root')
-createRoot(container).render(
+const app = (
   <StrictMode>
     <App />
-  </StrictMode>,
+  </StrictMode>
 )
+// 生产构建由 prerender-site.cjs 注入了正文：hydrate；开发服务器为空则 createRoot
+if (container.hasChildNodes()) hydrateRoot(container, app)
+else createRoot(container).render(app)

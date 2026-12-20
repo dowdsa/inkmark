@@ -19,7 +19,7 @@
     "hooks:install": "node scripts/install-hooks.cjs",
     "site:check": "node scripts/site-check.cjs",
     "site:dev": "vite --config vite.site.config.ts",
-    "site:build": "tsc -p site/tsconfig.json --noEmit && vite build --config vite.site.config.ts",
+    "site:build": "tsc -p site/tsconfig.json --noEmit && vite build --config vite.site.config.ts && vite build --config vite.site.config.ts --ssr src/entry-server.tsx --outDir .ssr && node scripts/prerender-site.cjs",
     "tauri": "tauri",
     "test": "node --test \"test/*.test.ts\""
   },

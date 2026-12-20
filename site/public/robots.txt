@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+Sitemap: https://inkmark.lhaox.com/sitemap.xml
+# llms.txt: https://inkmark.lhaox.com/llms.txt

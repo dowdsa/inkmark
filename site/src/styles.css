@@ -401,6 +401,39 @@ section { padding: 110px 0; position: relative; }
 .platform-meta code { font-family: var(--mono); }
 .platform-note { font-size: 12.5px; line-height: 1.7; color: var(--fg-dim); margin-top: 12px; }
 
+/* ── 常见问题 ── */
+.faq-list { display: flex; flex-direction: column; border-top: 1px solid var(--line-strong); }
+.faq-item { border-bottom: 1px solid var(--line); }
+.faq-item summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 22px 4px;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  transition: color 0.2s, padding-left 0.3s var(--ease);
+}
+.faq-item summary::-webkit-details-marker { display: none; }
+.faq-item summary::after {
+  content: '+';
+  flex: none;
+  font-family: var(--mono);
+  font-size: 20px;
+  font-weight: 300;
+  color: var(--fg-faint);
+  transition: transform 0.3s var(--ease), color 0.2s;
+}
+.faq-item summary:hover { color: var(--fg-dim); padding-left: 10px; }
+.faq-item[open] summary::after { transform: rotate(45deg); color: var(--fg); }
+.faq-item p {
+  padding: 0 4px 22px;
+  max-width: 720px;
+  font-size: 14.5px;
+  line-height: 1.8;
+  color: var(--fg-dim);
+}
+
 /* ── 安装 ── */
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .step {

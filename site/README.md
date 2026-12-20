@@ -9,11 +9,18 @@ site/
 ├── src/App.tsx                官网页面（首屏/功能/性能/主题/安装/页脚）
 ├── src/data.tsx               功能卡片与特性清单数据
 ├── src/config.ts              发布数据 RELEASE + PLATFORMS 三平台下载配置（部署时只改这里）
+├── src/faq.ts                 常见问题（页面可见内容 + JSON-LD 共用）
+├── src/seo.ts                 JSON-LD 结构化数据（WebSite / SoftwareApplication / FAQPage）
+├── src/entry-server.tsx       构建时预渲染入口（renderToString）
 ├── src/styles.css             站点样式
 ├── src/main.tsx               React 挂载入口
 ├── public/assets/             静态资源：截图、演示片、分享图
 ├── public/latest.json         应用「检查更新」读的清单
 ├── public/download/           安装包放这里（默认下载地址指向它）
+├── public/robots.txt          搜索引擎抓取规则 + sitemap 声明
+├── public/sitemap.xml         站点地图
+├── public/llms.txt            AI 抓取摘要（https://llmstxt.org 约定）
+├── public/llms-full.txt       AI 抓取完整产品说明
 ├── movie/                     Remotion 工程（独立 package.json，重渲染演示片用）
 └── dist/                      npm run site:build 的产物（已 gitignore）
 ```
@@ -27,6 +34,18 @@ cd site/dist && python3 -m http.server 8080   # 预览生产构建
 ```
 
 演示片是 `preload="none"` + 进视口才加载的，**用 `file://` 直接双击 index.html 看不到它**，必须起个 http 服务。
+
+## SEO / GEO
+
+`npm run site:build` 会做完整的三步构建：
+
+1. Vite 构建客户端资源到 `site/dist/`
+2. Vite SSR 构建 `src/entry-server.tsx` 到 `site/.ssr/`
+3. `scripts/prerender-site.cjs` 把 React 页面正文用 `renderToString` 写进 `site/dist/index.html`，并注入 JSON-LD（`WebSite` / `SoftwareApplication` / `FAQPage`）
+
+这样不执行 JS 的搜索引擎与 AI 抓取器也能直接看到完整正文、FAQ 和结构化数据。客户端在生产构建里检测到 `#root` 已有内容时走 `hydrateRoot`，开发服务器仍走 `createRoot`。
+
+静态文件：`site/public/robots.txt`、`sitemap.xml`、`llms.txt`、`llms-full.txt` 会由 Vite 原样复制到 `site/dist/`。`npm run site:check -- --deploy` 会校验这些文件、`site:build` 预渲染管线和产物里的 JSON-LD；上线后提交 Google Search Console / Bing Webmaster / 百度站长即可。
 
 ## 部署
 
