@@ -45,7 +45,7 @@ npm test                   # 解析层单测（node 内置 runner，零依赖）
 npm run license:check      # 许可红线：依赖许可 + 专有资源路径 + 版权文本
 npx tsc --noEmit           # 前端类型检查
 cd src-tauri && cargo test # 14 个在跑的 Rust 单测
-npm run build:win          # 交叉编译 Windows 安装包 → 自动投递到 D:\临时文件
+npm run build:win          # 交叉编译 Windows 安装包 → 自动投递到 G:\
 ```
 
 ## 官网

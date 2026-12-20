@@ -106,7 +106,7 @@ npm run hooks:install             # 装 git 钩子（环境重置后要重跑一
 cd src-tauri && cargo test        # 14 个在跑的 Rust 单测
 npm run tauri dev                 # 完整桌面端（需要 cargo 在 PATH：source ~/.cargo/env）
 npm run probe                     # 无头 Chromium 里自查界面（另开一个终端先跑 npm run dev）
-npm run build:win                 # 交叉编译 Windows 安装包 → 自动投递到 D:\临时文件
+npm run build:win                 # 交叉编译 Windows 安装包 → 自动投递到 G:\
 ```
 
 系统依赖（Linux/交叉编译，装过；环境重置后要重装）：

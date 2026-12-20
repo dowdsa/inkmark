@@ -121,7 +121,7 @@ sudo apt update && sudo apt install -y \
 - [x] **专注模式补完 + 标题层级角标（2026-10-12）**：压暗规则在许可拆除第二步被删没跟着搬（`--blur-text-color` 有人定义没人用是证据），
       现在 `App.css` 有完整的「非当前块压暗 / 图片与图 `opacity:.3` / 代码块非当前行压暗」；
       角标 `h3~h6.md-focus::before` 在 `content.css`（h1/h2 原版就不标）。探针各加断言，防止又变成「只打类名没人管样式」
-- [x] Windows NSIS 安装包交叉编译（`npm run build:win`，产物自动投递到 `D:\临时文件`）
+- [x] Windows NSIS 安装包交叉编译（`npm run build:win`，产物自动投递到 `G:\`）
 - [x] 工程文档：`AGENTS.md`（项目记忆）、`docs/TYPORA_PARITY.md` 方向变更、本文档、`BUILD.md`
 
 ### 下一步（建议顺序）
