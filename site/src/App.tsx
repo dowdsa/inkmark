@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import type { MouseEvent } from 'react'
 import { ALL_FEATURES, FEATURES } from './data'
 import { RELEASE, SITE } from './config'
+import { DATA as PERF_DATA } from '../movie/src/data'
 
 const THEME_KEY = 'inkmark-site-theme'
 type SiteTheme = 'dark' | 'light'
@@ -15,16 +17,139 @@ function useInitialTheme(): SiteTheme {
   }
 }
 
-function FeatureCard({ icon, title, text, delay }: { icon: React.ReactNode; title: string; text: string; delay: number }) {
+function ThemeIcon() {
   return (
-    <div className="feat rv" data-delay={delay}>
+    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
+function InkField({ theme }: { theme: SiteTheme }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+
+  useEffect(() => {
+    const canvas = ref.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const spacing = 36
+    let width = 0
+    let height = 0
+    let raf = 0
+    let visible = true
+    const dots: { x: number; y: number; phase: number }[] = []
+    const pointer = { x: -999, y: -999, active: false }
+    const ink = theme === 'dark' ? '244,244,244' : '12,12,12'
+
+    const render = (time: number) => {
+      ctx.clearRect(0, 0, width, height)
+      for (const dot of dots) {
+        const wave = reduced ? 0 : Math.sin(time * 0.00035 + dot.phase) * 3 + Math.cos(time * 0.00024 + dot.y * 0.012) * 1.5
+        const x = dot.x
+        const y = dot.y + wave
+        const dx = x - pointer.x
+        const dy = y - pointer.y
+        const dist = Math.hypot(dx, dy)
+        const near = pointer.active && !reduced ? Math.max(0, 1 - dist / 210) : 0
+        ctx.beginPath()
+        ctx.arc(x, y, 0.8 + near * 1.8, 0, Math.PI * 2)
+        ctx.fillStyle = `rgba(${ink},${0.09 + near * 0.42})`
+        ctx.fill()
+        if (near > 0.18) {
+          ctx.beginPath()
+          ctx.moveTo(x, y)
+          ctx.lineTo(pointer.x, pointer.y)
+          ctx.strokeStyle = `rgba(${ink},${near * 0.09})`
+          ctx.lineWidth = 1
+          ctx.stroke()
+        }
+      }
+    }
+
+    const tick = (time: number) => {
+      render(time)
+      raf = requestAnimationFrame(tick)
+    }
+
+    const start = () => {
+      cancelAnimationFrame(raf)
+      if (reduced) render(0)
+      else if (visible) raf = requestAnimationFrame(tick)
+    }
+
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect()
+      width = rect.width
+      height = rect.height
+      canvas.width = Math.round(width * dpr)
+      canvas.height = Math.round(height * dpr)
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      dots.length = 0
+      for (let y = spacing / 2; y < height + spacing; y += spacing) {
+        for (let x = spacing / 2; x < width + spacing; x += spacing) {
+          dots.push({ x, y, phase: x * 0.006 + y * 0.008 })
+        }
+      }
+      if (reduced || !visible) render(0)
+      start()
+    }
+
+    const onPointerMove = (event: PointerEvent) => {
+      if (reduced) return
+      const rect = canvas.getBoundingClientRect()
+      const x = event.clientX - rect.left
+      const y = event.clientY - rect.top
+      pointer.active = x >= 0 && y >= 0 && x <= rect.width && y <= rect.height
+      if (pointer.active) {
+        pointer.x = x
+        pointer.y = y
+      }
+    }
+
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        visible = entry.isIntersecting
+        if (visible) start()
+        else cancelAnimationFrame(raf)
+      },
+      { threshold: 0 },
+    )
+
+    resize()
+    io.observe(canvas)
+    window.addEventListener('resize', resize)
+    window.addEventListener('pointermove', onPointerMove, { passive: true })
+    return () => {
+      io.disconnect()
+      cancelAnimationFrame(raf)
+      window.removeEventListener('resize', resize)
+      window.removeEventListener('pointermove', onPointerMove)
+    }
+  }, [theme])
+
+  return <canvas ref={ref} className="hero-canvas" aria-hidden="true" />
+}
+
+function FeatureCard({ icon, title, text, delay }: { icon: React.ReactNode; title: string; text: string; delay: number }) {
+  const onMouseMove = (e: MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect()
+    e.currentTarget.style.setProperty('--mx', `${e.clientX - rect.left}px`)
+    e.currentTarget.style.setProperty('--my', `${e.clientY - rect.top}px`)
+  }
+
+  return (
+    <div className="feat rv" data-delay={delay} onMouseMove={onMouseMove}>
       <div className="ico-wrap">
         <svg
           xmlns="http://www.w3.org/2000/svg"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
-          strokeWidth="2"
+          strokeWidth="1.8"
           strokeLinecap="round"
           strokeLinejoin="round"
         >
@@ -55,7 +180,7 @@ function Counter({ target, suffix }: { target: number; suffix: string }) {
         io.disconnect()
         const t0 = performance.now()
         const tick = (now: number) => {
-          const p = Math.min((now - t0) / 900, 1)
+          const p = Math.min((now - t0) / 1100, 1)
           setValue(Math.round(target * (1 - Math.pow(1 - p, 3))))
           if (p < 1) raf = requestAnimationFrame(tick)
         }
@@ -78,6 +203,44 @@ function Counter({ target, suffix }: { target: number; suffix: string }) {
   )
 }
 
+function PerfCurve() {
+  const max = PERF_DATA[0].ms
+  const points = PERF_DATA.map((d, i) => ({
+    ms: d.ms,
+    x: 52 + i * 122,
+    y: 220 - (d.ms / max) * 172,
+  }))
+  const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y.toFixed(1)}`).join(' ')
+  const area = `${line} L ${points[points.length - 1].x} 220 L ${points[0].x} 220 Z`
+
+  return (
+    <svg viewBox="0 0 470 260" className="perf-curve" role="img" aria-label="每键输入延迟从 3922ms 降到 220ms 的实测曲线">
+      <defs>
+        <linearGradient id="perf-area" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="currentColor" stopOpacity="0.16" />
+          <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      {[48, 105, 162, 220].map((y) => (
+        <line key={y} x1="28" y1={y} x2="448" y2={y} className="curve-grid" />
+      ))}
+      <path d={area} className="curve-area" />
+      <path d={line} pathLength={1} className="curve-line" />
+      {points.map((p, i) => (
+        <g key={p.ms} className="curve-point" style={{ animationDelay: `${0.75 + i * 0.18}s` }}>
+          <circle cx={p.x} cy={p.y} r="4.5" className="curve-dot" />
+          <circle cx={p.x} cy={p.y} r="10" className="curve-ring" />
+          <text x={p.x} y={p.y - 16} textAnchor="middle" className="curve-label">
+            {p.ms}
+            <tspan className="curve-unit"> ms</tspan>
+          </text>
+        </g>
+      ))}
+      <text x="28" y="248" className="curve-caption">每键输入延迟 · 实测 3922 → 220 ms</text>
+    </svg>
+  )
+}
+
 function useScrollEffects() {
   useEffect(() => {
     const reveals = document.querySelectorAll<HTMLElement>('.rv')
@@ -93,7 +256,7 @@ function useScrollEffects() {
             io.unobserve(entry.target)
           }
         }),
-      { threshold: 0.12 },
+      { threshold: 0.14 },
     )
     reveals.forEach((el) => io.observe(el))
     return () => io.disconnect()
@@ -142,43 +305,49 @@ export default function App() {
   return (
     <>
       <header className="bar">
-        <div className="wrap">
-          <div className="brand">inkmark</div>
+        <div className="wrap bar-inner">
+          <a className="brand" href="#top">
+            inkmark
+            <span className="version-chip">v{RELEASE.version}</span>
+          </a>
           <nav>
             <a href="#features">功能</a>
             <a href="#perf">性能</a>
             <a href="#install">安装</a>
             {repoSite && <a href={SITE.repo}>仓库</a>}
-            <button className="icon-btn" id="theme-btn" title="切换黑白主题" onClick={toggleTheme}>
-              ◐
+            <button className="icon-btn" id="theme-btn" title="切换黑白主题" aria-label="切换黑白主题" onClick={toggleTheme}>
+              <ThemeIcon />
             </button>
           </nav>
         </div>
       </header>
 
-      <section className="hero">
-        <div className="wrap">
-          <div className="hero-badge hi">
-            <span className="dot" />v{RELEASE.version}
-          </div>
-          <h1 className="hi" style={{ animationDelay: '0.12s' }}>
-            快得离谱的
-            <br />
-            <span className="hero-em">Markdown 编辑器</span>
+      <section className="hero" id="top">
+        <div className="hero-glow hero-glow-a" />
+        <div className="hero-glow hero-glow-b" />
+        <InkField theme={theme} />
+        <div className="wrap hero-inner">
+          <h1 className="hero-title">
+            <span className="line hi" style={{ animationDelay: '0.08s' }}>
+              快得离谱的
+            </span>
+            <span className="line line-soft hi" style={{ animationDelay: '0.2s' }}>
+              Markdown 编辑器
+            </span>
           </h1>
-          <p className="lede hi" style={{ animationDelay: '0.24s' }}>
+          <p className="lede hi" style={{ animationDelay: '0.32s' }}>
             对标 Typora。为中文输入与大文档优化，700KB 文档打字不卡，安装包不到 5MB。
           </p>
-          <div className="cta-row hi" style={{ animationDelay: '0.36s' }}>
+          <div className="cta-row hi" style={{ animationDelay: '0.42s' }}>
             <a className="btn btn-primary" id="download" href={RELEASE.url} download={RELEASE.name}>
               <svg
                 xmlns="http://www.w3.org/2000/svg"
-                width="18"
-                height="18"
+                width="17"
+                height="17"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="2.5"
+                strokeWidth="2.2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               >
@@ -192,26 +361,26 @@ export default function App() {
               看看功能
             </a>
           </div>
-          <p className="meta hi" style={{ animationDelay: '0.36s' }}>
+          <p className="meta hi" style={{ animationDelay: '0.48s' }}>
             <span id="dl-size">{RELEASE.size}</span> · MD5 <code id="dl-md5">{RELEASE.md5}</code>
             <button id="copy-md5" onClick={() => void copyMd5()}>
               {copyText}
             </button>
           </p>
-          <div className="hero-rule hi" style={{ animationDelay: '0.48s' }}>
+          <div className="hero-rule hi" style={{ animationDelay: '0.54s' }}>
             <span>WYSIWYG</span>
             <span>Windows 10 / 11 x64</span>
             <span>本地优先 · 无云端</span>
           </div>
         </div>
+        <a className="scroll-hint" href="#features" aria-label="跳到功能一节">
+          <span />
+        </a>
       </section>
-
-      <div className="divider" />
 
       <section id="features">
         <div className="wrap">
-          <div className="rv">
-            <p className="sec-label">核心特性</p>
+          <div className="section-head rv">
             <h2 className="sec-title">为写作做的取舍</h2>
             <p className="sec-sub">不是功能堆砌，是每个功能都为「中文 + 大文档 + 顺手」服务。</p>
           </div>
@@ -223,57 +392,55 @@ export default function App() {
         </div>
       </section>
 
-      <div className="divider" />
-
       <section id="perf">
         <div className="wrap">
-          <div className="rv">
-            <p className="sec-label">实测数据</p>
-            <h2 className="sec-title">快不是口号，是量出来的</h2>
-            <p className="sec-sub">734KB Markdown 文档（75 万字符）· 同机同探针 · 连打 30 个字符取平均</p>
+          <div className="perf-panel rv">
+            <div className="perf-copy">
+              <h2 className="sec-title">快不是口号，是量出来的</h2>
+              <p className="sec-sub">734KB Markdown 文档（75 万字符）· 同机同探针 · 连打 30 个字符取平均</p>
+              <div className="perf-grid">
+                <div>
+                  <Counter target={220} suffix=" ms" />
+                  <p className="perf-label">每键输入延迟</p>
+                </div>
+                <div>
+                  <Counter target={17} suffix=" × 快" />
+                  <p className="perf-label">比优化前快</p>
+                </div>
+                <div>
+                  <Counter target={5} suffix=" MB" />
+                  <p className="perf-label">安装包大小</p>
+                </div>
+              </div>
+              <p className="perf-note">
+                剩余开销 81% 在浏览器排版引擎 —— 三个 O(n) 元凶（每键全量序列化、全量装饰、全量重建勾选框）都拆了。
+              </p>
+            </div>
+            <div className="perf-visual">
+              <PerfCurve />
+            </div>
           </div>
-          <div className="perf-grid">
-            <div className="rv" data-delay="1">
-              <Counter target={220} suffix=" ms" />
-              <p className="perf-label">每键输入延迟</p>
-            </div>
-            <div className="rv" data-delay="2">
-              <Counter target={17} suffix=" × 快" />
-              <p className="perf-label">比优化前快</p>
-            </div>
-            <div className="rv" data-delay="3">
-              <Counter target={5} suffix=" MB" />
-              <p className="perf-label">安装包大小</p>
-            </div>
-          </div>
-          <p className="perf-note rv" data-delay="4">
-            剩余开销 81% 在浏览器排版引擎 —— 三个 O(n) 元凶（每键全量序列化、全量装饰、全量重建勾选框）都拆了。
-          </p>
         </div>
       </section>
-
-      <div className="divider" />
 
       <section id="all">
         <div className="wrap">
-          <div className="rv">
-            <p className="sec-label">不止这些</p>
+          <div className="section-head rv">
             <h2 className="sec-title">全部功能</h2>
           </div>
-          <ul className="all-feats rv" data-delay="1">
-            {ALL_FEATURES.map((feature) => (
-              <li key={feature}>{feature}</li>
-            ))}
-          </ul>
+          <div className="all-panel rv">
+            <ul className="all-feats">
+              {ALL_FEATURES.map((feature) => (
+                <li key={feature}>{feature}</li>
+              ))}
+            </ul>
+          </div>
         </div>
       </section>
 
-      <div className="divider" />
-
       <section id="install">
         <div className="wrap">
-          <div className="rv">
-            <p className="sec-label">开始使用</p>
+          <div className="section-head rv">
             <h2 className="sec-title">三步装好</h2>
           </div>
           <div className="steps">
