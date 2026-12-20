@@ -50,6 +50,26 @@ const { openApp, checker } = require('./harness.cjs')
     // ② 菜单事件 → 动作（id 清单见 src-tauri/src/menu.rs 的 mod id）
     await app.loadDemo()
     c.ok('打开文档：正文已渲染', (await page.evaluate(() => document.querySelector('#write')?.innerText.length ?? 0)) > 200)
+    // ①aa 侧栏 tab 必须真的可见可点（不能被 .sidebar-content 盖住）
+    c.ok('侧栏 文件/大纲/查找 tab 可见且可点', await page.evaluate(() => {
+      const tabs = ['#info-panel-tab-file', '#info-panel-tab-outline', '#info-panel-tab-search']
+      return tabs.every((sel) => {
+        const el = document.querySelector(sel)
+        if (!el) return false
+        const r = el.getBoundingClientRect()
+        if (r.height < 10 || r.width < 20) return false
+        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+        return !!hit && (hit === el || el.contains(hit) || hit.contains(el))
+      })
+    }))
+    await page.click('#info-panel-tab-outline')
+    await page.waitForTimeout(400)
+    c.ok('点「大纲」tab → 侧栏切成大纲', await page.evaluate(() =>
+      document.querySelector('#outline-content') !== null &&
+      document.querySelector('.app')?.className.includes('active-tab-outline')))
+    await page.click('#info-panel-tab-file')
+    await page.waitForTimeout(300)
+
     // ①b 大纲跳转回归：外壳重构曾把 .editor-container 选择器弄丢（点击无反应），固定这个行为。
     // 点大纲里最后一项（Typora demo 文档较长，最后一项在折叠线以下）
     await page.evaluate(() => document.querySelector('#info-panel-tab-outline')?.click())
