@@ -93,7 +93,7 @@ shots.cjs[XV5S]: F:官网截图生成器：用专门的展示文档拍浅/深色
 
 ===/<repository>/site/===
 README.md[CG5S]: F:官网部署说明：目录结构、本地预览、三种部署方式、下载地址怎么配、截图怎么更新 | R:code:site/index.html,code:scripts/ui-probe/shots.cjs | A:- | S:出包后同步 RELEASE 的 version/size/md5/url
-index.html[OU8L]: F:官网单页（暗色玻璃拟态）：首屏下载/徽章、6 个亮点卡、性能数字、主题、全部功能、安装与动画 | R:code:site/latest.json,code:src/App.tsx | A:- | S:末尾 RELEASE/SITE 常量是部署时唯一要改的地方；site:check 校验版本/MD5/兜底值；当前包 5.42 MiB md5 2dc5cde6abc58b60e67906adba7f86d1
+index.html[OU8L]: F:官网单页（暗色玻璃拟态）：首屏下载/徽章、6 个亮点卡、性能数字、主题、全部功能、安装与动画 | R:code:site/latest.json,code:src/App.tsx | A:- | S:末尾 RELEASE/SITE 常量是部署时唯一要改的地方；site:check 校验版本/MD5/兜底值；当前包 5.42 MiB md5 4de0dd825cef9b01f5c9fa409bca8f8c
 latest.json[OV3T]: F:应用检查更新读的清单：version、url、notes | R:code:site/index.html | A:- | S:出包同步 version 与 url；部署时换绝对地址
 
 ===/<repository>/site/download/===
