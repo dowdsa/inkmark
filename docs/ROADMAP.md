@@ -80,8 +80,9 @@ sudo apt update && sudo apt install -y \
   - ~~10 倍体积 → 输入延迟 100 倍~~ 已修复（2026-10-10）：每键全量序列化改去抖 + 两个全量装饰插件改增量后，746KB 实测 **3922ms/键 → ~220ms/键**（细节见 TECH_STACK 3.2）
 - [x] 外部修改检测（mtime 对比 + 询问弹窗）（2026-10-09）：`read_file` / `write_file` 返回 mtime，窗口获得焦点时比对；本地无改动则静默跟进磁盘内容，有改动才弹「重新加载 / 保留本地」（保留本地会记下当前 mtime，不反复弹）
 - [x] 崩溃恢复（2026-10-09）：输入停下 3 秒把未保存内容写进 `app_config_dir/snapshot.json`（放配置目录而不是系统临时目录，否则会被系统清理），启动时若有快照则问「恢复 / 丢弃」；主动关窗（无论存不存）清掉快照
-- [x] `npm run tauri build` 出安装包（Windows 三架构 / Linux x64 已出；macOS 待 macOS 主机）
+- [x] `npm run tauri build` 出安装包（Windows 三架构 / Linux x64 / macOS arm64+x64 全部已出；macOS 由 GitHub Actions macos-latest 构建）
   - [x] Linux x64 安装包：`inkmark_0.1.1_amd64.deb` 6.54 MiB + `inkmark_0.1.1_amd64.AppImage` 81.57 MiB（`npm run build:linux`，2026-10-12 已接入官网下载）
+  - [x] macOS DMG：`inkmark_0.1.1_aarch64.dmg` 5.85 MiB、`inkmark_0.1.1_x64.dmg` 6.04 MiB（GitHub Actions `.github/workflows/build-macos.yml`，未签名）
   - [x] Windows NSIS 安装包（2026-10-12 补齐三架构）：`inkmark_0.1.1_x64-setup.exe`（5.42 MiB）、`inkmark_0.1.1_arm64-setup.exe`（5.19 MiB）、`inkmark_0.1.1_x86-setup.exe`（5.21 MiB）
     - 实际用到的：`rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc i686-pc-windows-msvc` + `cargo install cargo-xwin` + `apt install llvm clang nsis` + `ln -sf /usr/bin/makensis /usr/local/bin/makensis.exe`
     - ARM64 / x86 必须设 `XWIN_CROSS_COMPILER=clang`（`build:win` 自动设置）；默认 clang-cl 会给 clang 传 `/imsvc` 导致 ring 的 C 编译失败

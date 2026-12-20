@@ -96,10 +96,10 @@ const variantBlocks = [...configSrc.matchAll(/\n {6}\{\n {8}id: '([^']+)',([\s\S
   id: m[1],
   body: m[2],
 }))
-const requiredVariants = ['x64', 'arm64', 'x86', 'appimage', 'deb']
+const requiredVariants = ['x64', 'arm64', 'x86', 'mac-arm64', 'mac-x64', 'appimage', 'deb']
 const missingVariants = requiredVariants.filter((id) => !variantBlocks.some((b) => b.id === id))
 if (missingVariants.length) fail(`下载配置缺少 variant：${missingVariants.join(', ')}`)
-else pass('Windows x64/ARM64/x86 与 Linux AppImage/deb 配置齐全')
+else pass('Windows 三架构 + macOS 两架构 + Linux AppImage/deb 配置齐全')
 for (const variant of variantBlocks) {
   if (variant.id === 'x64') continue // 由 RELEASE 校验
   const body = variant.body

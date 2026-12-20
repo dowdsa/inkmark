@@ -42,7 +42,7 @@ export function buildJsonLd() {
         description:
           'inkmark 是对标 Typora 的所见即所得 Markdown 编辑器。为中文输入与大文档优化，734KB 文档实测约 220ms/键，无云端、无账号、不收集数据。',
         applicationCategory: 'UtilitiesApplication',
-        operatingSystem: 'Windows 10, Windows 11, Linux',
+        operatingSystem: 'Windows 10, Windows 11, macOS 12+, Linux',
         softwareVersion: RELEASE.version,
         downloadUrl: `${HOME}#download`,
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'CNY' },

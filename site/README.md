@@ -81,9 +81,10 @@ variants: [
 ]
 ```
 
-Linux 同样用 `variants` 列出 AppImage 与 deb。`available: false` 时页面显示禁用按钮「暂未提供安装包」，
-不放空链接；macOS 在 macOS 主机构建出 DMG 后按同样的 `variants` 写法填 url/fileName/size/md5 并设 `available: true`。
-`npm run build:win` / `npm run build:linux` / `npm run build:mac` 会把对应安装包自动放进 `site/public/download/`。
+Linux 与 macOS 同样用 `variants` 列出 AppImage/deb 与 Apple Silicon/Intel DMG。`available: false` 时页面显示禁用按钮
+「暂未提供安装包」，不放空链接。`npm run build:win` / `npm run build:linux` / `npm run build:mac` 会把对应安装包
+自动放进 `site/public/download/`；没有 Mac 时用 `.github/workflows/build-macos.yml` 在 GitHub Actions 的 macOS runner
+构建，再把下载的 DMG 放进 `site/public/download/` 并同步 `RELEASE` / `PLATFORMS` 里的 md5 与 size。
 
 - **放本站**：把安装包拷进 `site/public/download/` 并一起提交（Windows/Linux 安装包都在这里）。Linux 已提供 AppImage/deb；macOS 需在 macOS 主机构建后填入。
   每次出包后同步更新 `version / size / md5 / url` 四处。

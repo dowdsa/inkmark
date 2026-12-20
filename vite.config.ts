@@ -9,7 +9,7 @@ const host = process.env.TAURI_DEV_HOST;
 // 但我们的 styles/ 是照它的度量写的，留着这条比改回来再验一次便宜。
 
 // https://vite.dev/config/
-export default defineConfig(() => ({
+export default defineConfig({
   plugins: [react()],
   build: { cssMinify: 'esbuild' },
 
@@ -34,4 +34,4 @@ export default defineConfig(() => ({
       ignored: ["**/src-tauri/**"],
     },
   },
-}));
+});

@@ -22,10 +22,21 @@ npm run build:linux:appimage   # 只构建 AppImage
 `.../bundle/appimage/inkmark_<版本>_amd64.AppImage`；脚本自动投递到 `/mnt/g` 与 `site/public/download/`。
 注意：deb 依赖 `libwebkit2gtk-4.1-0`、`libgtk-3-0`；AppImage 体积较大（内置依赖，约 81 MiB）但免安装。
 
-## macOS 安装包（必须在 macOS 主机上构建）
+## macOS 安装包（需 macOS 主机或 GitHub Actions macOS runner）
 
 Tauri 的 macOS 打包需要 Apple SDK、`hdiutil`、`codesign`，**不能从 Linux 交叉编译**。
-在 macOS 上装好 Xcode command line tools、Rust 与依赖后：
+本机没有 macOS 设备时，用 `.github/workflows/build-macos.yml` 的 GitHub Actions `macos-latest` runner 构建
+（私有仓库私有可用；手动触发 `workflow_dispatch`，产物作为 Actions artifact 上传）：
+
+```bash
+gh workflow run build-macos.yml -R <owner>/inkmark
+gh run watch -R <owner>/inkmark
+gh run download <run-id> -R <owner>/inkmark -D /tmp/macos-artifacts
+```
+
+workflow 构建 `aarch64-apple-darwin`（Apple Silicon）和 `x86_64-apple-darwin`（Intel）两个矩阵任务，
+每个任务跑 `npm run build:mac:<arch>` 并上传 `inkmark-macos-<arch>` artifact。
+也可以在任何真实 macOS 主机上直接跑（先装 Xcode command line tools、Rust、Node）：
 
 ```bash
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
@@ -34,9 +45,11 @@ npm run build:mac:arm64        # 只构建 Apple Silicon
 npm run build:mac:x64          # 只构建 Intel
 ```
 
-产物：`src-tauri/target/<target>/release/bundle/dmg/*.dmg`，脚本自动复制到 `site/public/download/`。
-当前 `src-tauri/src/lib.rs` 已补 macOS 的 `print_to_pdf` 回退分支（走系统打印对话框，不能直接写文件）；
-DMG 未签名时首次打开需在「隐私与安全性」里允许。构建完成后把 md5/size 填进 `site/src/config.ts` 的 macOS 配置并设 `available: true`。
+产物：`src-tauri/target/<target>/release/bundle/dmg/inkmark_<版本>_<arch>.dmg`（当前已生成
+`inkmark_0.1.1_aarch64.dmg` 5.85 MiB 与 `inkmark_0.1.1_x64.dmg` 6.04 MiB，放在 `site/public/download/` 与 `G:\`）。
+`src-tauri/src/lib.rs` 已补 macOS 的 `print_to_pdf` 回退分支（走系统打印对话框，不能直接写文件）；
+DMG 未签名时首次打开需在「系统设置 → 隐私与安全性」里选择「仍要打开」。每次出包后把 md5/size 填进
+`site/src/config.ts` 的 macOS `variants` 并运行 `npm run site:check`。
 
 ## Windows 安装包（Linux 上交叉编译）
 

@@ -50,7 +50,7 @@ npm run build:win:x64      # 只构建 x64
 npm run build:win:arm64    # 只构建 ARM64
 npm run build:win:x86      # 只构建 x86（32 位）
 npm run build:linux        # 构建 Linux x64（deb + AppImage）
-npm run build:mac          # 构建 macOS（arm64 + x64，需在 macOS 上运行）
+npm run build:mac          # 构建 macOS（arm64 + x64，需 macOS 主机；CI 用 .github/workflows/build-macos.yml）
 ```
 
 ## 官网
