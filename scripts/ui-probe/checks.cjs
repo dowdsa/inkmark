@@ -202,7 +202,7 @@ const { openApp, checker } = require('./harness.cjs')
     await page.waitForTimeout(300)
     await page.click('#search-panel-replaceall-btn')
     await page.waitForTimeout(600)
-    c.ok('「全部替换」生效', (await page.evaluate(() => document.querySelector('#write').innerText.includes('ZZ'))))
+    c.ok('「全部替换」生效', (await page.evaluate(() => document.querySelector('#write').textContent.includes('ZZ'))))
     await page.keyboard.press('Escape')
 
     // ④b 多标签页：打开第二个文档 → 标签条出现；切换；脏点；关闭脏标签要确认

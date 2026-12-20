@@ -65,7 +65,7 @@ ln -sf /usr/bin/makensis /usr/local/bin/makensis.exe    # bundler 硬编码找 m
 > ARM64 / x86 必须走 `XWIN_CROSS_COMPILER=clang`（`build:win` 已自动设置）：
 > cargo-xwin 默认的 clang-cl 后端会把 MSVC 的 `/imsvc` 原样传给 clang，而 clang 只认 `-isystem`；
 > 切到 clang 后端后 cargo-xwin 会生成兼容参数，编译通过。
-
+>
 > 本文档以前还写过三步，实测**都不需要**，已删：
 > ① 给 `llvm-rc` 建软链 —— llvm 18 自带 `/usr/bin/llvm-rc`；
 > ② 写 `clang-cl` 的 driver-mode 包装脚本 —— 链接走 `lld-link`，没用到 clang-cl；

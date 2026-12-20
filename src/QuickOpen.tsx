@@ -76,7 +76,7 @@ export function QuickOpen({ files, truncated, root, onOpen, onClose }: QuickOpen
   const display = (path: string) => {
     const name = basename(path)
     const dir = root ? relativePath(root, dirname(path)) : dirname(path)
-    return { name, dir: dir && dir !== '.' ? (dir === '' ? './' : dir) : './' }
+    return { name, dir: dir && dir !== '.' ? dir : './' }
   }
 
   return (

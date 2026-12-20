@@ -105,7 +105,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
     };
     // 未实现的项一律置灰（不是点了没反应的假按钮）
     let todo = |t: &str| MenuItem::with_id(app, format!("unsupported:{t}"), t, false, None::<&str>);
-    let sep = || PredefinedMenuItem::separator(app).expect("separator");
+    let sep = || PredefinedMenuItem::separator(app);
 
     // ── 文件 ──
     let recent = Submenu::with_items(app, "最近使用的文件", true, &[lk(todo("（空）")?)])?;
@@ -132,10 +132,10 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
         &[
             lk(i_export_html.clone()),
             lk(i_export_plain.clone()),
-            lk(sep()),
+            lk(sep()?),
             lk(i_export_pdf.clone()),
             lk(i_export_image.clone()),
-            lk(sep()),
+            lk(sep()?),
             // 这三个走系统 Pandoc（Typora 的 Word/EPUB/LaTeX 也是 Pandoc）
             lk(item(EXPORT_WORD, "Word (.docx)…", None)?),
             lk(item(EXPORT_EPUB, "EPUB…", None)?),
@@ -152,17 +152,17 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
             lk(item(OPEN_QUICKLY, "快速打开…", Some("CmdOrCtrl+P"))?),
             lk(item(OPEN_FOLDER, "打开文件夹…", Some("CmdOrCtrl+Shift+O"))?),
             lk(import.clone()),
-            lk(sep()),
+            lk(sep()?),
             lk(recent.clone()),
-            lk(sep()),
+            lk(sep()?),
             lk(item(SAVE, "保存", Some("CmdOrCtrl+S"))?),
             lk(item(SAVE_AS, "另存为…", Some("CmdOrCtrl+Shift+S"))?),
-            lk(sep()),
+            lk(sep()?),
             lk(export),
             lk(item(PRINT, "打印", None)?),
-            lk(sep()),
+            lk(sep()?),
             lk(item(PREFERENCES, "偏好设置…", Some("CmdOrCtrl+,"))?),
-            lk(sep()),
+            lk(sep()?),
             lk(item(CLOSE, "关闭", Some("CmdOrCtrl+W"))?),
         ],
     )?;
@@ -175,9 +175,9 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
         &[
             lk(item(UNDO, "撤销", Some("CmdOrCtrl+Z"))?),
             lk(item(REDO, "重做", Some("CmdOrCtrl+Shift+Z"))?),
-            lk(sep()),
+            lk(sep()?),
             lk(item(SELECT_ALL, "全选", Some("CmdOrCtrl+A"))?),
-            lk(sep()),
+            lk(sep()?),
             lk(item(FIND, "查找…", Some("CmdOrCtrl+F"))?),
             lk(item(FIND_REPLACE, "查找与替换…", Some("CmdOrCtrl+H"))?),
         ],
@@ -193,15 +193,15 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
         )?));
     }
     p_items.extend([
-        lk(sep()),
+        lk(sep()?),
         lk(item(PARAGRAPH, "正文", Some("CmdOrCtrl+0"))?),
-        lk(sep()),
+        lk(sep()?),
         lk(item(BLOCKQUOTE, "引用", Some("CmdOrCtrl+Shift+Q"))?),
         lk(item(CODE_BLOCK, "代码块", Some("CmdOrCtrl+Shift+K"))?),
-        lk(sep()),
+        lk(sep()?),
         lk(item(BULLET_LIST, "无序列表", Some("CmdOrCtrl+Shift+]"))?),
         lk(item(ORDERED_LIST, "有序列表", Some("CmdOrCtrl+Shift+["))?),
-        lk(sep()),
+        lk(sep()?),
         lk(item(TABLE, "表格", Some("CmdOrCtrl+T"))?),
         lk(item(HR, "水平线", None)?),
     ]);
@@ -217,10 +217,10 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
             lk(item(EMPHASIS, "斜体", Some("CmdOrCtrl+I"))?),
             lk(item(STRIKETHROUGH, "删除线", Some("Alt+Shift+5"))?),
             lk(item(INLINE_CODE, "行内代码", Some("CmdOrCtrl+`"))?),
-            lk(sep()),
+            lk(sep()?),
             lk(item(LINK, "链接…", Some("CmdOrCtrl+K"))?),
             lk(item(IMAGE, "图片…", Some("CmdOrCtrl+Shift+I"))?),
-            lk(sep()),
+            lk(sep()?),
             lk(item(CLEAR_FORMAT, "清除格式", Some("CmdOrCtrl+\\"))?),
         ],
     )?;
@@ -240,12 +240,12 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
             lk(v_sidebar.clone()),
             lk(v_outline.clone()),
             lk(v_files.clone()),
-            lk(sep()),
+            lk(sep()?),
             lk(v_source.clone()),
-            lk(sep()),
+            lk(sep()?),
             lk(v_focus.clone()),
             lk(v_typewriter.clone()),
-            lk(sep()),
+            lk(sep()?),
             lk(item(ZOOM_IN, "放大", Some("CmdOrCtrl+Shift+="))?),
             lk(item(ZOOM_OUT, "缩小", Some("CmdOrCtrl+Shift+-"))?),
             lk(item(ZOOM_RESET, "实际大小", Some("CmdOrCtrl+Shift+0"))?),
@@ -260,13 +260,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
     let mut push_theme = |tid: &str, label: &str, checked: bool| -> tauri::Result<()> {
         themes.push((
             tid.to_string(),
-            check(
-                &format!("theme:{tid}"),
-                label,
-                checked,
-                None,
-            )
-            .expect("theme menu item"),
+            check(&format!("theme:{tid}"), label, checked, None)?,
         ));
         Ok(())
     };
@@ -285,7 +279,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
     for (_, it) in &themes {
         t_items.push(lk(it.clone()));
     }
-    t_items.push(lk(sep()));
+    t_items.push(lk(sep()?));
     t_items.push(lk(item(OPEN_THEME_FOLDER, "打开主题文件夹", None)?));
     let theme = Submenu::with_items(app, "主题(&T)", true, &t_items)?;
 
@@ -298,7 +292,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
             lk(item(SHORTCUTS, "快捷键", None)?),
             lk(item(ABOUT, "关于…", None)?),
             lk(item(CHECK_UPDATE, "检查更新…", None)?),
-            lk(sep()),
+            lk(sep()?),
             lk(item(LICENSE, "许可与出处", None)?),
         ],
     )?;

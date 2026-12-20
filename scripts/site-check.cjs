@@ -189,11 +189,8 @@ for (const m of problems) console.log(`✗ ${m}`)
 if (DEPLOY) for (const m of blockers) console.log(`⚠ 部署前必须处理：${m}`)
 
 const bad = problems.length + (DEPLOY ? blockers.length : 0)
-console.log(
-  bad
-    ? `\n${bad} 项不合格${DEPLOY ? '' : '（部署前还有另一层检查：npm run site:check -- --deploy）'}`
-    : DEPLOY
-      ? '\n全部通过，可以部署'
-      : '\n一致性检查通过',
-)
+let summary = '\n一致性检查通过'
+if (bad) summary = `\n${bad} 项不合格${DEPLOY ? '' : '（部署前还有另一层检查：npm run site:check -- --deploy）'}`
+else if (DEPLOY) summary = '\n全部通过，可以部署'
+console.log(summary)
 process.exit(bad ? 1 : 0)

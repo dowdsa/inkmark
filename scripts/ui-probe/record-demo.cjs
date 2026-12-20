@@ -139,7 +139,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
       const range = document.createRange()
       range.selectNodeContents(el)
       const rects = range.getClientRects()
-      const r = rects[rects.length - 1]
+      const r = rects.at(-1) ?? rects[0]
       return { x: Math.min(r.right + 2, window.innerWidth - 4), y: r.top + r.height / 2 }
     })
     await page.mouse.click(end.x, end.y)

@@ -85,13 +85,13 @@ function htmlEscape(s: string): string {
   )
 }
 
-const IMG_EXT: Record<string, string> = {
+const IMG_EXT = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
   'image/gif': 'gif',
   'image/webp': 'webp',
   'image/svg+xml': 'svg',
-}
+} as const
 
 interface DocState {
   path: string | null
@@ -931,7 +931,7 @@ export default function App() {
       if (!path) return
       const { default: html2canvas } = await import('html2canvas')
       const canvas = await html2canvas(el, { scale: 2, backgroundColor: null })
-      const data = canvas.toDataURL('image/png').split(',')[1]
+      const [, data] = canvas.toDataURL('image/png').split(',')
       await writeBase64File(path, data)
     } catch (e) {
       showError(e)
@@ -1124,7 +1124,7 @@ export default function App() {
   /** 粘贴图片：落盘到文档目录 assets/ 并返回相对路径；文档未保存时先暂存内存 */
   const handleImage = useCallback(
     async (file: File): Promise<string | null> => {
-      const ext = IMG_EXT[file.type]
+      const ext = IMG_EXT[file.type as keyof typeof IMG_EXT]
       if (!ext) {
         showError(`不支持的图片类型：${file.type || '未知'}`)
         return null

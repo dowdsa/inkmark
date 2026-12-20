@@ -27,10 +27,10 @@ export async function renderExportBody(bodyHtml: string): Promise<string> {
   const body = doc.body
 
   // ① 公式：编辑器里是 node view 渲染的，序列化出来只有 data-value 空壳
-  for (const el of Array.from(body.querySelectorAll('.math-inline, .math-block'))) {
+  for (const el of body.querySelectorAll<HTMLElement>('.math-inline, .math-block')) {
     const host = doc.createElement(el.classList.contains('math-block') ? 'div' : 'span')
     host.className = el.classList.contains('math-block') ? 'math-block' : 'math-inline'
-    const value = (el as HTMLElement).dataset.value ?? ''
+    const value = el.dataset.value ?? ''
     try {
       katex.render(value, host, {
         displayMode: el.classList.contains('math-block'),
@@ -45,7 +45,7 @@ export async function renderExportBody(bodyHtml: string): Promise<string> {
   // ② 图表围栏：序列化出来是 <pre data-language="mermaid"><code>…</code></pre>
   // （Milkdown 把语言放在 pre 的 data-language 属性上，不是 <code class="language-…">），
   // 两种形状都兼容一下
-  for (const pre of Array.from(body.querySelectorAll('pre'))) {
+  for (const pre of body.querySelectorAll('pre')) {
     const code = pre.querySelector('code')
     const lang =
       pre.getAttribute('data-language') ??

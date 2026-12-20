@@ -5,13 +5,14 @@ const HOME = 'https://inkmark.lhaox.com/'
 
 /** 结构化数据：官网 / 软件应用 / 常见问题（SEO + GEO） */
 export function buildJsonLd() {
-  const softwareRequirements = PLATFORMS.flatMap((platform) =>
-    platform.variants?.length
-      ? platform.variants.filter((v) => v.available).map((v) => `${platform.name} ${v.label}: ${v.requirement}`)
-      : platform.available
-        ? [`${platform.name}: ${platform.requirement}`]
-        : [],
-  )
+  const softwareRequirements = PLATFORMS.flatMap((platform) => {
+    if (platform.variants?.length) {
+      return platform.variants
+        .filter((v) => v.available)
+        .map((v) => `${platform.name} ${v.label}: ${v.requirement}`)
+    }
+    return platform.available ? [`${platform.name}: ${platform.requirement}`] : []
+  })
   const featureList = [
     '所见即所得与源码模式',
     '中文输入法与大文档性能优化',

@@ -593,7 +593,7 @@ mod tests {
         names.sort_by(|a, b| natural_cmp(a, b));
         assert_eq!(names, vec!["1.md", "2.md", "10.md", "a.md", "B.md"]);
         // 相同数字段时按字符
-        assert_eq!(natural_cmp("abc", "abd"), std::cmp::Ordering::Less);
+        assert_eq!(natural_cmp("abc", "abz"), std::cmp::Ordering::Less);
     }
 
     #[test]
