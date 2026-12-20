@@ -94,7 +94,7 @@ shots.cjs[XV5S]: F:官网截图生成器：用专门的展示文档拍浅/深色
 
 ===/<repository>/site/===
 README.md[CG5S]: F:官网 React+Vite 部署说明：黑白柔和页面（不展示截图/录屏，无仓库入口）、三平台下载栏目、目录结构、本地预览/构建与素材更新 | R:code:site/src/App.tsx,code:site/src/config.ts,code:vite.site.config.ts | A:- | S:site:dev 走 5173，site:build 输出 site/dist；出包后同步 site/src/config.ts 的 RELEASE/PLATFORMS 与 site/public/latest.json
-index.html[OU8T]: F:官网 Vite 入口 HTML：标题/描述/og:image/favicon 与 #root 挂载点 | R:code:site/src/App.tsx,code:site/src/styles.css | A:- | S:og:image 部署前必须是绝对地址；页面由 React 在浏览器渲染（非服务端）
+index.html[OU8T]: F:官网 Vite 入口 HTML：标题/描述/og:image/应用图标 favicon 与 #root 挂载点 | R:code:site/src/App.tsx,code:site/src/styles.css | A:- | S:og:image 部署前必须是绝对地址；页面由 React 在浏览器渲染（非服务端）；favicon 用 public/assets/favicon.*（与安装包应用图标同源）
 tsconfig.json[FV4T]: F:官网 TypeScript 配置：DOM/ES2020、react-jsx、bundler、strict、vite/client 类型 | R:code:site/src/main.tsx | A:- | S:包含 src 与 vite.site.config.ts；vite/client 提供 CSS 导入声明
 
 ===/<repository>/src/styles/===
