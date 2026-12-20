@@ -81,11 +81,11 @@ variants: [
 ]
 ```
 
-`available: false` 时页面显示禁用按钮「暂未提供安装包」，不放空链接；macOS / Linux 安装包就绪后把对应平台的
-`available` 改为 `true` 并填上下载地址即可（也可以照 Windows 用 `variants` 列表）。每次 `npm run build:win`
-会把 x64/ARM64/x86 三个安装包自动放进 `site/public/download/`。
+Linux 同样用 `variants` 列出 AppImage 与 deb。`available: false` 时页面显示禁用按钮「暂未提供安装包」，
+不放空链接；macOS 在 macOS 主机构建出 DMG 后按同样的 `variants` 写法填 url/fileName/size/md5 并设 `available: true`。
+`npm run build:win` / `npm run build:linux` / `npm run build:mac` 会把对应安装包自动放进 `site/public/download/`。
 
-- **放本站**：把安装包拷进 `site/public/download/` 并一起提交（5MB 左右，Pages 能托管）。
+- **放本站**：把安装包拷进 `site/public/download/` 并一起提交（Windows/Linux 安装包都在这里）。Linux 已提供 AppImage/deb；macOS 需在 macOS 主机构建后填入。
   每次出包后同步更新 `version / size / md5 / url` 四处。
 - **挂外部**：`url` 换成完整直链（网盘/对象存储/Releases），就不用把二进制塞进仓库。
 

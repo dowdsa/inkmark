@@ -5,7 +5,13 @@ const HOME = 'https://inkmark.lhaox.com/'
 
 /** 结构化数据：官网 / 软件应用 / 常见问题（SEO + GEO） */
 export function buildJsonLd() {
-  const windows = PLATFORMS.find((p) => p.id === 'windows')
+  const softwareRequirements = PLATFORMS.flatMap((platform) =>
+    platform.variants?.length
+      ? platform.variants.filter((v) => v.available).map((v) => `${platform.name} ${v.label}: ${v.requirement}`)
+      : platform.available
+        ? [`${platform.name}: ${platform.requirement}`]
+        : [],
+  )
   const featureList = [
     '所见即所得与源码模式',
     '中文输入法与大文档性能优化',
@@ -36,19 +42,12 @@ export function buildJsonLd() {
         description:
           'inkmark 是对标 Typora 的所见即所得 Markdown 编辑器。为中文输入与大文档优化，734KB 文档实测约 220ms/键，无云端、无账号、不收集数据。',
         applicationCategory: 'UtilitiesApplication',
-        operatingSystem: 'Windows 10, Windows 11',
+        operatingSystem: 'Windows 10, Windows 11, Linux',
         softwareVersion: RELEASE.version,
         downloadUrl: `${HOME}#download`,
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'CNY' },
         featureList,
-        ...(windows?.variants?.length
-          ? {
-              softwareRequirements: windows.variants
-                .filter((v) => v.available)
-                .map((v) => `${v.label}: ${v.requirement}`)
-                .join('; '),
-            }
-          : {}),
+        softwareRequirements: softwareRequirements.join('; '),
       },
       {
         '@type': 'FAQPage',

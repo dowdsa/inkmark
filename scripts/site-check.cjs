@@ -92,32 +92,36 @@ else pass('下载栏目由 PLATFORMS 驱动')
 if (!appSrc.includes('platform.variants')) fail('site/src/App.tsx 没有渲染 Windows 多架构下载项')
 else pass('下载栏目渲染 Windows 多架构下载项')
 
-const windowsVariants = (configSrc.match(/variants:\s*\[([\s\S]*?)\n\s*\],/) || [])[1] || ''
-const winArchs = ['x64', 'arm64', 'x86']
-const missingArchs = winArchs.filter((arch) => !new RegExp(`id:\\s*'${arch}'`).test(windowsVariants))
-if (missingArchs.length) fail(`Windows 下载配置缺少架构：${missingArchs.join(', ')}`)
-else pass('Windows 下载配置覆盖 x64 / ARM64 / x86')
-for (const arch of ['arm64', 'x86']) {
-  const block = (windowsVariants.match(new RegExp(`id:\\s*'${arch}'[\\s\\S]*?\\n\\s*\\},`)) || [])[0] || ''
-  const url = (block.match(/url:\s*'([^']*)'/) || [])[1]
-  const fileName = (block.match(/fileName:\s*'([^']*)'/) || [])[1]
-  const size = (block.match(/size:\s*'([^']*)'/) || [])[1]
-  const md5 = (block.match(/md5:\s*'([^']*)'/) || [])[1]
+const variantBlocks = [...configSrc.matchAll(/\n {6}\{\n {8}id: '([^']+)',([\s\S]*?)\n {6}\},/g)].map((m) => ({
+  id: m[1],
+  body: m[2],
+}))
+const requiredVariants = ['x64', 'arm64', 'x86', 'appimage', 'deb']
+const missingVariants = requiredVariants.filter((id) => !variantBlocks.some((b) => b.id === id))
+if (missingVariants.length) fail(`下载配置缺少 variant：${missingVariants.join(', ')}`)
+else pass('Windows x64/ARM64/x86 与 Linux AppImage/deb 配置齐全')
+for (const variant of variantBlocks) {
+  if (variant.id === 'x64') continue // 由 RELEASE 校验
+  const body = variant.body
+  const url = (body.match(/url:\s*'([^']*)'/) || [])[1]
+  const fileName = (body.match(/fileName:\s*'([^']*)'/) || [])[1]
+  const size = (body.match(/size:\s*'([^']*)'/) || [])[1]
+  const md5 = (body.match(/md5:\s*'([^']*)'/) || [])[1]
   if (!url || !fileName || !size || !md5) {
-    fail(`Windows ${arch} 缺少 url/fileName/size/md5 配置`)
+    fail(`variant ${variant.id} 缺少 url/fileName/size/md5 配置`)
     continue
   }
   const file = path.join(ROOT, 'site/public', url.replace(/^.\//, ''))
   if (!fs.existsSync(file)) {
-    fail(`Windows ${arch} 安装包不存在：${url}`)
+    fail(`variant ${variant.id} 安装包不存在：${url}`)
     continue
   }
   const actualMd5 = crypto.createHash('md5').update(fs.readFileSync(file)).digest('hex')
   const actualSize = fs.statSync(file).size
-  const actualMib = (actualSize / 1024 / 1024).toFixed(2) + ' MiB'
-  if (actualMd5 !== md5) fail(`Windows ${arch} MD5 不符：文件实际 ${actualMd5}，站点写的 ${md5}`)
-  else if (actualMib !== size) fail(`Windows ${arch} 大小不符：文件实际 ${actualMib}，站点写的 ${size}`)
-  else pass(`Windows ${arch} 安装包一致（${actualSize.toLocaleString()} 字节，MD5 ${actualMd5}）`)
+  const actualMib = (actualSize / 1048576).toFixed(2) + ' MiB'
+  if (actualMd5 !== md5) fail(`variant ${variant.id} MD5 不符：文件实际 ${actualMd5}，站点写的 ${md5}`)
+  else if (actualMib !== size) fail(`variant ${variant.id} 大小不符：文件实际 ${actualMib}，站点写的 ${size}`)
+  else pass(`${variant.id} 安装包一致（${actualSize.toLocaleString()} 字节，MD5 ${actualMd5}）`)
 }
 
 // ── 4.5 SEO / GEO：必备静态文件与预渲染管线 ──

@@ -6,6 +6,38 @@
 npm run tauri dev
 ```
 
+## Linux 安装包（Linux 本机构建）
+
+依赖（本机已装）：WebKitGTK 4.1 / GTK 3 开发库、`dpkg-deb`、`fakeroot`；
+AppImage 打包时 Tauri 会自动下载 `linuxdeploy`。
+
+```bash
+source ~/.cargo/env
+npm run build:linux            # deb + AppImage
+npm run build:linux:deb        # 只构建 deb
+npm run build:linux:appimage   # 只构建 AppImage
+```
+
+产物：`src-tauri/target/release/bundle/deb/inkmark_<版本>_amd64.deb` 与
+`.../bundle/appimage/inkmark_<版本>_amd64.AppImage`；脚本自动投递到 `/mnt/g` 与 `site/public/download/`。
+注意：deb 依赖 `libwebkit2gtk-4.1-0`、`libgtk-3-0`；AppImage 体积较大（内置依赖，约 81 MiB）但免安装。
+
+## macOS 安装包（必须在 macOS 主机上构建）
+
+Tauri 的 macOS 打包需要 Apple SDK、`hdiutil`、`codesign`，**不能从 Linux 交叉编译**。
+在 macOS 上装好 Xcode command line tools、Rust 与依赖后：
+
+```bash
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+npm run build:mac              # Apple Silicon + Intel
+npm run build:mac:arm64        # 只构建 Apple Silicon
+npm run build:mac:x64          # 只构建 Intel
+```
+
+产物：`src-tauri/target/<target>/release/bundle/dmg/*.dmg`，脚本自动复制到 `site/public/download/`。
+当前 `src-tauri/src/lib.rs` 已补 macOS 的 `print_to_pdf` 回退分支（走系统打印对话框，不能直接写文件）；
+DMG 未签名时首次打开需在「隐私与安全性」里允许。构建完成后把 md5/size 填进 `site/src/config.ts` 的 macOS 配置并设 `available: true`。
+
 ## Windows 安装包（Linux 上交叉编译）
 
 一次性环境（本机已完成，**2026-10-09 实测修正过**）：

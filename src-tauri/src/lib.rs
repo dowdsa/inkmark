@@ -1076,7 +1076,8 @@ fn print_to_pdf(win: &tauri::WebviewWindow, path: &str) -> Result<(), String> {
 // 而 gtk 0.18 的安全绑定把这两个方法裁了（只有 PrintSettings::new()），
 // 要做得走 gtk-sys 的 unsafe FFI。我这边无法运行验证 Linux 的产出，所以先回退到系统打印对话框，
 // 不拿未验证的 FFI 冒充「原生」。Windows 路径（用户实际用的那个）是原生实现。
-#[cfg(target_os = "linux")]
+// macOS：wry 提供 WKWebView 打印（系统打印对话框）；直接调 WebKit 导出 PDF 需要 ObjC FFI，先走对话框回退。
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn print_to_pdf(win: &tauri::WebviewWindow, _path: &str) -> Result<(), String> {
     win.print().map_err(|e| e.to_string())
 }

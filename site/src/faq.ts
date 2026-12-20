@@ -3,7 +3,7 @@ export const FAQ_ITEMS: { question: string; answer: string }[] = [
   {
     question: 'inkmark 支持哪些操作系统？',
     answer:
-      '目前提供 Windows 安装包：Windows 10/11 x64、Windows 11 ARM64、Windows 10 32 位（x86）。macOS 与 Linux 安装包仍在准备中，暂未提供下载。',
+      '目前提供 Windows 安装包（Windows 10/11 x64、Windows 11 ARM64、Windows 10 32 位 x86）和 Linux x64 安装包（AppImage、deb）。macOS 安装包仍在准备中，暂未提供下载。',
   },
   {
     question: 'inkmark 和 Typora 是什么关系？',
@@ -28,6 +28,6 @@ export const FAQ_ITEMS: { question: string; answer: string }[] = [
   {
     question: '安装包多大？支持哪些 Markdown 语法？',
     answer:
-      'Windows 安装包约 5.19–5.42 MiB。支持所见即所得与源码模式、表格、任务列表、行内公式（KaTeX）、mermaid / flow / sequence 图表，以及 HTML / PDF / 图片 / Word / LaTeX / EPUB 等导入导出（部分格式依赖 Pandoc）。',
+      'Windows 安装包约 5.19–5.42 MiB，Linux 提供 AppImage（约 81.57 MiB）和 deb（约 6.54 MiB）。支持所见即所得与源码模式、表格、任务列表、行内公式（KaTeX）、mermaid / flow / sequence 图表，以及 HTML / PDF / 图片 / Word / LaTeX / EPUB 等导入导出（部分格式依赖 Pandoc）。',
   },
 ]

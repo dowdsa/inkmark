@@ -8,10 +8,10 @@
 - [常见问题](https://inkmark.lhaox.com/#faq)：系统支持、与 Typora 的区别、性能、签名与导入导出
 
 ## 关键事实
-- 支持系统：Windows 10/11 x64、Windows 11 ARM64、Windows 10 32 位（x86）；macOS 与 Linux 安装包准备中
+- 支持系统：Windows 10/11 x64、Windows 11 ARM64、Windows 10 32 位（x86）；Linux x64（AppImage / deb）；macOS 安装包准备中
 - 版本：0.1.1
 - 性能：734KB（约 75 万字符）文档实测约 220ms/键（优化前 3922ms/键）
-- 安装包大小：Windows 约 5.19–5.42 MiB，未做代码签名
+- 安装包大小：Windows 约 5.19–5.42 MiB，Linux deb 约 6.54 MiB / AppImage 约 81.57 MiB；Windows 安装包未做代码签名
 - 运行依赖：WebView2（Windows 10/11 一般已内置）；Pandoc 为可选依赖
 - 隐私：本地文件、无账号、无云端同步、不收集数据
 - 许可：闭源公开使用，保留所有权利，不提供源代码仓库
@@ -20,3 +20,5 @@
 - Windows x64: https://inkmark.lhaox.com/download/inkmark_0.1.1_x64-setup.exe
 - Windows ARM64: https://inkmark.lhaox.com/download/inkmark_0.1.1_arm64-setup.exe
 - Windows x86: https://inkmark.lhaox.com/download/inkmark_0.1.1_x86-setup.exe
+- Linux x64 AppImage: https://inkmark.lhaox.com/download/inkmark_0.1.1_amd64.AppImage
+- Linux x64 deb: https://inkmark.lhaox.com/download/inkmark_0.1.1_amd64.deb

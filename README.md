@@ -49,6 +49,8 @@ npm run build:win          # 交叉编译 Windows 三架构安装包（x64/ARM64
 npm run build:win:x64      # 只构建 x64
 npm run build:win:arm64    # 只构建 ARM64
 npm run build:win:x86      # 只构建 x86（32 位）
+npm run build:linux        # 构建 Linux x64（deb + AppImage）
+npm run build:mac          # 构建 macOS（arm64 + x64，需在 macOS 上运行）
 ```
 
 ## 官网

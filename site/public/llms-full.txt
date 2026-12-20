@@ -24,10 +24,11 @@ inkmark 是一款对标 Typora 的桌面 Markdown 编辑器，采用所见即所
 - Windows 10/11 x64
 - Windows 11 ARM64
 - Windows 10 32 位（x86）
-- macOS 与 Linux 安装包准备中，暂未提供
+- Linux x64：AppImage（免安装）、deb（Debian / Ubuntu）
+- macOS 安装包准备中，暂未提供
 
 ## 安装
-1. 在官网下载栏目选择系统与架构，下载安装包（约 5.19–5.42 MiB）
+1. 在官网下载栏目选择系统与架构，下载安装包（Windows 约 5.19–5.42 MiB；Linux AppImage 约 81.57 MiB / deb 约 6.54 MiB）
 2. 安装包未签名，Windows SmartScreen 提示时点击「更多信息 → 仍要运行」
 3. 安装后打开 Markdown 文件即可使用；WebView2 一般已内置，Pandoc 可选
 

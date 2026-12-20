@@ -69,7 +69,7 @@ src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要�
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
 src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导入导出
                             / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）+ 在跑的 14 个单测
-site/                       官网（React 19 + TS + Vite 黑白柔和静态站，不展示截图/录屏，闭源无仓库入口，三平台下载栏目 + Windows x64/ARM64/x86 三架构；SEO/GEO 预渲染 + JSON-LD + FAQ + robots/sitemap/llms.txt）：src/ 页面源码 + public/ 资源与 latest.json + dist/ 构建产物（npm run site:build）
+site/                       官网（React 19 + TS + Vite 黑白柔和静态站，不展示截图/录屏，闭源无仓库入口，三平台下载栏目 + Windows x64/ARM64/x86 + Linux AppImage/deb；macOS 待 macOS 主机构建；SEO/GEO 预渲染 + JSON-LD + FAQ + robots/sitemap/llms.txt）：src/ 页面源码 + public/ 资源与 latest.json + dist/ 构建产物（npm run site:build）
                             + 分享图 + download/ 安装包（截图/演示片素材仍可脚本重生成）
                             + 部署说明与待办清单（site/README.md）
 site/movie/                 官网演示片的 Remotion 工程：**独立 package.json / node_modules**（故意不并进主应用）
@@ -111,10 +111,12 @@ npm run build:win                 # 交叉编译 Windows 三架构安装包（x6
 npm run build:win:x64             # 只构建 x64
 npm run build:win:arm64           # 只构建 ARM64（XWIN_CROSS_COMPILER=clang）
 npm run build:win:x86             # 只构建 x86 32 位（XWIN_CROSS_COMPILER=clang）
+npm run build:linux               # 构建 Linux x64 deb + AppImage（投递 /mnt/g 与 site/public/download）
+npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主机）
 ```
 
 系统依赖（Linux/交叉编译，装过；环境重置后要重装）：
-`rustup`（1.99）+ `x86_64-pc-windows-msvc` / `aarch64-pc-windows-msvc` / `i686-pc-windows-msvc` targets + `cargo-xwin` + `apt install llvm clang nsis`
+`rustup`（1.99）+ `x86_64-pc-windows-msvc` / `aarch64-pc-windows-msvc` / `i686-pc-windows-msvc` targets + `cargo-xwin` + `apt install llvm clang nsis`；Linux 构建需 WebKitGTK/GTK dev 库 + dpkg-deb/fakeroot（AppImage 由 Tauri 下载 linuxdeploy）
 + `ln -sf /usr/bin/makensis /usr/local/bin/makensis.exe`。细节见 `docs/BUILD.md`。
 **Windows 安装包未签名**，装的时候要点「更多信息 → 仍要运行」；支持 Windows 10/11 x64、Windows 11 ARM64、Windows 10 32 位（未验证 Windows 7/8，Tauri 2 / Rust / WebView2 已不支持）。
 
@@ -247,8 +249,8 @@ npm run build:win:x86             # 只构建 x86 32 位（XWIN_CROSS_COMPILER=c
 13. ~~**搜索/索引的截断是静默的**~~ **已修（2026-10-12）**：
     两个命令都返回 `truncated` 标志，侧栏搜索/快速打开会显示「结果不全」；搜索跳过 `node_modules` 并在循环内卡上限；
     目录遍历记录已访问的真实路径，符号链接环不会再卡死。`search_in_folder` 仍用 `read_to_string`，非 UTF-8 文件仍会跳过（未改）。
-14. **Linux 的「导出 PDF」其实还是系统打印对话框**（Linux 分支 `lib.rs:849` 直接 `win.print()`，GTK FFI 那步当时明确没做）；
-    Windows 分支在 `lib.rs:793`（真原生 PrintToPdf）；**macOS 连 `print_to_pdf` 分支都没有**，真要上 macOS 得先补。
+14. **Linux / macOS 的「导出 PDF」回退系统打印对话框**（`print_to_pdf` 的 Linux/macOS 分支用 `win.print()`；
+    Linux 的 GTK `set_output_uri` FFI 没做，macOS 的 WebKit 写文件 FFI 也没做）；Windows 分支是原生 PrintToPdf。
 15. **`PANDOC_MISSING` 是后端和前端的魔法字符串协议**（`lib.rs:203`、`lib.rs:238` 两处产出，前端 `App.tsx` 用 `msg.includes('PANDOC_MISSING')` 判断），
     且所有错误都是中文展示字符串：改文案会把判断一起改坏，没有错误类型。
 16. **`App.css` 有两套偏好面板规则**（`.pref-row` 在 `:582` 和 `:878` 各一份），另有 `.mermaid-diagram`（`:53`/`:826`）、
