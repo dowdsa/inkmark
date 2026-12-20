@@ -60,12 +60,12 @@ npm run site:build # 构建官网 → site/dist/
 npm run shots    # → site/public/assets/editor-{light,dark}.png
 npm run movie    # → site/public/assets/perf-curve.mp4 + poster（首次要先 cd site/movie && npm install）
 npm run site:check          # 发布数据一致性（版本五处、MD5/大小、页面引用配置、资源存在…）
-npm run site:check -- --deploy   # 部署前：额外拦 og:image / latest.json / UPDATE_URL 三处占位
+npm run site:check -- --deploy   # 部署前：额外检查 og:image / latest.json / UPDATE_URL
 ```
 
 > 专有资源（Typora 的 CSS/字体/图表库）已在 2026-10-10 全部换成自写代码与 npm 依赖，**本仓库与安装包都可以公开分发**。
 > 这条红线现在有机器看守：`npm run license:check`（`npm run hooks:install` 后每次 `git push` 自动跑）。
-> 唯一还差的部署动作：把 `src/App.tsx` 的 `UPDATE_URL` 指到官网真实的 `latest.json`（现在是占位地址，「检查更新」在部署前不会有结果）。
+> 官网域名为 `https://inkmark.lhaox.com`；`og:image`、`latest.json` 与 `UPDATE_URL` 已指向该域名，剩余上线动作是把 `site/dist/` 部署到该域名。
 > 上面那条 `site:check -- --deploy` 就是专门拦这类「部署时必须一起改」的项的。
 
 ## 文档

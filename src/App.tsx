@@ -123,8 +123,8 @@ export default function App() {
   >(null)
   const [linkUrl, setLinkUrl] = useState('')
   // ── 检查更新 ──
-  // 部署官网后把这里改成真实的 latest.json 地址
-  const UPDATE_URL = 'https://inkmark.local/latest.json'
+  // 官网（inkmark.lhaox.com）上的检查更新清单
+  const UPDATE_URL = 'https://inkmark.lhaox.com/latest.json'
   const [updateInfo, setUpdateInfo] = useState<{ version: string; url: string; notes?: string } | null>(null)
   const [updateStatus, setUpdateStatus] = useState<'idle' | 'checking' | 'latest'>('idle')
   // 查找/替换面板

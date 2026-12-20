@@ -2,7 +2,7 @@
 export const RELEASE = {
   version: '0.1.1',
   size: '5.42 MiB',
-  md5: '4de0dd825cef9b01f5c9fa409bca8f8c',
+  md5: '85c16b2b2a4ea93ac531c1b31c2f2998',
   url: './download/inkmark_0.1.1_x64-setup.exe',
   name: 'inkmark_0.1.1_x64-setup.exe',
 }

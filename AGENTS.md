@@ -257,11 +257,10 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
     `docs/REGRESSION.md` 与 `scripts/ui-probe/README.md` 已不再写条数，将来要写就用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）。
     **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：检查更新、侧栏拖宽、缩放、自动保存计时、
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
-19. **「检查更新」（a466ef8 新增）当前是半接线状态**：`src/App.tsx:128` 的 `UPDATE_URL = 'https://inkmark.local/latest.json'`
-    是占位地址，官网没部署前每次启动都静默失败（`ipc/checkUpdate` 把错误吞成 `null`，这是设计）；
-    `site/public/latest.json` 的 `url` 也还是站内相对路径。**部署官网时这两处要一起换成真实地址**，
-    并且 `site/src/config.ts` 的 `RELEASE` 的 `version/size/md5/url` 四处必须跟着每次出包同步
-    （2026-10-12 已按 `site/public/download/` 里那个包核对：5,686,438 字节 / md5 `4de0dd825cef9b01f5c9fa409bca8f8c`）。
+19. **官网域名为 `https://inkmark.lhaox.com`**：`src/App.tsx` 的 `UPDATE_URL` 与 `site/public/latest.json` 的 `url` 已指向该域名，
+    `site/index.html` 的 `og:image` / `canonical` / `og:url` 也已是该域名的绝对地址；剩余动作只是把 `site/dist/` 部署上去。
+    每次出包仍须同步 `site/src/config.ts` 的 `RELEASE` 的 `version/size/md5/url` 与 `site/public/latest.json` 的版本
+    （当前包按 `site/public/download/` 里的包核对：5,685,766 字节 / md5 `85c16b2b2a4ea93ac531c1b31c2f2998`）。
 
 **B（续）2026-10-12 注释清扫时发现并修掉的**
 20. ~~**专注模式（F8）没有压暗效果**~~ **已修（2026-10-12）**：那组 `.on-focus-mode .md-end-block:not(.md-focus)…{color:var(--blur-text-color)}`
@@ -291,7 +290,7 @@ npm run build:win                 # 交叉编译 Windows 安装包 → 自动投
     现在 `npm run site:check`（`scripts/site-check.cjs`，零依赖）一次比对：五处版本、真实包的 MD5 与 MiB、
     App/配置是否从 `RELEASE` 读取、下载栏目是否覆盖 Windows/macOS/Linux、页面引用的本站资源在不在。
     部署前另跑 `npm run site:check -- --deploy`，它专门盯三处「部署时才能定、没改就上线一定坏」的：
-    `og:image` 相对地址、`latest.json` 的相对 url、`src/App.tsx` 的 `UPDATE_URL` 占位。
+    `og:image` 绝对地址、`latest.json` 的绝对 url、`src/App.tsx` 的 `UPDATE_URL` 指向真实域名。
     （2026-10-12 核对：五处当时都是 `0.1.1`，没漂 —— 现在不用靠人记了）
 23. **仍然没有 CI**：`.github` / `.gitee` 都没有，`tsc`、`npm run build`、`npm test`、`cargo test`、`npm run probe`、
     `site:check` 全靠手动 —— 也就是第 4 节那张命令表其实是「每次要自己想起来」的清单。

@@ -106,7 +106,7 @@ npm run probe                        # 无头 Chromium 行为断言（需先 npm
       帮助 → 检查更新… 弹「正在检查更新…」，随后「已是最新版本（x.y.z）」或新版本模态框
       （前往下载 / 跳过此版本 / 稍后提醒）；选「跳过此版本」后重启不再自动提示该版本
       （清 `localStorage.inkmark.updateSkipped` 可复现提示）。
-      要真验这条得先把 `src/App.tsx` 的 `UPDATE_URL` 指到一个能访问的 `latest.json`
+      要真验这条得先把 `site/dist/` 部署到 `https://inkmark.lhaox.com`（`src/App.tsx` 的 `UPDATE_URL` 已指向该域名）
 - [ ] **帮助 → 许可与出处**：弹窗能打开
 
 ## 3. 保存与可靠性（可自动，2026-10-09 已跑过）

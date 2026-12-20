@@ -73,9 +73,9 @@ export const RELEASE = {
 三个字段：`version` 逐段数值比（`0.1.2 > 0.1.1`，比当前版本不高就不提示）、`url` 是模态框「前往下载」打开的地址、
 `notes` 可选。**`url` 必须是完整地址**——清单是应用直接读的，相对路径点了没地方去。
 
-部署后要额外做一件事：把 `src/App.tsx:128` 的 `UPDATE_URL` 从占位的
-`https://inkmark.local/latest.json` 改成这个文件的真实地址，然后重新打包。
-没改之前「检查更新」每次都会静默失败（拉不到就吞掉，不弹错误，这是设计），官网本身不受影响。
+官网域名为 `https://inkmark.lhaox.com`：`src/App.tsx` 的 `UPDATE_URL` 已指向 `https://inkmark.lhaox.com/latest.json`，
+`site/public/latest.json` 的 `url` 已指向该域名下的安装包。部署后把 `site/dist/` 上传到该域名即可；
+如果之后换域名，这三处（`UPDATE_URL`、`latest.json` 的 `url`、`site/index.html` 的 `og:image`/`canonical`/`og:url`）要一起改，并重新打包安装包。
 
 发新版时的顺序：出包 → 拷进 `site/public/download/` → 更新 `site/public/latest.json` 和 `site/src/config.ts` 的 `RELEASE` → `npm run site:build` → 部署 `site/dist/` → 重新打包（带新的 `UPDATE_URL`）。
 
@@ -158,11 +158,11 @@ npm run site:check -- --deploy        # 部署前：额外查「只有部署时�
 `site/public/latest.json` → `npm run site:build` → `npm run site:check` 绿了再提交。
 **它会自己算 MD5 和 MiB 跟你写的对不对**，不用手抄。
 
-`--deploy` 专门盯这三处「部署前必然还是占位、部署时必须改掉」的地方，没改就拒绝通过：
+`--deploy` 专门盯三处「上线时必须和域名对齐」的地方，没改就拒绝通过：
 
-1. `site/index.html` 的 `og:image` —— 爬虫不解析相对路径，必须是 `https://<域名>/assets/og.png`
-2. `site/public/latest.json` 的 `url` —— 应用直接读它，相对路径点不开
-3. `src/App.tsx` 的 `UPDATE_URL` —— 还是 `https://inkmark.local/...` 的话「检查更新」永远静默失败
+1. `site/index.html` 的 `og:image` —— 爬虫不解析相对路径，必须是 `https://inkmark.lhaox.com/assets/og.png`
+2. `site/public/latest.json` 的 `url` —— 应用直接读它，必须是该域名下的完整地址
+3. `src/App.tsx` 的 `UPDATE_URL` —— 必须是 `https://inkmark.lhaox.com/latest.json`
 
 ## 分享图（og:image）怎么重生成
 
