@@ -12,6 +12,7 @@ type SiteTheme = 'dark' | 'light'
 
 
 function useInitialTheme(): SiteTheme {
+  if (typeof window === 'undefined') return 'light'
   try {
     return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'
   } catch {

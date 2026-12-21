@@ -87,6 +87,8 @@ Milkdown 变化 → `changeNotifyPlugin`（O(1) 通知）→ 去抖序列化 →
 
 ## 4. 开发环境与命令
 
+Node 版本固定在仓库根 `.nvmrc`（当前最新稳定版 `26.15.1`）；用 nvm 时先 `nvm use`，GitHub Actions 也读取 `.nvmrc`。
+
 ```bash
 npm install                       # 依赖（node_modules 曾被环境重置，装不上先看这个）
 npm run dev                       # 只跑 Vite（改 UI 时够用；改完 CSS 记得重启，见坑 6）
@@ -331,7 +333,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 35. **多标签状态不丢**：`pendingImages` 随 tab stash 保存；切回 tab 不再把 `expectBaselineRef` 设成 stash 内容（否则 `handleEditorReady` 把当前内容回写成 `savedContent`，未保存标签被误标干净、快照不写）；重命名/移动会同步 `tabs`/`stashRef` 并重挂 watcher；崩溃快照保存所有标签页 + 每个 tab 的 pending 图片（Rust `Snapshot{path,content,tabs,active}` 兼容旧单页）。图片并发写入用 `ASSET_LOCK` + `create_new` 原子占名。
 36. **写入/导入可靠性**：重命名/删除迁移/清理编码缓存；UTF-8 BOM 非法尾字节直接报错不静默替换；`write_file` 写后 `sync_all` 再 rename；Pandoc 导入覆盖已打开文件会重载该 tab；搜索跳过 >5MB 文件并标 truncated。
 37. **跨平台/交互修正**：Linux/macOS 导出 PDF 不再先选无效路径（`pdf_export_native` 返回平台能力）；更新接口在 Rust 校验形状、前端校验并清 checking 状态；导出的 HTML 尊重图表开关；路径函数保留 UNC 双反斜杠、Windows 相对路径不区分大小写；空文件夹显示「空文件夹」而非永久加载中；搜索结果打开新文件后由新编辑器定位。
-38. **官网清理**：官网已无截图/视频，删除了 `site/movie` Remotion 工程、`shots.cjs`/`record-demo.cjs` 与旧媒体素材，性能数据迁到 `site/src/perfData.ts`；`esbuild` 从 devDependencies 移除（lock 同步）。
+38. **官网清理**：官网已无截图/视频，删除了 `site/movie` Remotion 工程、`shots.cjs`/`record-demo.cjs` 与旧媒体素材，性能数据迁到 `site/src/perfData.ts`；`esbuild` 保留为 devDependency（Vite 的 cssMinify=esbuild 需要）。
 
 ## 7. 已知未做（别当 bug）
 

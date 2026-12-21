@@ -2,6 +2,9 @@
   "name": "inkmark",
   "private": true,
   "version": "0.1.1",
+  "engines": {
+    "node": ">=26.15.1"
+  },
   "type": "module",
   "scripts": {
     "build": "tsc && vite build",
@@ -58,6 +61,7 @@
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^6.0.2",
+    "esbuild": "^0.28.0",
     "micromark-extension-gfm-strikethrough": "^2.1.0",
     "typescript": "~6.0.3",
     "vite": "^8.0.16"

@@ -27,6 +27,8 @@ site/
 
 ## 本地预览
 
+Node 版本见仓库根 `.nvmrc`（nvm 用户先 `nvm use`）。
+
 ```bash
 npm run site:dev       # Vite 开发服务器，打开 http://localhost:5173/
 npm run site:build     # 类型检查 + 构建到 site/dist

@@ -35,6 +35,8 @@ Tauri 2（Rust 壳）+ React 19 + TypeScript + Vite 8 + Milkdown 7（ProseMirror
 
 ## 开发
 
+需要 Node.js 最新稳定版（当前 `26.15.1`，`.nvmrc` 已固定；本地用 nvm 时先 `nvm use`）。
+
 ```bash
 npm install                # 装依赖
 npm run hooks:install      # 装 git 钩子（pre-push 会跑许可红线检查；环境重置后要重跑）
