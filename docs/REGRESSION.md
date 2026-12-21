@@ -2,12 +2,12 @@
 
 > 用法：每次升级 Milkdown / ProseMirror / CodeMirror / Tauri 版本后，按顺序跑一遍，勾掉通过项。
 > 「人工」项必须真人操作（IME、视觉、手感），Agent 代跑不了；「自动」项下面的命令能覆盖。
-> 最近一次更新：2026-10-09（改为 Typora 经典模式 + 补齐全部菜单功能后重写）
+> 最近一次更新：2026-12-21（全仓审计修复：保存/多标签/后端安全与测试）
 
 ## 0. 每次都跑的机器检查
 
 ```bash
-cd src-tauri && cargo test          # 19 个单测：原子写 / 编码写回与缓存迁移 / BOM 校验 / mtime / 自然排序 / 目录树 / 多标签快照 / 图片重名与并发 / 重命名 / 快速打开索引（含符号链接环）/ 搜索过滤与大小上限 / 更新 JSON 校验
+cd src-tauri && cargo test          # 22 个单测：原子写 / 编码写回与缓存迁移（含目录后代）/ 符号链接与权限保留 / 快照原子写 / BOM 校验 / mtime / 自然排序 / 目录树 / 多标签快照 / 图片重名与并发 / 重命名 / 快速打开索引（含符号链接环）/ 搜索过滤与大小上限 / 更新 JSON 校验
 npx tsc --noEmit && npm run build   # 类型检查 + 前端构建
 source ~/.cargo/env && (cd src-tauri && cargo xwin check --target x86_64-pc-windows-msvc)   # 交叉编译目标能不能编过（ARM64/x86 加 --cross-compiler clang）
 npm test                             # 解析层单测（node 内置 runner；升级 remark 系依赖后必跑）
@@ -122,6 +122,11 @@ npm run probe                        # 无头 Chromium 行为断言（需先 npm
 - [x] 崩溃恢复：dirty 时写 `snapshot.json` → `kill -9` → 重启弹「检测到上次未保存的内容…是否恢复」→ 恢复 → Ctrl+S 写回原文件 → 快照被删除
 - [ ] 保存过程中 `kill -9`，确认原文件没被写坏（窗口极窄，靠 tmp+rename 保证，暂未精确命中过）
 - [ ] 磁盘只读 / 无权限时保存：错误条要显形，不能静默失败
+- [x] 另存为写失败不改变标签路径、待落盘图片失败不算保存成功（探针断言）
+- [x] 导入到已打开且未保存的文件拒绝覆盖（探针断言）；冲突弹窗期间暂停自动保存
+- [x] Redis 限流 Lua 原子过期 + 无 TTL key 修复、管理会话撤销（`go test`，需 Redis）
+- [x] MySQL 统计读写集成（`INKMARK_TEST_MYSQL_DSN=... go test`，无库时自动跳过）
+- [x] 输入法组合回车不误触发（`test/ime.test.ts`）、setext/缩进标题与大纲（`test/outline.test.ts`）、Windows 路径大小写与文件夹路径替换（`test/path-separators.test.ts`）、图片路径重映射（`test/image-paths.test.ts`）
 
 ## 4. 大文档性能（人工 + 可选脚本）
 

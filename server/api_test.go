@@ -134,6 +134,11 @@ func (f *fakeSessions) Delete(_ context.Context, token string) error {
 	return nil
 }
 
+func (f *fakeSessions) DeleteAll(_ context.Context) error {
+	f.tokens = map[string]string{}
+	return nil
+}
+
 func newTestAPI(store FeedbackStore, limiter RateLimiter, token string) *API {
 	sessions := newFakeSessions()
 	if token != "" {
@@ -143,6 +148,7 @@ func newTestAPI(store FeedbackStore, limiter RateLimiter, token string) *API {
 		store:          store,
 		analytics:      &fakeAnalytics{},
 		limiter:        limiter,
+		trackLimiter:   &fakeLimiter{allowed: true},
 		loginLimiter:   &fakeLimiter{allowed: true},
 		users:          &fakeAdminUsers{},
 		sessions:       sessions,
@@ -221,6 +227,7 @@ func TestCreateFeedbackValidation(t *testing.T) {
 		{"short title", `{"kind":"bug","title":"a","content":"content"}`},
 		{"short content", `{"kind":"bug","title":"hello","content":"1234"}`},
 		{"long contact", `{"kind":"bug","title":"hello","content":"content","contact":"` + strings.Repeat("a", 201) + `"}`},
+		{"long chinese page url", `{"kind":"bug","title":"hello","content":"content","pageUrl":"` + strings.Repeat("中", 513) + `"}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -439,6 +446,76 @@ func TestTrackAnalytics(t *testing.T) {
 	}
 	if rec := doRequest(api, http.MethodPost, "/api/track/download", `{"platform":"linux","variant":"../evil"}`, "", ""); rec.Code != http.StatusBadRequest {
 		t.Fatalf("invalid variant status = %d", rec.Code)
+	}
+	if rec := doRequest(api, http.MethodPost, "/api/track/download", `{"platform":"windows","variant":"arbitrary-variant"}`, "", ""); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown variant status = %d", rec.Code)
+	}
+	if len(analytics.downloads) != 1 {
+		t.Fatalf("invalid downloads should not be stored: %v", analytics.downloads)
+	}
+}
+
+func TestTrackAnalyticsRateLimited(t *testing.T) {
+	api := newTestAPI(&fakeStore{}, &fakeLimiter{allowed: true}, "")
+	api.trackLimiter = &fakeLimiter{allowed: false, retryAfter: 30 * time.Second}
+	rec := doRequest(api, http.MethodPost, "/api/track/pageview", `{"path":"/"}`, "", "")
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("Retry-After") != "30" {
+		t.Fatalf("Retry-After = %q", rec.Header().Get("Retry-After"))
+	}
+	if len(api.analytics.(*fakeAnalytics).pageviews) != 0 {
+		t.Fatalf("rate limited tracking should not write")
+	}
+}
+
+func TestValidateFeedbackPageURLByRune(t *testing.T) {
+	base := FeedbackRequest{Kind: "bug", Title: "标题", Content: "反馈内容测试"}
+	ok := base
+	ok.PageURL = strings.Repeat("中", 512)
+	if _, err := validateFeedback(ok); err != nil {
+		t.Fatalf("512 runes should be accepted: %v", err)
+	}
+	tooLong := base
+	tooLong.PageURL = strings.Repeat("中", 513)
+	if _, err := validateFeedback(tooLong); err == nil {
+		t.Fatalf("513 runes should be rejected")
+	}
+}
+
+func TestClientIPTrustProxy(t *testing.T) {
+	newReq := func() *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "/api/feedback", nil)
+		r.RemoteAddr = "10.0.0.5:12345"
+		return r
+	}
+	r := newReq()
+	r.Header.Set("X-Forwarded-For", "1.2.3.4, 198.51.100.7")
+	if got := clientIP(r, false); got != "10.0.0.5" {
+		t.Fatalf("untrusted proxy ip = %q", got)
+	}
+	if got := clientIP(r, true); got != "198.51.100.7" {
+		t.Fatalf("spoofed left-most xff must be ignored, got %q", got)
+	}
+	r.Header.Set("X-Real-IP", "203.0.113.9")
+	if got := clientIP(r, true); got != "203.0.113.9" {
+		t.Fatalf("x-real-ip should win, got %q", got)
+	}
+	r.Header.Set("X-Real-IP", "not-an-ip")
+	r.Header.Set("X-Forwarded-For", "1.2.3.4, not-an-ip")
+	if got := clientIP(r, true); got != "1.2.3.4" {
+		t.Fatalf("invalid right-most xff should fall back to prior ip, got %q", got)
+	}
+	r.Header.Set("X-Real-IP", "")
+	r.Header.Set("X-Forwarded-For", "1.2.3.4, garbage")
+	if got := clientIP(r, true); got != "1.2.3.4" {
+		t.Fatalf("fallback xff = %q", got)
+	}
+	r = newReq()
+	r.Header.Set("X-Forwarded-For", "garbage")
+	if got := clientIP(r, true); got != "10.0.0.5" {
+		t.Fatalf("invalid proxy headers should fall back to remote addr, got %q", got)
 	}
 }
 

@@ -1,25 +1,7 @@
 import { useMemo, useState } from 'react'
+import { parseHeadings, type Heading } from './outline.ts'
 
-export interface Heading {
-  level: number
-  text: string
-  /** 1-based 行号，供源码模式定位用 */
-  line: number
-}
-
-/** 从 markdown 源文本提取标题（跳过代码围栏内的 #） */
-export function parseHeadings(markdown: string): Heading[] {
-  const headings: Heading[] = []
-  const lines = markdown.split('\n')
-  let inFence = false
-  for (let i = 0; i < lines.length; i++) {
-    if (/^\s*(```|~~~)/.test(lines[i])) inFence = !inFence
-    if (inFence) continue
-    const m = /^(#{1,6})\s+(.*)$/.exec(lines[i])
-    if (m) headings.push({ level: m[1].length, text: m[2].trim(), line: i + 1 })
-  }
-  return headings
-}
+export type { Heading } from './outline.ts'
 
 interface OutlineProps {
   content: string
@@ -62,11 +44,21 @@ export function Outline({ content, onJump }: OutlineProps) {
         {visible.map(({ heading, index }) => (
           <div
             key={index}
+            role="button"
+            tabIndex={0}
             className="outline-item"
             style={{ paddingLeft: (heading.level - 1) * 14 + 8 }}
             onClick={() => onJump(index)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                onJump(index)
+              }
+            }}
           >
             <span
+              role="button"
+              tabIndex={0}
               className={`outline-toggle ${
                 heading.level < 6 &&
                 headings[index + 1] &&
@@ -77,6 +69,13 @@ export function Outline({ content, onJump }: OutlineProps) {
               onClick={(e) => {
                 e.stopPropagation()
                 toggle(index)
+              }}
+              onKeyDown={(e) => {
+                e.stopPropagation()
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  toggle(index)
+                }
               }}
             >
               <svg viewBox="0 0 16 16" aria-hidden="true">

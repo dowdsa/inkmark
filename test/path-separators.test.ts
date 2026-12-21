@@ -20,6 +20,7 @@ import {
   isSameOrInside,
   joinPath,
   relativePath,
+  replacePathPrefix,
   resolveImagePath,
   samePath,
   sep,
@@ -59,6 +60,7 @@ test('samePath 跨分隔符风格、结尾斜杠与重复斜杠都算同一个�
   assert.ok(samePath('C:\\a', 'C:\\a\\'))
   assert.ok(!samePath('C:\\a\\b.md', 'C:\\a\\c.md'))
   assert.ok(!samePath('/a/b', '/a/bc'))
+  assert.ok(samePath('C:\\Users\\Me\\A.md', 'c:\\users\\me\\a.md'))
 })
 
 test('isSameOrInside 认后代，且不被"只是字符串前缀"骗到', () => {
@@ -69,6 +71,26 @@ test('isSameOrInside 认后代，且不被"只是字符串前缀"骗到', () => 
   assert.ok(!isSameOrInside('/ab/x.md', '/a'))
   assert.ok(!isSameOrInside('/a/b.md', '/a/b/c'))
   assert.ok(!isSameOrInside('/a', '')) // 空前缀不能匹配一切
+  assert.ok(isSameOrInside('C:\\Users\\Me\\Docs\\a.md', 'c:\\users\\me\\docs'))
+  assert.ok(!isSameOrInside('C:\\Users\\Me\\Docs2\\a.md', 'c:\\users\\me\\docs'))
+})
+
+test('replacePathPrefix 同步文件夹重命名/移动后的后代路径', () => {
+  assert.equal(
+    replacePathPrefix('C:\\notes\\docs', 'C:\\notes\\docs', 'C:\\notes\\manuals'),
+    'C:\\notes\\manuals',
+  )
+  assert.equal(
+    replacePathPrefix('C:\\notes\\docs\\a.md', 'c:\\notes\\docs', 'C:\\notes\\manuals'),
+    'C:\\notes\\manuals\\a.md',
+  )
+  assert.equal(
+    replacePathPrefix('C:\\notes\\docs\\sub\\a.md', 'C:\\notes\\docs', 'D:\\new'),
+    'D:\\new\\sub\\a.md',
+  )
+  assert.equal(replacePathPrefix('/a/b.md', '/a', '/c'), '/c/b.md')
+  assert.equal(replacePathPrefix('/x/b.md', '/a', '/c'), '/x/b.md')
+  assert.ok(!replacePathPrefix('/ab/b.md', '/a', '/c').startsWith('/c'))
 })
 
 test('回归①：Windows 形状的树 + 对话框给的目录，childrenOf 必须拿得到顶层条目', () => {

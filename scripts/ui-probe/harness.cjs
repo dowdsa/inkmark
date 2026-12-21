@@ -47,8 +47,16 @@ window.__TAURI_INTERNALS__ = {
       { name: 'demo.md', path: '/tmp/folder/demo.md', is_dir: false, has_sub: false },
       { name: 'todo.md', path: '/tmp/folder/todo.md', is_dir: false, has_sub: false },
     ];
-    if (cmd === 'plugin:dialog|save') return '/tmp/out';
-    if (cmd === 'write_file') { window.__files[args.path] = args.content; return 1; }
+    if (cmd === 'plugin:dialog|save') return window.__savePath ?? '/tmp/out';
+    if (cmd === 'write_file') {
+      if (window.__failWritePath === args.path) throw new Error('模拟写入失败');
+      window.__files[args.path] = args.content;
+      return 1;
+    }
+    if (cmd === 'save_image') {
+      if (window.__failSaveImage) throw new Error('模拟图片写入失败');
+      return 'assets/' + args.name;
+    }
     if (cmd === 'read_file') {
       const written = window.__files[args.path];
       return written != null ? { content: written, mtime: 1 } : { content: ${demo}, mtime: 1 };

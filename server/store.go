@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 	"time"
 )
 
@@ -144,12 +143,4 @@ func (s *MySQLStore) UpsertAdmin(ctx context.Context, username, passwordHash str
 	}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO admin_users (username, password_hash) VALUES (?, ?)`, username, passwordHash)
 	return err
-}
-
-func normalizePageURL(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if len(raw) > 512 {
-		return raw[:512]
-	}
-	return raw
 }

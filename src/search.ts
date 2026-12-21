@@ -31,6 +31,7 @@ function escapeRegExp(s: string): string {
 export function searchRegex(o: SearchOpts): RegExp | null {
   if (!o.query) return null
   try {
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- 查找框的正则开关就是让用户输入本地正则
     return new RegExp(o.regex ? o.query : escapeRegExp(o.query), o.caseSensitive ? 'g' : 'gi')
   } catch {
     // 正则只写了一半（用户正在输入）时会抛，别让它把界面炸了
@@ -46,15 +47,14 @@ export function findMatchesInText(text: string, o: SearchOpts): TextMatch[] {
   const re = searchRegex(o)
   if (!re) return []
   const out: TextMatch[] = []
-  let m: RegExpExecArray | null
-  while ((m = re.exec(text)) !== null) {
+  let m = re.exec(text)
+  while (m !== null) {
     if (m[0].length === 0) {
       re.lastIndex += 1 // 空匹配会让 exec 原地打转
-      continue
-    }
-    if (!o.wholeWord || (!isWordChar(text[m.index - 1]) && !isWordChar(text[m.index + m[0].length]))) {
+    } else if (!o.wholeWord || (!isWordChar(text[m.index - 1]) && !isWordChar(text[m.index + m[0].length]))) {
       out.push({ start: m.index, end: m.index + m[0].length })
     }
+    m = re.exec(text)
   }
   return out
 }

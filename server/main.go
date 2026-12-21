@@ -37,7 +37,9 @@ type Config struct {
 	AdminLoginWindow time.Duration
 	AllowedOrigins   []string
 	RateLimit        int
+	TrackLimit       int
 	RateWindow       time.Duration
+	StatsLocation    *time.Location
 	TrustProxy       bool
 }
 
@@ -64,6 +66,17 @@ func loadConfig() (Config, error) {
 		return cfg, err
 	}
 	cfg.RateLimit = limit
+	trackLimit, err := envInt("TRACK_RATE_LIMIT", 120)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.TrackLimit = trackLimit
+	tzName := envOr("STATS_TIMEZONE", "Asia/Shanghai")
+	statsLocation, err := time.LoadLocation(tzName)
+	if err != nil {
+		return cfg, fmt.Errorf("STATS_TIMEZONE 无效: %w", err)
+	}
+	cfg.StatsLocation = statsLocation
 	window, err := envInt("RATE_WINDOW_SECONDS", 3600)
 	if err != nil {
 		return cfg, err
@@ -168,6 +181,14 @@ func main() {
 		log.Fatalf("解析 MYSQL_DSN 失败: %v", err)
 	}
 	dsn.ParseTime = true
+	// DATETIME 列默认 CURRENT_TIMESTAMP 写的是 MySQL 本地时间；统一连接时区为 UTC，
+	// Go 侧再用 loc=UTC 解析，避免东八区服务器上 createdAt 偏移 8 小时。
+	if dsn.Params == nil {
+		dsn.Params = map[string]string{}
+	}
+	if _, ok := dsn.Params["time_zone"]; !ok {
+		dsn.Params["time_zone"] = "'+00:00'"
+	}
 	db, err := sql.Open("mysql", dsn.FormatDSN())
 	if err != nil {
 		log.Fatalf("打开 MySQL 失败: %v", err)
@@ -203,18 +224,36 @@ func main() {
 	}
 
 	store := &MySQLStore{db: db}
+	sessions := NewRedisSessionStore(rdb, cfg.AdminSessionTTL)
 	if cfg.AdminPassword != "" {
-		hash, err := bcrypt.GenerateFromPassword([]byte(cfg.AdminPassword), bcrypt.DefaultCost)
-		if err != nil {
-			log.Fatalf("初始化管理员密码失败（ADMIN_PASSWORD 最长 72 字节）: %v", err)
-		}
 		seedCtx, cancelSeed := context.WithTimeout(ctx, 10*time.Second)
-		err = store.UpsertAdmin(seedCtx, cfg.AdminUsername, string(hash))
-		cancelSeed()
-		if err != nil {
-			log.Fatalf("初始化管理员账号失败: %v", err)
+		existing, err := store.FindAdmin(seedCtx, cfg.AdminUsername)
+		needsUpdate := true
+		if err == nil {
+			needsUpdate = bcrypt.CompareHashAndPassword([]byte(existing.PasswordHash), []byte(cfg.AdminPassword)) != nil
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			cancelSeed()
+			log.Fatalf("读取管理员账号失败: %v", err)
 		}
-		log.Printf("admin account ready: %s", cfg.AdminUsername)
+		if needsUpdate {
+			hash, hashErr := bcrypt.GenerateFromPassword([]byte(cfg.AdminPassword), bcrypt.DefaultCost)
+			if hashErr != nil {
+				cancelSeed()
+				log.Fatalf("初始化管理员密码失败（ADMIN_PASSWORD 最长 72 字节）: %v", hashErr)
+			}
+			if err = store.UpsertAdmin(seedCtx, cfg.AdminUsername, string(hash)); err != nil {
+				cancelSeed()
+				log.Fatalf("初始化管理员账号失败: %v", err)
+			}
+			if err = sessions.DeleteAll(seedCtx); err != nil {
+				cancelSeed()
+				log.Fatalf("撤销旧管理会话失败: %v", err)
+			}
+			log.Printf("admin account updated: %s", cfg.AdminUsername)
+		} else {
+			log.Printf("admin account ready: %s", cfg.AdminUsername)
+		}
+		cancelSeed()
 	} else {
 		log.Printf("ADMIN_PASSWORD 未设置：跳过管理员账号初始化")
 	}
@@ -227,11 +266,13 @@ func main() {
 		store:          store,
 		analytics:      store,
 		limiter:        NewRedisLimiter(rdb, cfg.RateLimit, cfg.RateWindow),
+		trackLimiter:   NewRedisLimiterWithPrefix(rdb, cfg.TrackLimit, cfg.RateWindow, "inkmark:track:rate:"),
 		loginLimiter:   NewRedisLimiterWithPrefix(rdb, cfg.AdminLoginLimit, cfg.AdminLoginWindow, "inkmark:admin-login:rate:"),
 		users:          store,
-		sessions:       NewRedisSessionStore(rdb, cfg.AdminSessionTTL),
+		sessions:       sessions,
 		allowedOrigins: origins,
 		trustProxy:     cfg.TrustProxy,
+		statsLocation:  cfg.StatsLocation,
 		health: func(ctx context.Context) error {
 			if err := db.PingContext(ctx); err != nil {
 				return fmt.Errorf("mysql: %w", err)

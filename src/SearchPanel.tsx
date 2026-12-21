@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { SearchOpts } from './search.ts'
+import { isImeComposing } from './ime.ts'
 
 /**
  * 查找/替换面板（id/class 照抄 Typora 的 #md-searchpanel 与 window.html 的结构）。
@@ -80,6 +81,7 @@ export function SearchPanel({
               value={opts.query}
               onChange={(e) => onOpts({ query: e.target.value })}
               onKeyDown={(e) => {
+                if (isImeComposing(e)) return
                 if (e.key === 'Enter') {
                   e.preventDefault()
                   if (e.shiftKey) onPrev()

@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Outline } from './Outline'
 import { basename, dirname, isSameOrInside, samePath } from './paths'
+import { isImeComposing } from './ime.ts'
 import type { FileNode, SearchHit } from './ipc'
 
 /**
@@ -170,6 +171,7 @@ function TreeNode({
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => {
               e.stopPropagation()
+              if (isImeComposing(e)) return
               if (e.key === 'Enter') commitRename(node.path, e.currentTarget.value)
               else if (e.key === 'Escape') cancelRename()
             }}
@@ -299,13 +301,18 @@ export function Sidebar({
     void onMove(src, targetDir).catch(() => {}) // 错误条由 App 弹
   }
 
+  const renameBusy = useRef(false)
   const commitRename = (path: string, newName: string) => {
+    if (renameBusy.current) return
+    renameBusy.current = true
     void (async () => {
       try {
         await onRename(path, newName)
         setRenaming(null)
       } catch {
         // App 已弹错误条；留着输入框让用户改个名字
+      } finally {
+        renameBusy.current = false
       }
     })()
   }

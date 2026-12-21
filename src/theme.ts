@@ -11,7 +11,7 @@
 import content from './styles/content.css?inline'
 import github from './styles/theme-github.css?inline'
 import night from './styles/theme-night.css?inline'
-import { listUserThemes } from './ipc'
+import { listUserThemes } from './ipc/index.ts'
 
 /** 内置主题：两个（浅色 / 深色）。id 保持不变，老用户 localStorage 里的主题偏好仍能对上；
     Typora 那 5 套主题是它的专有资源，已换成自写的，所以数量少了（用户主题不受影响） */

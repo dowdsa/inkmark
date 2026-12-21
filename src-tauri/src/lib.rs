@@ -109,11 +109,30 @@ fn forget_encoding(path: &str) {
     }
 }
 
-/// 重命名后把原路径的编码记忆搬到新路径（旧路径无记录时不动缓存）
+/// 重命名/移动后把原路径及其后代的编码记忆搬到新路径（旧路径无记录时不动缓存）
 fn move_encoding(old: &str, new: &str) {
     if let Ok(mut guard) = encoding_cache().lock() {
-        if let Some(enc) = guard.remove(old) {
-            guard.insert(new.to_string(), enc);
+        let old_path = Path::new(old);
+        let new_path = Path::new(new);
+        let mut moved = Vec::new();
+        guard.retain(|path, enc| {
+            if path == old {
+                moved.push((new.to_string(), *enc));
+                return false;
+            }
+            if let Ok(rel) = Path::new(path).strip_prefix(old_path) {
+                if !rel.as_os_str().is_empty() {
+                    moved.push((
+                        new_path.join(rel).to_string_lossy().into_owned(),
+                        *enc,
+                    ));
+                    return false;
+                }
+            }
+            true
+        });
+        for (path, enc) in moved {
+            guard.insert(path, enc);
         }
     }
 }
@@ -172,14 +191,44 @@ fn encode_for_path(path: &str, content: &str) -> Vec<u8> {
     }
 }
 
+/// 符号链接保存时先解析真实目标，别把链接本身替换成普通文件；坏链接尽量保留目标路径。
+fn resolve_write_target(path: &str) -> PathBuf {
+    let p = Path::new(path);
+    let is_link = fs::symlink_metadata(p)
+        .map(|meta| meta.file_type().is_symlink())
+        .unwrap_or(false);
+    if !is_link {
+        return p.to_path_buf();
+    }
+    if let Ok(resolved) = fs::canonicalize(p) {
+        return resolved;
+    }
+    match fs::read_link(p) {
+        Ok(link) if link.is_absolute() => link,
+        Ok(link) => p
+            .parent()
+            .map(|parent| parent.join(&link))
+            .unwrap_or(link),
+        Err(_) => p.to_path_buf(),
+    }
+}
+
 /// 原子写：先写同目录唯一临时文件再 rename，避免写一半崩溃损坏原文件。返回新的 mtime。
 /// 临时文件名带进程号与序号，并发保存（自动保存 + Ctrl+S）不会互相踩。
 #[tauri::command(async)]
 fn write_file(path: String, content: String) -> Result<u64, String> {
     use std::io::Write as _;
+    let target = resolve_write_target(&path);
+    let target_text = target.to_string_lossy().into_owned();
     let seq = TMP_SEQ.fetch_add(1, AtomicOrdering::Relaxed);
-    let tmp = format!("{path}.{}.{}.inkmark-tmp", std::process::id(), seq);
+    let tmp = format!(
+        "{target_text}.{}.{}.inkmark-tmp",
+        std::process::id(),
+        seq
+    );
     let bytes = encode_for_path(&path, &content);
+    #[cfg(unix)]
+    let original_permissions = fs::metadata(&target).ok().map(|meta| meta.permissions());
     let mut file = fs::File::create(&tmp).map_err(|e| format!("写入失败 {path}: {e}"))?;
     if let Err(e) = file.write_all(&bytes).and_then(|_| file.sync_all()) {
         drop(file);
@@ -187,10 +236,17 @@ fn write_file(path: String, content: String) -> Result<u64, String> {
         return Err(format!("写入失败 {path}: {e}"));
     }
     drop(file);
+    #[cfg(unix)]
+    if let Some(perms) = original_permissions {
+        if let Err(e) = fs::set_permissions(&tmp, perms) {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("保留文件权限失败 {path}: {e}"));
+        }
+    }
     // Windows 上目标可能被其他程序短暂锁住，重试几次再报错
     let mut last_err = None;
     for attempt in 0..5 {
-        match fs::rename(&tmp, &path) {
+        match fs::rename(&tmp, &target) {
             Ok(()) => {
                 last_err = None;
                 break;
@@ -207,7 +263,7 @@ fn write_file(path: String, content: String) -> Result<u64, String> {
         let _ = fs::remove_file(&tmp);
         return Err(format!("保存失败 {path}: {e}"));
     }
-    file_mtime(&path)
+    file_mtime(&target_text)
 }
 
 /// 文件树节点：文件夹懒加载，展开时前端再读一层
@@ -290,11 +346,24 @@ fn read_dir_tree(path: String) -> Result<Vec<FileNode>, String> {
 /// 导出 Word/EPUB/LaTeX 等：调系统 Pandoc（Typora 的这些格式也是 Pandoc）。
 /// markdown 走 stdin（不写临时文件）；pandoc 不在 PATH 返回 PANDOC_MISSING（前端据此弹安装指引）。
 #[tauri::command(async)]
-fn export_pandoc(format: String, target: String, markdown: String) -> Result<(), String> {
+fn export_pandoc(
+    format: String,
+    target: String,
+    markdown: String,
+    resource_dir: Option<String>,
+) -> Result<(), String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
-    let mut child = Command::new("pandoc")
-        .args(["-f", "markdown", "-t", &format, "-o", &target])
+    let mut cmd = Command::new("pandoc");
+    cmd.args(["-f", "markdown", "-t", &format, "-o", &target]);
+    if let Some(dir) = resource_dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|dir| !dir.is_empty())
+    {
+        cmd.args(["--resource-path", dir]);
+    }
+    let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -306,11 +375,15 @@ fn export_pandoc(format: String, target: String, markdown: String) -> Result<(),
                 format!("启动 Pandoc 失败: {e}")
             }
         })?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(markdown.as_bytes())
-            .map_err(|e| format!("写入 Pandoc 失败: {e}"))?;
-    }
+    // 即使写 stdin 失败（Pandoc 提前退出）也要 wait_with_output 回收子进程，避免僵尸进程。
+    let write_err = match child.stdin.take() {
+        Some(mut stdin) => {
+            let result = stdin.write_all(markdown.as_bytes());
+            drop(stdin);
+            result.err()
+        }
+        None => None,
+    };
     let out = child
         .wait_with_output()
         .map_err(|e| format!("等待 Pandoc 失败: {e}"))?;
@@ -319,6 +392,9 @@ fn export_pandoc(format: String, target: String, markdown: String) -> Result<(),
             "Pandoc 导出失败: {}",
             String::from_utf8_lossy(&out.stderr)
         ));
+    }
+    if let Some(e) = write_err {
+        return Err(format!("写入 Pandoc 失败: {e}"));
     }
     Ok(())
 }
@@ -521,10 +597,32 @@ fn snapshot_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 
 fn write_snapshot_file(file: &PathBuf, snap: &Snapshot) -> Result<(), String> {
+    use std::io::Write as _;
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
     }
-    fs::write(file, serde_json::to_vec(snap).unwrap()).map_err(|e| format!("写入快照失败: {e}"))
+    let bytes = serde_json::to_vec(snap).map_err(|e| format!("序列化快照失败: {e}"))?;
+    let seq = TMP_SEQ.fetch_add(1, AtomicOrdering::Relaxed);
+    let tmp = PathBuf::from(format!(
+        "{}.{}.{}.inkmark-tmp",
+        file.to_string_lossy(),
+        std::process::id(),
+        seq
+    ));
+	    let result = (|| -> Result<(), String> {
+        let mut tmp_file = fs::File::create(&tmp).map_err(|e| format!("写入快照失败: {e}"))?;
+        tmp_file
+            .write_all(&bytes)
+            .and_then(|_| tmp_file.sync_all())
+            .map_err(|e| format!("写入快照失败: {e}"))?;
+        drop(tmp_file);
+        fs::rename(&tmp, file).map_err(|e| format!("写入快照失败: {e}"))?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
 }
 
 fn read_snapshot_file(file: &PathBuf) -> Option<Snapshot> {
@@ -928,6 +1026,96 @@ mod tests {
         assert!(matches!(encoding_of(&bom), TextEncoding::Utf8Bom));
         delete_path(bom.clone()).unwrap();
         assert!(matches!(encoding_of(&bom), TextEncoding::Utf8));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_file_preserves_symlink_and_permissions() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "inkmark-symlink-{}-{seq}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("real.md");
+        let link = dir.join("link.md");
+        fs::write(&target, "old").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+        symlink(&target, &link).unwrap();
+
+        write_file(
+            link.to_string_lossy().into_owned(),
+            "new content".into(),
+        )
+        .unwrap();
+        assert!(fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "new content");
+        assert_eq!(
+            fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn encoding_cache_moves_descendants_on_folder_rename() {
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("inkmark-enc-dir-{}-{seq}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let child = dir.join("sub").join("note.md");
+        fs::create_dir_all(child.parent().unwrap()).unwrap();
+        fs::write(&child, [0xD6, 0xD0, 0xCE, 0xC4]).unwrap();
+        let old_child = child.to_string_lossy().into_owned();
+        assert_eq!(read_file(old_child.clone()).unwrap().content, "中文");
+        assert!(matches!(encoding_of(&old_child), TextEncoding::Gb18030));
+
+        let new_dir = dir.with_file_name(format!(
+            "inkmark-enc-dir-moved-{}-{seq}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&new_dir);
+        rename_path(
+            dir.to_string_lossy().into_owned(),
+            new_dir.to_string_lossy().into_owned(),
+        )
+        .unwrap();
+        let new_child = new_dir.join("sub").join("note.md").to_string_lossy().into_owned();
+        assert!(matches!(encoding_of(&new_child), TextEncoding::Gb18030));
+        assert!(matches!(encoding_of(&old_child), TextEncoding::Utf8));
+        let _ = fs::remove_dir_all(&new_dir);
+    }
+
+    #[test]
+    fn snapshot_write_uses_atomic_temp_file() {
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let file = std::env::temp_dir().join(format!(
+            "inkmark-snapshot-atomic-{}-{seq}.json",
+            std::process::id()
+        ));
+        let _ = fs::remove_file(&file);
+        let snap = Snapshot {
+            path: Some("/tmp/a.md".into()),
+            content: "v1".into(),
+            ..Default::default()
+        };
+        write_snapshot_file(&file, &snap).unwrap();
+        assert_eq!(read_snapshot_file(&file).unwrap().content, "v1");
+        let parent = file.parent().unwrap();
+        let prefix = format!("{}.{}.{}", file.file_name().unwrap().to_string_lossy(), std::process::id(), "");
+        let leftovers: Vec<_> = fs::read_dir(parent)
+            .unwrap()
+            .flatten()
+            .filter(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                name.starts_with(&prefix) && name.ends_with(".inkmark-tmp")
+            })
+            .collect();
+        assert!(leftovers.is_empty(), "temporary snapshot files remain");
+        let _ = fs::remove_file(&file);
     }
 
     #[test]

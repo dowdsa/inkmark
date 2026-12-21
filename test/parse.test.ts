@@ -39,9 +39,11 @@ function pipeline(switches: SyntaxSwitches) {
 /** 第一段里行内节点的类型序列（必须 runSync：transformer 只在 run/process 阶段跑，parse 不算） */
 function inlineTypes(switches: SyntaxSwitches, md: string): string[] {
   const proc = pipeline(switches)
-  const tree = proc.runSync(proc.parse(md))
-  const para = tree.children[0] as { children: { type: string }[] }
-  return para.children.map((c) => c.type)
+  const tree = proc.runSync(proc.parse(md)) as unknown as {
+    children: { children?: { type: string }[] }[]
+  }
+  const para = tree.children[0]
+  return para.children?.map((c) => c.type) ?? []
 }
 
 /** parse → stringify → 再 parse，返回两轮的结果（检查幂等） */
@@ -125,14 +127,18 @@ test('字面波浪线/插入符不会被打包成语法，也不会被转义搞�
 
 test('图片无 title 时补成空串，不会被 Milkdown imageSchema 丢掉', () => {
   const proc = pipeline(sw())
-  const tree = proc.runSync(proc.parse('![图](assets/pic.png)'))
-  const para = tree.children[0] as { children: { type: string; title?: unknown; url?: string }[] }
+  const tree = proc.runSync(proc.parse('![图](assets/pic.png)')) as unknown as {
+    children: { children: { type: string; title?: unknown; url?: string }[] }[]
+  }
+  const para = tree.children[0]
   assert.equal(para.children[0].type, 'image')
   assert.equal(para.children[0].title, '')
   assert.equal(para.children[0].url, 'assets/pic.png')
   // 显式 title 保留
   const proc2 = pipeline(sw())
-  const tree2 = proc2.runSync(proc2.parse('![图](assets/pic.png "标题")'))
-  const p2 = tree2.children[0] as { children: { title?: unknown }[] }
+  const tree2 = proc2.runSync(proc2.parse('![图](assets/pic.png "标题")')) as unknown as {
+    children: { children: { title?: unknown }[] }[]
+  }
+  const p2 = tree2.children[0]
   assert.equal(p2.children[0].title, '标题')
 })

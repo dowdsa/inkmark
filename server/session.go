@@ -16,6 +16,7 @@ type AdminSessionStore interface {
 	Create(ctx context.Context, username string) (token string, expiresAt time.Time, err error)
 	Validate(ctx context.Context, token string) (username string, ok bool, err error)
 	Delete(ctx context.Context, token string) error
+	DeleteAll(ctx context.Context) error
 }
 
 type RedisSessionStore struct {
@@ -67,4 +68,23 @@ func (s *RedisSessionStore) Delete(ctx context.Context, token string) error {
 		return nil
 	}
 	return s.client.Del(ctx, adminSessionKey(token)).Err()
+}
+
+func (s *RedisSessionStore) DeleteAll(ctx context.Context) error {
+	var cursor uint64
+	for {
+		keys, next, err := s.client.Scan(ctx, cursor, "inkmark:admin:session:*", 100).Result()
+		if err != nil {
+			return err
+		}
+		if len(keys) > 0 {
+			if err := s.client.Del(ctx, keys...).Err(); err != nil {
+				return err
+			}
+		}
+		cursor = next
+		if cursor == 0 {
+			return nil
+		}
+	}
 }

@@ -10,7 +10,7 @@
  */
 import katex from 'katex'
 import katexCss from 'katex/dist/katex.css?inline'
-import { renderFenceSvg, renderMermaidSvg } from './editor/syntaxExtensions'
+import { renderFenceSvg, renderMermaidSvg } from './editor/syntaxExtensions.ts'
 
 /** 会被渲染成图的围栏语言（与编辑器里的图表 widget 一致） */
 const DIAGRAM_LANGS = ['mermaid', 'flow', 'sequence']

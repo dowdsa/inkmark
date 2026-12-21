@@ -67,7 +67,7 @@ src/types/                     本地 d.ts 覆盖（micromark-extension-mark / m
 src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要同步这里
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
 src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导入导出
-                            / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）+ 在跑的 19 个单测
+                            / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）+ 在跑的 22 个单测
 site/                       官网（React 19 + TS + Vite 黑白柔和静态站，不展示截图/录屏，闭源无仓库入口，三平台下载栏目 + Windows x64/ARM64/x86 + macOS arm64/x64 DMG + Linux AppImage/deb + 独立更新日志页 /changelog.html；SEO/GEO 预渲染 + JSON-LD + FAQ + robots/sitemap/llms.txt）：src/ 页面源码 + public/ 资源与 latest.json + dist/ 构建产物（npm run site:build）
                             + 分享图 + download/ 安装包
                             + 部署说明与待办清单（site/README.md）
@@ -107,7 +107,7 @@ npm test                          # 单测（node 内置 runner，零依赖；�
 npm run site:check                # 官网发布数据一致性检查（-- --deploy 加查部署前必须改的三处）
 npm run license:check             # 许可红线机器检查（依赖许可 + 专有资源路径/版权文本），pre-push 会自动跑
 npm run hooks:install             # 装 git 钩子（环境重置后要重跑一次；--force 才覆盖已有钩子）
-cd src-tauri && cargo test        # 19 个在跑的 Rust 单测
+cd src-tauri && cargo test        # 22 个在跑的 Rust 单测
 cd server && go test ./...       # 官网反馈后端单测（Go 1.23+，MySQL/Redis；联调见 server/README.md）
 npm run admin:build              # 构建 Go 托管的管理后台（/admin/，生成 server/admin-dist 后重新 go build）
 npm run tauri dev                 # 完整桌面端（需要 cargo 在 PATH：source ~/.cargo/env）
@@ -243,7 +243,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 
 **C. 工程性问题（不影响功能，但会骗人）**
 11. ~~**`read_dir_tree_shows_dirs_first_and_filters_unsupported` 少了 `#[test]`**~~ **已修（2026-10-12）**：
-    补上 `#[test]` 后它在跑（现在共 19 个 Rust 单测），目录树排序/过滤真正被验证了。
+    补上 `#[test]` 后它在跑（现在共 22 个 Rust 单测），目录树排序/过滤真正被验证了。
 12. **`remarkSyntax` 的 GFM 单波浪线补丁依赖 micromark 扩展的内部形状**（`syntaxRemark.ts` 里整体替换
     `text[126]` 数组槽位）：升级 `micromark-extension-gfm` 可能**静默失效**，失效后 `~2~` 会被保存成 `~~2~~`。
     **已有单测兜底**（`npm test` 的两条断言：`~2~` 必须是 text、`~~x~~` 必须仍是 delete）—— 升级依赖后跑 npm test。
@@ -265,7 +265,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     **改样式必须改后面那一份**，改前面那份会被静默覆盖。
 17. **菜单 id 要四处手工对齐**：`src-tauri/src/menu.rs` 的 `mod id` ↔ `src/App.tsx` 的 `onMenu()` ↔
     `src/shortcuts.ts` 的 `EDITOR_KEYS` ↔ `src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键表（第四份是纯文案，最容易被忘）。
-18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **107 处 `c.ok()`**（旧记录写 62/70/83/85 都过期了；
+18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **111 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
     `docs/REGRESSION.md` 与 `scripts/ui-probe/README.md` 已不再写条数，将来要写就用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）。
     **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：检查更新、侧栏拖宽、缩放、自动保存计时、
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
@@ -338,7 +338,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     「优先相对路径」只在图片位于文档目录内时生效（`../` 开头仍复制进 assets/）。
 32. **其它审计修复**：侧栏顶层过滤用 `samePath`；文件夹搜索 250ms 去抖 + 丢弃过期结果；Windows 大小写改名允许；
     PDF 导出在源码模式禁用并提示；导出 HTML 图表渲染失败保留源码；删掉死代码（printDoc/zoomLevel/matchLine/未用 SVG）。
-33. **测试**：Rust 19 个单测（含编码写回、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 25 条（含路径 UNC/大小写、图片 title 规范化）；探针 107 条（含图表开关关闭导出、待落盘图片跨标签页）。
+33. **测试**：Rust 22 个单测（含编码写回、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 31 条（含路径 UNC/大小写、图片 title 规范化）；探针 111 条（含图表开关关闭导出、待落盘图片跨标签页）。
 
 **2026-10-12 二次审计修复（pre-push / 探针 / cargo test 覆盖）**
 34. **本地图片真正能显示**：Markdown 图片保留相对 src，编辑器里经 `resolveImagePath` + `convertFileSrc` 按当前文档目录转 asset URL；启用 `assetProtocol`（scope `**`）。同时修了 remark 把无 title 图片解析成 `null`、Milkdown imageSchema 只收 string 导致整张图被丢掉的原生 bug（`normalizeImageTitles`）。
@@ -352,6 +352,14 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 39. **字数统计面板**：点右下角「N 词」展开，点击空白处或按 Esc 自动收起（判断 `wordCountRef`/`panelRef`，避免点按钮自己先被 document mousedown 关掉）；右下角字数按钮旁新增换行符切换按钮（Unix 换行符 LF / Windows 换行符 CRLF，文案同 Typora Menu.json），不在字数弹窗里；两个按钮间距 10px，悬浮提示用 `data-tip` 自定义向上弹出（不依赖原生 title 的下方气泡）。内部编辑器始终用 LF，读入时 `detectLineEnding` 记住原文件行尾并 `normalizeLineEndings`，保存/另存时 `applyLineEnding` 转换后写盘；切换行尾算脏（`savedLineEnding` 不同），多标签 stash 与崩溃快照都记录 `lineEnding`/`savedLineEnding`。
 
 40. **检查更新**：当前 `site/public/latest.json` 是 `0.1.2`，与桌面端版本一致，所以手动检查只会提示「已是最新版本（0.1.2）」，这是正常结果而非功能失效；真出新版时把清单版本/notes/url 改高即可弹更新弹窗。`checkUpdate` 现在不再把请求失败或格式错误静默吞成「已是最新」：Rust 报错/形状不对会走 errorbar；请求带时间戳绕过缓存；`showError` 对 Error 取 message 去掉 `Error: ` 前缀。
+
+**2026-12-21 全仓审计修复**
+
+41. **后端安全/校验**：限流改用 Redis Lua 原子 `INCR+EXPIRE`（脚本同时修复旧版无 TTL key）；`TRUST_PROXY=true` 优先 `X-Real-IP`、其次取 `X-Forwarded-For` 最右合法 IP（README Nginx 改为 `$remote_addr` 覆盖）；新增 `TRACK_RATE_LIMIT`（默认 120/窗口）给浏览/下载统计限流，`variant` 改为内置安装包白名单；`pageUrl` 去掉按字节截断，改为按 rune 校验 ≤512（不再 500）；MySQL 连接强制 `time_zone='+00:00'`，统计日切分用 `STATS_TIMEZONE`（默认 Asia/Shanghai）；管理员登录对未知用户也跑一次 bcrypt 防时序枚举；`ADMIN_PASSWORD` 真正变化时 `DeleteAll` 撤销旧 Redis 会话。
+42. **桌面保存可靠性**：合并 `doSave`/`saveAs` 为 `saveToPath`，写盘成功后才更新路径/基线；待落盘图片先写并确认成功，失败不算保存成功且保留 pending，实际重名路径通过 `remapPendingImagePaths` 改写；冲突弹窗/保存确认期间暂停自动保存；Pandoc 导入到已打开脏文件直接拒绝覆盖；HTML 导出内嵌本地/待落盘图片 data URL，Pandoc 导出带 `--resource-path` 并把待落盘图片落到导出目录旁。
+43. **多标签/文件/快照**：所有标签操作经 `tabQueueRef` 串行化，`stashCurrent` 在 await 前捕获 live 状态；`Ctrl+W` 与菜单一致关当前标签；文件夹重命名/移动通过 `replacePathPrefix` 同步后代标签/stash/当前路径（Rust 编码缓存同步后代 key）；快照改为 3 秒空闲 + 连续编辑最多 8 秒节流写、写前 flush 最新正文；Rust `write_file` 解析符号链接并保留原权限，`write_snapshot_file` 改临时文件+rename，`export_pandoc` 写 stdin 失败也 `wait_with_output` 回收子进程。
+44. **输入法与界面细节**：QuickOpen/重命名/查找/链接/全局快捷键检测 `isComposing`（含 `keyCode===229`），输入法确认候选不再误触发动作；大纲 `parseHeadings` 拆到 `src/outline.ts` 并支持 setext 标题、0–3 前导空格与更严格围栏；`MarkdownEditor.getMarkdown` 序列化失败不再降级成旧 `contentRef`，由调用方报错；`samePath`/`isSameOrInside` 在 Windows 风格路径下不区分大小写。
+45. **部署与测试**：server README 补齐 `CREATE` 授权提示、`TRACK_RATE_LIMIT`/`STATS_TIMEZONE`、Nginx `/admin/` 反代与覆盖 XFF；Docker 镜像改为非 root；新增 Redis 限流/会话测试、MySQL 集成测试（环境变量门控）、`pageUrl` 多字节与 IP 伪造测试，以及 Node 的 outline/IME/图片路径单测；探针新增另存为失败路径不变、脏导入拒绝覆盖、待落盘图片失败不写盘与 HTML 图片内嵌断言（111 条）。
 
 ## 7. 已知未做（别当 bug）
 

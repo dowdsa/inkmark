@@ -170,8 +170,13 @@ const LATEX_FILTERS = [{ name: 'LaTeX', extensions: ['tex'] }]
 export const PANDOC_FILTERS = { docx: DOCX_FILTERS, epub: EPUB_FILTERS, latex: LATEX_FILTERS } as const
 
 /** 导出 Word/EPUB/LaTeX：调系统 Pandoc。失败错误含 PANDOC_MISSING = 没装 pandoc */
-export function exportPandoc(format: string, target: string, markdown: string): Promise<void> {
-  return invoke('export_pandoc', { format, target, markdown })
+export function exportPandoc(
+  format: string,
+  target: string,
+  markdown: string,
+  resourceDir?: string,
+): Promise<void> {
+  return invoke('export_pandoc', { format, target, markdown, resourceDir })
 }
 
 /** 快速打开：递归列出目录下的 Markdown/文本文件（truncated=达到上限，结果不全） */

@@ -564,12 +564,8 @@ function EditorInner({
         const view = getView()
         const instance = getInstance()
         if (!view || !instance) return null
-        try {
-          const out = instance.ctx.get(serializerCtx)(view.state.doc)
-          return await (out as string | Promise<string>)
-        } catch {
-          return null
-        }
+        const out = instance.ctx.get(serializerCtx)(view.state.doc)
+        return await (out as string | Promise<string>)
       },
       exec(id) {
         const view = getView()

@@ -1,15 +1,15 @@
 # inkmark 反馈后端（Go + MySQL + Redis）
 
-官网「反馈」弹窗的后端 API：接收 Bug 反馈与整改建议，写入 MySQL，并用 Redis 做按 IP 的频率限制。纯 JSON API，不提供管理页面；管理查询走带 Token 的 `/api/admin/*`。
+官网反馈页、浏览/下载统计与管理后台的后端 API：反馈写入 MySQL，Redis 做按 IP 的频率限制与管理会话；同时托管 `/admin/` React 管理后台。
 
 ## 快速启动
 
 ```bash
-# 1. 准备库和账号（表由服务启动时自动创建，也可手动执行 migrations/001_feedback.sql）
+# 1. 准备库和账号（表由服务启动时自动创建，也可先用 root 执行 migrations/*.sql）
 docker exec -i mysql mysql -uroot -p123456 <<'SQL'
 CREATE DATABASE IF NOT EXISTS inkmark_feedback CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER IF NOT EXISTS 'feedback'@'%' IDENTIFIED BY 'change-me';
-GRANT SELECT, INSERT, UPDATE ON inkmark_feedback.* TO 'feedback'@'%';
+GRANT CREATE, SELECT, INSERT, UPDATE ON inkmark_feedback.* TO 'feedback'@'%';
 FLUSH PRIVILEGES;
 SQL
 
@@ -22,7 +22,7 @@ export ADMIN_PASSWORD='换成足够强的管理后台密码'
 go run .
 ```
 
-需要 Go 1.23+、MySQL 8+、Redis 6+。首次启动自动执行内嵌在二进制里的 `migrations/*.sql`（`CREATE TABLE IF NOT EXISTS`）。
+需要 Go 1.23+、MySQL 8+、Redis 6+。首次启动自动执行内嵌在二进制里的全部 `migrations/*.sql`（`CREATE TABLE IF NOT EXISTS`，账号需要 `CREATE` 权限；不想授予 DDL 权限时先用 root 执行这四个文件）。
 
 Docker 构建：
 
@@ -31,12 +31,14 @@ docker build -t inkmark-feedback ./server
 docker run -d --name inkmark-feedback --env-file server/.env -p 127.0.0.1:8080:8080 inkmark-feedback
 ```
 
+如果 MySQL/Redis 跑在宿主机，容器里的 `127.0.0.1` 指向容器自己：把 `.env` 里的主机改成 `host.docker.internal`（或给容器加 `--network host`，Linux 上也可用宿主机网关地址）。镜像以非 root 用户运行。
+
 ## 环境变量
 
 | 变量 | 必填 | 默认 | 说明 |
 | --- | --- | --- | --- |
 | `FEEDBACK_ADDR` | 否 | `:8080` | 监听地址 |
-| `MYSQL_DSN` | 是 | - | `user:pass@tcp(host:3306)/inkmark_feedback?parseTime=true&charset=utf8mb4&loc=UTC`；`parseTime` 缺失会自动补 |
+| `MYSQL_DSN` | 是 | - | `user:pass@tcp(host:3306)/inkmark_feedback?parseTime=true&charset=utf8mb4&loc=UTC`；`parseTime` 缺失会自动补，连接会话时区自动设为 UTC |
 | `REDIS_ADDR` | 否 | `127.0.0.1:6379` | Redis 地址 |
 | `REDIS_PASSWORD` | 否 | 空 | Redis 密码 |
 | `REDIS_DB` | 否 | `0` | Redis DB |
@@ -46,9 +48,11 @@ docker run -d --name inkmark-feedback --env-file server/.env -p 127.0.0.1:8080:8
 | `ADMIN_LOGIN_LIMIT` | 否 | `10` | 每 IP 在登录窗口内最多尝试次数 |
 | `ADMIN_LOGIN_WINDOW_SECONDS` | 否 | `900` | 登录限流窗口（秒） |
 | `ALLOWED_ORIGINS` | 否 | `https://inkmark.lhaox.com,http://localhost:5173,http://127.0.0.1:5173` | 允许跨域的来源，逗号分隔 |
-| `RATE_LIMIT` | 否 | `5` | 每 IP 每个窗口最多提交条数 |
-| `RATE_WINDOW_SECONDS` | 否 | `3600` | 频率限制窗口（秒） |
-| `TRUST_PROXY` | 否 | `false` | 在反向代理后设为 `true`，按 `X-Forwarded-For` / `X-Real-IP` 取客户端 IP |
+| `RATE_LIMIT` | 否 | `5` | 每 IP 每个窗口最多提交反馈条数 |
+| `TRACK_RATE_LIMIT` | 否 | `120` | 每 IP 每个窗口最多调用浏览/下载统计次数 |
+| `RATE_WINDOW_SECONDS` | 否 | `3600` | 反馈/统计频率限制窗口（秒） |
+| `STATS_TIMEZONE` | 否 | `Asia/Shanghai` | 统计“今日”与按天趋势使用的业务时区；需要系统 tzdata |
+| `TRUST_PROXY` | 否 | `false` | 在反向代理后设为 `true`；优先采信 `X-Real-IP`，其次取 `X-Forwarded-For` 最右侧的合法 IP |
 
 Redis 不可用时提交会放行（fail-open）并记日志，避免因为限流组件故障丢失真实反馈。频率限制键是 `inkmark:feedback:rate:<sha256(ip)>`，不保存原始 IP。
 
@@ -80,11 +84,11 @@ Redis 不可用时提交会放行（fail-open）并记日志，避免因为限�
 
 ### `POST /api/track/pageview`
 
-官网页面浏览统计，JSON `{"path":"/"}`，仅接受 `/`、`/changelog.html`、`/feedback.html`（`/index.html` 归一化为 `/`）；成功 `204`。按天累加写入 MySQL `page_views` 表，不记录 IP 或用户标识。
+官网页面浏览统计，JSON `{"path":"/"}`，仅接受 `/`、`/changelog.html`、`/feedback.html`（`/index.html` 归一化为 `/`）；成功 `204`，超频 `429`。按天累加写入 MySQL `page_views` 表，不记录 IP 或用户标识。
 
 ### `POST /api/track/download`
 
-安装包下载点击统计，JSON `{"platform":"windows","variant":"x64"}`；platform 限 `windows`/`macos`/`linux`，variant 限字母数字与 `-_.`；成功 `204`。按天写入 MySQL `downloads` 表，官网页面的下载链接点击时由前端发送。
+安装包下载点击统计，JSON `{"platform":"windows","variant":"x64"}`；platform 限 `windows`/`macos`/`linux`，variant 限内置安装包类型（如 `x64`、`arm64`、`x86`、`mac-arm64`、`mac-x64`、`appimage`、`deb`、`default`）；成功 `204`，超频 `429`。按天写入 MySQL `downloads` 表，官网页面的下载链接点击时由前端发送。
 
 ### `GET /api/admin/stats?days=7`
 
@@ -143,16 +147,23 @@ server {
     proxy_pass http://127.0.0.1:8080;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For $remote_addr;
+  }
+
+  location /admin/ {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
   }
 
   location / { try_files $uri $uri/ /index.html; }
 }
 ```
 
-后端环境变量设 `TRUST_PROXY=true`，并确保 `ALLOWED_ORIGINS` 含 `https://inkmark.lhaox.com`。如果前端部署在别的域名/静态托管，把 `site/src/config.ts` 的 `FEEDBACK_API` 改成完整后端地址，并把该来源加入 `ALLOWED_ORIGINS`。
+后端环境变量设 `TRUST_PROXY=true`，并确保 `ALLOWED_ORIGINS` 含 `https://inkmark.lhaox.com`。如果前端部署在别的域名/静态托管，把 `site/src/config.ts` 的 `FEEDBACK_API` 改成完整后端地址，并把该来源加入 `ALLOWED_ORIGINS`。Nginx 要用 `$remote_addr` 覆盖 `X-Forwarded-For`，不要用 `$proxy_add_x_forwarded_for` 追加客户端可控的头。
 
-查看反馈目前直接查接口或 MySQL：
+查看反馈可在管理后台 `/admin/`，也可直接查接口或 MySQL：
 
 ```bash
 mysql -ufeedback -p inkmark_feedback -e "SELECT id,kind,title,status,created_at FROM feedbacks ORDER BY id DESC LIMIT 20"
@@ -164,4 +175,4 @@ mysql -ufeedback -p inkmark_feedback -e "SELECT id,kind,title,status,created_at 
 cd server && go test ./...
 ```
 
-单元测试用内存假存储/假限流器覆盖提交、校验、蜜罐、限流、失败放行、CORS、管理鉴权与状态更新；MySQL/Redis 联调可直接按「快速启动」起服务后 `curl /healthz` 与 `POST /api/feedback`。
+单元测试用内存假存储/假限流器覆盖提交、校验（含多字节 `pageUrl`）、蜜罐、限流、失败放行、CORS、管理鉴权、IP 解析与状态更新。Redis 限流/会话测试默认尝试本机 `127.0.0.1:6379`，连不上自动跳过（可用 `INKMARK_TEST_REDIS_ADDR` 指定）；MySQL 统计读写集成测试在设置 `INKMARK_TEST_MYSQL_DSN` 时运行（使用临时表，不清理业务表）。

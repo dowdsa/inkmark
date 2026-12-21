@@ -49,13 +49,21 @@ type API struct {
 	store          FeedbackStore
 	analytics      AnalyticsStore
 	limiter        RateLimiter
+	trackLimiter   RateLimiter
 	loginLimiter   RateLimiter
 	users          AdminUserStore
 	sessions       AdminSessionStore
 	allowedOrigins map[string]bool
 	trustProxy     bool
+	statsLocation  *time.Location
 	health         func(ctx context.Context) error
 }
+
+// 仿真耗时与未知用户名一致的 bcrypt 计算，避免登录接口泄漏账号是否存在。
+var dummyPasswordHash = func() []byte {
+	hash, _ := bcrypt.GenerateFromPassword([]byte("inkmark-dummy-password"), bcrypt.DefaultCost)
+	return hash
+}()
 
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -193,7 +201,10 @@ func (a *API) handleTrackPageview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "页面路径不正确")
 		return
 	}
-	day := time.Now().UTC().Format("2006-01-02")
+	if !a.allowTrack(w, r) {
+		return
+	}
+	day := a.today().Format("2006-01-02")
 	if err := a.analytics.AddPageView(r.Context(), day, path); err != nil {
 		log.Printf("add pageview failed: %v", err)
 		writeError(w, http.StatusInternalServerError, "统计写入失败")
@@ -220,11 +231,14 @@ func (a *API) handleTrackDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	platform := strings.TrimSpace(strings.ToLower(req.Platform))
 	variant := strings.TrimSpace(req.Variant)
-	if !validPlatforms[platform] || !validVariant(variant) {
+	if !validPlatforms[platform] || !validVariant(platform, variant) {
 		writeError(w, http.StatusBadRequest, "下载信息不正确")
 		return
 	}
-	day := time.Now().UTC().Format("2006-01-02")
+	if !a.allowTrack(w, r) {
+		return
+	}
+	day := a.today().Format("2006-01-02")
 	if err := a.analytics.AddDownload(r.Context(), day, platform, variant); err != nil {
 		log.Printf("add download failed: %v", err)
 		writeError(w, http.StatusInternalServerError, "统计写入失败")
@@ -250,7 +264,7 @@ func (a *API) handleAdminStats(w http.ResponseWriter, r *http.Request) {
 		}
 		days = n
 	}
-	today := time.Now().UTC()
+	today := a.today()
 	stats, err := a.analytics.GetAnalyticsStats(r.Context(), today, days)
 	if err != nil {
 		log.Printf("get analytics stats failed: %v", err)
@@ -285,6 +299,34 @@ func (a *API) handleAdminStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, stats)
 }
 
+func (a *API) today() time.Time {
+	if a.statsLocation != nil {
+		return time.Now().In(a.statsLocation)
+	}
+	return time.Now().UTC()
+}
+
+func (a *API) allowTrack(w http.ResponseWriter, r *http.Request) bool {
+	if a.trackLimiter == nil {
+		return true
+	}
+	allowed, retryAfter, err := a.trackLimiter.Allow(r.Context(), "track:"+clientIP(r, a.trustProxy))
+	if err != nil {
+		log.Printf("track rate limiter unavailable: %v", err)
+		return true
+	}
+	if allowed {
+		return true
+	}
+	seconds := int(retryAfter.Seconds())
+	if seconds < 1 {
+		seconds = 1
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(seconds))
+	writeError(w, http.StatusTooManyRequests, "请求过于频繁，请稍后再试")
+	return false
+}
+
 func platformRank(platform string) int {
 	switch platform {
 	case "windows":
@@ -317,17 +359,14 @@ var validPlatforms = map[string]bool{
 	"linux":   true,
 }
 
-func validVariant(variant string) bool {
-	if len(variant) == 0 || len(variant) > 64 {
-		return false
-	}
-	for _, r := range variant {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' {
-			continue
-		}
-		return false
-	}
-	return true
+var validPlatformVariants = map[string]map[string]bool{
+	"windows": {"x64": true, "arm64": true, "x86": true, "default": true},
+	"macos":   {"mac-arm64": true, "mac-x64": true, "default": true},
+	"linux":   {"appimage": true, "deb": true, "default": true},
+}
+
+func validVariant(platform, variant string) bool {
+	return validPlatformVariants[platform][variant]
 }
 
 func (a *API) adminAuthorized(w http.ResponseWriter, r *http.Request) bool {
@@ -391,6 +430,7 @@ func (a *API) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "登录失败，请稍后再试")
 			return
 		}
+		_ = bcrypt.CompareHashAndPassword(dummyPasswordHash, []byte(req.Password))
 		writeError(w, http.StatusUnauthorized, "用户名或密码不正确")
 		return
 	}
@@ -530,7 +570,7 @@ func validateFeedback(req FeedbackRequest) (NewFeedback, error) {
 	if utf8.RuneCountInString(platform) > 32 {
 		return NewFeedback{}, errors.New("平台信息不能超过 32 个字")
 	}
-	pageURL := normalizePageURL(req.PageURL)
+	pageURL := strings.TrimSpace(req.PageURL)
 	if utf8.RuneCountInString(pageURL) > 512 {
 		return NewFeedback{}, errors.New("来源页面地址过长")
 	}
@@ -545,19 +585,37 @@ func validateFeedback(req FeedbackRequest) (NewFeedback, error) {
 	}, nil
 }
 
+func parseClientIP(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if host, _, err := net.SplitHostPort(raw); err == nil {
+		raw = host
+	}
+	if ip := net.ParseIP(raw); ip != nil {
+		return ip.String()
+	}
+	return ""
+}
+
 func clientIP(r *http.Request, trustProxy bool) string {
 	if trustProxy {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			if first := strings.TrimSpace(strings.Split(xff, ",")[0]); first != "" {
-				return first
-			}
-		}
-		if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); realIP != "" {
+		// Nginx 的 X-Real-IP 由 $remote_addr 覆盖写入，最可信。
+		if realIP := parseClientIP(r.Header.Get("X-Real-IP")); realIP != "" {
 			return realIP
 		}
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			parts := strings.Split(xff, ",")
+			// 取最右侧地址（代理追加的真实来源）；客户端伪造的左侧地址不采信。
+			for i := len(parts) - 1; i >= 0; i-- {
+				if ip := parseClientIP(parts[i]); ip != "" {
+					return ip
+				}
+			}
+		}
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil {
+	if host := parseClientIP(r.RemoteAddr); host != "" {
 		return host
 	}
 	return r.RemoteAddr

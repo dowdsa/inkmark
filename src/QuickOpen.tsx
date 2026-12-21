@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { basename, dirname, relativePath } from './paths.ts'
+import { isImeComposing } from './ime.ts'
 
 /**
  * 快速打开（Ctrl+P）：Typora 的 Open Quickly。
@@ -108,6 +109,7 @@ export function QuickOpen({ files, truncated, root, onOpen, onClose }: QuickOpen
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
+            if (isImeComposing(e)) return
             if (e.key === 'Escape') {
               e.stopPropagation()
               onClose()

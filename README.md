@@ -48,14 +48,14 @@ npm run probe              # 无头 Chromium 里的界面行为自查（条数�
 npm test                   # 解析层单测（node 内置 runner，零依赖）
 npm run license:check      # 许可红线：依赖许可 + 专有资源路径 + 版权文本
 npx tsc --noEmit           # 前端类型检查
-cd src-tauri && cargo test # 19 个在跑的 Rust 单测
+cd src-tauri && cargo test # 22 个在跑的 Rust 单测
 npm run build:win          # 交叉编译 Windows 三架构安装包（x64/ARM64/x86）→ 自动投递到 G:\
 npm run build:win:x64      # 只构建 x64
 npm run build:win:arm64    # 只构建 ARM64
 npm run build:win:x86      # 只构建 x86（32 位）
 npm run build:linux        # 构建 Linux x64（deb + AppImage）
 npm run build:mac          # 构建 macOS（arm64 + x64，需 macOS 主机；CI 用 .github/workflows/build-macos.yml）
-cd server && go test ./... # 官网反馈后端单测（Go 1.23+，MySQL/Redis）
+cd server && go test ./... # 官网反馈后端单测（Go 1.23+；Redis/MySQL 集成测试可用 INKMARK_TEST_REDIS_ADDR / INKMARK_TEST_MYSQL_DSN 开启）
 ```
 
 ## 官网

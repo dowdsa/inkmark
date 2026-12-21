@@ -141,13 +141,13 @@ sudo apt update && sudo apt install -y \
 1. **人工验收**：按 `docs/REGRESSION.md` 跑一遍 —— 重点是**中文 IME**（PRD 最高优先级，Agent 代不了）
    和 Windows 上原生菜单/主题/导出的实际观感。
    （2026-10-12 核对：那张表 **63 项未勾、0 项已勾**，也就是说「功能补齐完成」这句话说的是写完，不是验过）
-2. **A 档 bug 先修**：
+2. **A 档 bug + 2026-12-21 全仓审计**：均已修复；新增服务端 Redis/MySQL 测试、Rust 符号链接/权限/快照原子写测试、Node 工具单测与 4 条探针回归断言（详见 `AGENTS.md` 第 41–45 条）
    - [x] ~~Windows 路径分隔符让侧栏守卫失效（6.5.1）~~ **已修（2026-10-12）**，而且查出比记录更严重的真相：
      根因是 `paths.ts` 的 `dirname()` 把返回值统一成 `/`，而后端返回原生 `\` →
      **Windows 上侧栏文件树顶层本来就是空的**（不只是拖拽守卫失效）。比较一律走 `samePath`、
-     拼接走 `joinPath`，回归锁在 `test/path-separators.test.ts`（12 个新用例，npm test 共 21 条）
-   - [ ] `write_file` 固定临时名（6.5.2）
-   - [ ] `lib.rs:530` 那个没挂 `#[test]`、从来没跑过的测试（6.5.11）
+     拼接走 `joinPath`，回归锁在 `test/path-separators.test.ts`
+   - [x] ~~`write_file` 固定临时名（6.5.2）~~（已改唯一临时名 + 符号链接/权限保留）
+   - [x] ~~`lib.rs:530` 那个没挂 `#[test]`、从来没跑过的测试（6.5.11）~~
 3. ~~**大文档性能**~~：已修（2026-10-10），746KB 实测 3922ms/键 → ~220ms/键，细节见 TECH_STACK 3.2。
    剩余 ~200ms 是 ProseMirror 核心 O(顶层块数) 的 ViewDesc 更新，要再快得做 block 级懒加载（未动）
 4. ~~偏好设置里仍标「未实现」的项~~：第一批已做（2026-10-10）：拼写检查、图像「优先使用相对路径」、
@@ -183,15 +183,15 @@ sudo apt update && sudo apt install -y \
 ## 3. 测试策略
 
 - ~~无正式单测要求（自用项目）~~（2026-10-12 更新：现在有三层，跑法见 `AGENTS.md` 第 4 节）：
-  - `npm test` —— 解析层/路径单测 25 条（node 内置 runner，零依赖；锁 GFM 单波浪线补丁、扩展语法 round-trip、路径 UNC/大小写与图片 title）
-  - `cd src-tauri && cargo test` —— 在跑的 19 条
+  - `npm test` —— 解析层/路径/工具单测 31 条（node 内置 runner，零依赖；锁 GFM 单波浪线补丁、扩展语法 round-trip、路径 UNC/大小写/文件夹路径替换、大纲 setext/缩进、IME 组合、图片路径重映射）
+  - `cd src-tauri && cargo test` —— 在跑的 22 条
   - `npm run probe` —— 无头 Chromium 里的界面自查（条数用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）
   - **但没有 CI**：以上全靠人想起来才跑（见 6.5.23）
 - 以下必须手动回归：
   - 每次升级 Milkdown/ProseMirror 版本后跑一遍 IME 回归清单
   - 保存流程用「kill -9 模拟崩溃」验证 tmp+rename 原子性
 - 勾选式回归清单在 `docs/REGRESSION.md`，改完东西按它跑一遍
-- 机器能跑的：`cd src-tauri && cargo test`（19 个单测）+ `npx tsc --noEmit` + `npm run build` + `npm test`（25 条）+ `npm run probe`（107 条）
+- 机器能跑的：`cd src-tauri && cargo test`（22 个单测）+ `npx tsc --noEmit` + `npm run build` + `npm test`（31 条）+ `npm run probe`（111 条）
 
 ## 4. 风险与应对
 

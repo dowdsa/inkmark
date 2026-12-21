@@ -1,5 +1,5 @@
-import { PLATFORMS, RELEASE } from './config'
-import { FAQ_ITEMS } from './faq'
+import { PLATFORMS, RELEASE } from './config.ts'
+import { FAQ_ITEMS } from './faq.ts'
 
 const HOME = 'https://inkmark.lhaox.com/'
 

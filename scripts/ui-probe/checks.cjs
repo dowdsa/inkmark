@@ -85,7 +85,7 @@ const { openApp, checker } = require('./harness.cjs')
     })
     c.ok('大纲跳转：点击最后一项后正文滚动（scrollTop>0）',
       outlineJump.items > 0 && outlineJump.scrollTop > 0,
-      'items=' + outlineJump.items + ' scrollTop=' + outlineJump.scrollTop)
+      `items=${outlineJump.items} scrollTop=${outlineJump.scrollTop}`)
 
     await app.menu('preferences')
     c.ok('菜单「偏好设置」→ 弹窗', await app.has('.panel-modal'))
@@ -433,7 +433,7 @@ const { openApp, checker } = require('./harness.cjs')
       treeNodes = await app.count('.file-tree-node')
       if (!treeNodes) await page.evaluate(() => document.querySelector('#info-panel-tab-file')?.click())
     }
-    c.ok('打开文件夹后文件树渲染', treeNodes >= 3, 'treeNodes=' + treeNodes + ' tab=' + (await page.evaluate(() => document.querySelector('.info-panel-tab.active')?.textContent)))
+    c.ok('打开文件夹后文件树渲染', treeNodes >= 3, `treeNodes=${treeNodes} tab=${await page.evaluate(() => document.querySelector('.info-panel-tab.active')?.textContent)}`)
 
     await page.evaluate(() => (window.__calls.length = 0))
     await page.dispatchEvent('.file-tree-node[data-path="/tmp/folder/todo.md"] .file-node-content', 'contextmenu')
@@ -641,10 +641,117 @@ const { openApp, checker } = require('./harness.cjs')
       pm.focus()
       return getComputedStyle(pm).outlineStyle
     })
-    c.ok('编辑器获焦后无默认 focus ring（outline: none）', writeOutline === 'none', 'outlineStyle=' + writeOutline)
+    c.ok('编辑器获焦后无默认 focus ring（outline: none）', writeOutline === 'none', `outlineStyle=${writeOutline}`)
 
     // ⑦ 没有未预期的运行时报错
     c.ok('无 pageerror', app.realErrors().length === 0, app.realErrors().slice(0, 2).join(' | '))
+
+    // ⑦a-2 保存/导入/图片失败路径（审计修复回归锁）
+    const flow = await openApp({ chromium })
+    try {
+      const fp = flow.page
+      await flow.loadDemo()
+      await fp.evaluate(() => {
+        window.__savePath = '/tmp/fail-save.md'
+        window.__failWritePath = '/tmp/fail-save.md'
+        window.__calls.length = 0
+      })
+      await flow.menu('save-as')
+      await fp.waitForTimeout(400)
+      const saveErr = await fp.evaluate(() => document.querySelector('.errorbar')?.textContent ?? '')
+      await fp.evaluate(() => { window.__calls.length = 0 })
+      await flow.menu('save')
+      await fp.waitForTimeout(400)
+      const savePath = await fp.evaluate(() =>
+        window.__calls.filter((c) => c[0] === 'write_file').map((c) => c[1].path).pop() ?? '')
+      c.ok(
+        '另存为失败后路径不被改坏，Ctrl+S 仍写回原文件',
+        saveErr.includes('失败') && savePath.startsWith('/tmp/demo-'),
+        JSON.stringify({ saveErr, savePath }),
+      )
+    } finally {
+      await flow.close()
+    }
+
+    const imp = await openApp({ chromium })
+    try {
+      const ip = imp.page
+      await imp.loadDemo()
+      const target = await ip.evaluate(() => {
+        const c = [...window.__calls].toReversed().find((x) => x[0] === 'read_file')
+        return c?.[1]?.path ?? ''
+      })
+      await ip.click('#write .ProseMirror')
+      await ip.keyboard.type('未保存内容ABC')
+      await ip.waitForTimeout(500)
+      await ip.evaluate((t) => {
+        window.__calls.length = 0
+        window.__savePath = t
+        window.__dialogPath = '/tmp/source.docx'
+      }, target)
+      await imp.menu('import-docx')
+      await ip.waitForTimeout(600)
+      const importState = await ip.evaluate(() => ({
+        text: document.querySelector('#write')?.innerText ?? '',
+        err: document.querySelector('.errorbar')?.textContent ?? '',
+        writes: window.__calls.filter((c) => c[0] === 'write_file').length,
+      }))
+      c.ok(
+        '导入到已打开且未保存的文件：拒绝覆盖并保留本地修改',
+        importState.err.includes('未保存修改') &&
+          importState.text.includes('未保存内容ABC') &&
+          importState.writes === 0,
+        JSON.stringify(importState).slice(0, 180),
+      )
+    } finally {
+      await imp.close()
+    }
+
+    const imgFlow = await openApp({ chromium })
+    try {
+      const ip = imgFlow.page
+      await ip.evaluate(() => {
+        window.__dialogPath = '/tmp/pic.png'
+        window.__savePath = '/tmp/img-fail.md'
+        window.__failSaveImage = true
+        window.__calls.length = 0
+      })
+      await imgFlow.menu('image')
+      await ip.waitForTimeout(500)
+      await imgFlow.menu('save')
+      await ip.waitForTimeout(500)
+      const failed = await ip.evaluate(() => ({
+        writes: window.__calls.filter((c) => c[0] === 'write_file').length,
+        err: document.querySelector('.errorbar')?.textContent ?? '',
+      }))
+      await ip.evaluate(() => {
+        window.__failSaveImage = false
+        window.__calls.length = 0
+      })
+      await imgFlow.menu('save')
+      await ip.waitForTimeout(500)
+      const retried = await ip.evaluate(() => ({
+        writes: window.__calls.filter((c) => c[0] === 'write_file').length,
+        imgCalls: window.__calls.filter((c) => c[0] === 'save_image').length,
+      }))
+      await ip.evaluate(() => { window.__calls.length = 0 })
+      await imgFlow.menu('export-html')
+      await ip.waitForTimeout(800)
+      const html = await ip.evaluate(() =>
+        window.__calls.filter((c) => c[0] === 'write_file').map((c) => String(c[1].content)).pop() ?? '')
+      c.ok(
+        '待落盘图片写失败时文档不算保存成功，重试后才写盘',
+        failed.writes === 0 && failed.err.includes('图片') && retried.writes === 1 && retried.imgCalls >= 1,
+        JSON.stringify({ failed, retried }),
+      )
+      c.ok(
+        '导出 HTML 把本地图片内嵌为 data URL',
+        html.includes('data:image/png;base64,aGVsbG8='),
+        html.slice(0, 120),
+      )
+    } finally {
+      await imgFlow.close()
+    }
 
     // ⑦aa 相对图片路径守卫：文档目录外的图片必须复制进 assets/，不能插 ../ 相对路径
     await app.loadDemo()
