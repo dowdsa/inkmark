@@ -109,11 +109,16 @@ export default function FeedbackPage() {
             <form className="feedback-form" onSubmit={handleSubmit}>
               <div className="feedback-field">
                 <label htmlFor="fb-kind">反馈类型</label>
-                <select id="fb-kind" value={kind} onChange={(event) => setKind(event.target.value)}>
-                  <option value="bug">Bug 反馈</option>
-                  <option value="suggestion">整改建议</option>
-                  <option value="other">其他</option>
-                </select>
+                <div className="feedback-select">
+                  <select id="fb-kind" value={kind} onChange={(event) => setKind(event.target.value)}>
+                    <option value="bug">Bug 反馈</option>
+                    <option value="suggestion">整改建议</option>
+                    <option value="other">其他</option>
+                  </select>
+                  <svg className="feedback-select-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </div>
               </div>
               <div className="feedback-field">
                 <label htmlFor="fb-title">
@@ -160,13 +165,18 @@ export default function FeedbackPage() {
                 </div>
                 <div className="feedback-field">
                   <label htmlFor="fb-platform">使用平台</label>
-                  <select id="fb-platform" value={platform} onChange={(event) => setPlatform(event.target.value)}>
-                    <option value="">未选择</option>
-                    <option value="windows">Windows</option>
-                    <option value="macos">macOS</option>
-                    <option value="linux">Linux</option>
-                    <option value="other">其他</option>
-                  </select>
+                  <div className="feedback-select">
+                    <select id="fb-platform" value={platform} onChange={(event) => setPlatform(event.target.value)}>
+                      <option value="">未选择</option>
+                      <option value="windows">Windows</option>
+                      <option value="macos">macOS</option>
+                      <option value="linux">Linux</option>
+                      <option value="other">其他</option>
+                    </select>
+                    <svg className="feedback-select-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </div>
                 </div>
               </div>
               <div className="feedback-field">

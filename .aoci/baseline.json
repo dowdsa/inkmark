@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-12-19T16:41:56Z",
-  "updated_at": "2026-12-21T16:16:01Z",
+  "updated_at": "2026-12-21T16:19:42Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -41,9 +41,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "446fd99c9f20f000e3433ef03324b0ad6307d8ac0cd416d9bb60295ce061bb90",
-      "size": 41074,
-      "normalized_sha256": "446fd99c9f20f000e3433ef03324b0ad6307d8ac0cd416d9bb60295ce061bb90"
+      "sha256": "932e01c72046d204cd79ce585bb3fd93d8c0829bd78e6ab6b06448d9cc46a516",
+      "size": 41132,
+      "normalized_sha256": "932e01c72046d204cd79ce585bb3fd93d8c0829bd78e6ab6b06448d9cc46a516"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -380,9 +380,9 @@
     },
     "site/src/FeedbackPage.tsx": {
       "role": "index",
-      "sha256": "e1bdd9cff8e0e43ae0ca5f5c80b0ea4745c6b14ae702e349be2f82de948db20b",
-      "size": 7908,
-      "normalized_sha256": "e1bdd9cff8e0e43ae0ca5f5c80b0ea4745c6b14ae702e349be2f82de948db20b"
+      "sha256": "f40fe4fa4fb73c726f8bbcb1ab86ba4d5597f6bb7fd92504dda66b5fd05620b2",
+      "size": 8612,
+      "normalized_sha256": "f40fe4fa4fb73c726f8bbcb1ab86ba4d5597f6bb7fd92504dda66b5fd05620b2"
     },
     "site/src/changelog.ts": {
       "role": "index",
@@ -434,9 +434,9 @@
     },
     "site/src/styles.css": {
       "role": "index",
-      "sha256": "1d1ea67856357f551be8cb5b694c275395f779c9e56a8355dfab5847b9baeec5",
-      "size": 29076,
-      "normalized_sha256": "1d1ea67856357f551be8cb5b694c275395f779c9e56a8355dfab5847b9baeec5"
+      "sha256": "d00bacc48aed61aebd07748e2c6ad3ae5c737ba7d04a982d8817757d648f1e1e",
+      "size": 29506,
+      "normalized_sha256": "d00bacc48aed61aebd07748e2c6ad3ae5c737ba7d04a982d8817757d648f1e1e"
     },
     "site/tsconfig.json": {
       "role": "index",
