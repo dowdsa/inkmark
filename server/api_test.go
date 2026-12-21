@@ -1,0 +1,260 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+type fakeStore struct {
+	created        []NewFeedback
+	nextID         int64
+	items          []Feedback
+	total          int64
+	listStatus     string
+	listLimit      int
+	listOffset     int
+	updateOK       bool
+	updateID       int64
+	updateToStatus string
+}
+
+func (f *fakeStore) Create(_ context.Context, input NewFeedback) (int64, error) {
+	f.created = append(f.created, input)
+	if f.nextID == 0 {
+		f.nextID = 1
+	}
+	return f.nextID, nil
+}
+
+func (f *fakeStore) List(_ context.Context, status string, limit, offset int) ([]Feedback, int64, error) {
+	f.listStatus, f.listLimit, f.listOffset = status, limit, offset
+	return f.items, f.total, nil
+}
+
+func (f *fakeStore) UpdateStatus(_ context.Context, id int64, status string) (bool, error) {
+	f.updateID, f.updateToStatus = id, status
+	return f.updateOK, nil
+}
+
+type fakeLimiter struct {
+	allowed    bool
+	retryAfter time.Duration
+	err        error
+	calls      int
+	lastKey    string
+}
+
+func (f *fakeLimiter) Allow(_ context.Context, key string) (bool, time.Duration, error) {
+	f.calls++
+	f.lastKey = key
+	return f.allowed, f.retryAfter, f.err
+}
+
+func newTestAPI(store FeedbackStore, limiter RateLimiter, token string) *API {
+	return &API{
+		store:          store,
+		limiter:        limiter,
+		adminToken:     token,
+		allowedOrigins: map[string]bool{"https://inkmark.lhaox.com": true},
+	}
+}
+
+func doRequest(api *API, method, path, body, origin, auth string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if origin != "" {
+		req.Header.Set("Origin", origin)
+	}
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	rec := httptest.NewRecorder()
+	api.Handler().ServeHTTP(rec, req)
+	return rec
+}
+
+func TestCreateFeedbackSuccess(t *testing.T) {
+	store := &fakeStore{nextID: 42}
+	limiter := &fakeLimiter{allowed: true}
+	api := newTestAPI(store, limiter, "")
+	body := `{"kind":"bug","title":"  保存后丢字  ","content":"  输入后切标签再保存，最后几个字没了  ","contact":"me@example.com","appVersion":"0.1.2","platform":"windows","pageUrl":"https://inkmark.lhaox.com/","website":""}`
+	rec := doRequest(api, http.MethodPost, "/api/feedback", body, "https://inkmark.lhaox.com", "")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp["ok"] != true || resp["id"].(float64) != 42 {
+		t.Fatalf("unexpected response: %v", resp)
+	}
+	if len(store.created) != 1 {
+		t.Fatalf("created = %d", len(store.created))
+	}
+	got := store.created[0]
+	if got.Title != "保存后丢字" || got.Content != "输入后切标签再保存，最后几个字没了" || got.Kind != "bug" {
+		t.Fatalf("unexpected stored feedback: %+v", got)
+	}
+	if limiter.calls != 1 || limiter.lastKey != "192.0.2.1" {
+		t.Fatalf("limiter calls=%d key=%q", limiter.calls, limiter.lastKey)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "https://inkmark.lhaox.com" {
+		t.Fatalf("CORS header = %q", got)
+	}
+}
+
+func TestCreateFeedbackHoneypotIgnored(t *testing.T) {
+	store := &fakeStore{}
+	limiter := &fakeLimiter{allowed: true}
+	api := newTestAPI(store, limiter, "")
+	rec := doRequest(api, http.MethodPost, "/api/feedback", `{"kind":"bug","title":"spam","content":"spam content","website":"http://spam.example"}`, "", "")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if len(store.created) != 0 || limiter.calls != 0 {
+		t.Fatalf("honeypot should not store or consume rate limit; created=%d calls=%d", len(store.created), limiter.calls)
+	}
+}
+
+func TestCreateFeedbackValidation(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+	}{
+		{"invalid json", `{"kind":`},
+		{"unknown field", `{"kind":"bug","title":"hello","content":"content","extra":"x"}`},
+		{"bad kind", `{"kind":"question","title":"hello","content":"content"}`},
+		{"short title", `{"kind":"bug","title":"a","content":"content"}`},
+		{"short content", `{"kind":"bug","title":"hello","content":"1234"}`},
+		{"long contact", `{"kind":"bug","title":"hello","content":"content","contact":"` + strings.Repeat("a", 201) + `"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &fakeStore{}
+			limiter := &fakeLimiter{allowed: true}
+			api := newTestAPI(store, limiter, "")
+			rec := doRequest(api, http.MethodPost, "/api/feedback", tc.body, "", "")
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+			}
+			if len(store.created) != 0 || limiter.calls != 0 {
+				t.Fatalf("validation failure should not store or touch limiter")
+			}
+		})
+	}
+}
+
+func TestCreateFeedbackRateLimited(t *testing.T) {
+	store := &fakeStore{}
+	limiter := &fakeLimiter{allowed: false, retryAfter: 90 * time.Second}
+	api := newTestAPI(store, limiter, "")
+	rec := doRequest(api, http.MethodPost, "/api/feedback", `{"kind":"suggestion","title":"增加导出","content":"希望增加更多导出选项"}`, "", "")
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Retry-After"); got != "90" {
+		t.Fatalf("Retry-After = %q", got)
+	}
+	if len(store.created) != 0 {
+		t.Fatalf("rate limited request should not store")
+	}
+}
+
+func TestCreateFeedbackLimiterErrorFailsOpen(t *testing.T) {
+	store := &fakeStore{nextID: 7}
+	limiter := &fakeLimiter{allowed: true, err: errors.New("redis down")}
+	api := newTestAPI(store, limiter, "")
+	rec := doRequest(api, http.MethodPost, "/api/feedback", `{"kind":"other","title":"测试","content":"测试反馈内容"}`, "", "")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if len(store.created) != 1 {
+		t.Fatalf("created = %d", len(store.created))
+	}
+}
+
+func TestAdminListAuthAndQuery(t *testing.T) {
+	store := &fakeStore{
+		items: []Feedback{{ID: 1, Kind: "bug", Title: "标题", Content: "内容", Status: "new"}},
+		total: 1,
+	}
+	api := newTestAPI(store, &fakeLimiter{allowed: true}, "secret-token")
+
+	if rec := doRequest(api, http.MethodGet, "/api/admin/feedbacks", "", "", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("no auth status = %d", rec.Code)
+	}
+	if rec := doRequest(api, http.MethodGet, "/api/admin/feedbacks", "", "", "Bearer wrong"); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong auth status = %d", rec.Code)
+	}
+	rec := doRequest(api, http.MethodGet, "/api/admin/feedbacks?status=new&limit=10&offset=5", "", "", "Bearer secret-token")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if store.listStatus != "new" || store.listLimit != 10 || store.listOffset != 5 {
+		t.Fatalf("list args = %q %d %d", store.listStatus, store.listLimit, store.listOffset)
+	}
+	if rec := doRequest(api, http.MethodGet, "/api/admin/feedbacks?limit=999", "", "", "Bearer secret-token"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad limit status = %d", rec.Code)
+	}
+	if rec := doRequest(api, http.MethodGet, "/api/admin/feedbacks?status=bad", "", "", "Bearer secret-token"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad status status = %d", rec.Code)
+	}
+
+	disabled := newTestAPI(store, &fakeLimiter{allowed: true}, "")
+	if rec := doRequest(disabled, http.MethodGet, "/api/admin/feedbacks", "", "", "Bearer anything"); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("disabled admin status = %d", rec.Code)
+	}
+}
+
+func TestAdminUpdateStatus(t *testing.T) {
+	store := &fakeStore{updateOK: true}
+	api := newTestAPI(store, &fakeLimiter{allowed: true}, "secret-token")
+	rec := doRequest(api, http.MethodPatch, "/api/admin/feedbacks/12", `{"status":"resolved"}`, "", "Bearer secret-token")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if store.updateID != 12 || store.updateToStatus != "resolved" {
+		t.Fatalf("update args = %d %q", store.updateID, store.updateToStatus)
+	}
+	if rec := doRequest(api, http.MethodPatch, "/api/admin/feedbacks/12", `{"status":"done"}`, "", "Bearer secret-token"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad status = %d", rec.Code)
+	}
+	if rec := doRequest(api, http.MethodPatch, "/api/admin/feedbacks/abc", `{"status":"resolved"}`, "", "Bearer secret-token"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad id = %d", rec.Code)
+	}
+	store.updateOK = false
+	if rec := doRequest(api, http.MethodPatch, "/api/admin/feedbacks/99", `{"status":"closed"}`, "", "Bearer secret-token"); rec.Code != http.StatusNotFound {
+		t.Fatalf("missing feedback status = %d", rec.Code)
+	}
+}
+
+func TestCORSAndHealth(t *testing.T) {
+	store := &fakeStore{}
+	api := newTestAPI(store, &fakeLimiter{allowed: true}, "")
+	healthErr := error(nil)
+	api.health = func(context.Context) error { return healthErr }
+
+	rec := doRequest(api, http.MethodOptions, "/api/feedback", "", "https://inkmark.lhaox.com", "")
+	if rec.Code != http.StatusNoContent || rec.Header().Get("Access-Control-Allow-Origin") != "https://inkmark.lhaox.com" {
+		t.Fatalf("preflight code=%d origin=%q", rec.Code, rec.Header().Get("Access-Control-Allow-Origin"))
+	}
+	if rec := doRequest(api, http.MethodPost, "/api/feedback", `{}`, "https://evil.example", ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("disallowed origin status = %d", rec.Code)
+	}
+	if rec := doRequest(api, http.MethodGet, "/healthz", "", "", ""); rec.Code != http.StatusOK {
+		t.Fatalf("health status = %d", rec.Code)
+	}
+	healthErr = errors.New("db down")
+	if rec := doRequest(api, http.MethodGet, "/healthz", "", "", ""); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unhealthy status = %d", rec.Code)
+	}
+}

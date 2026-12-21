@@ -55,18 +55,20 @@ npm run build:win:arm64    # 只构建 ARM64
 npm run build:win:x86      # 只构建 x86（32 位）
 npm run build:linux        # 构建 Linux x64（deb + AppImage）
 npm run build:mac          # 构建 macOS（arm64 + x64，需 macOS 主机；CI 用 .github/workflows/build-macos.yml）
+cd server && go test ./... # 官网反馈后端单测（Go 1.23+，MySQL/Redis）
 ```
 
 ## 官网
 
-`site/` 是官网源码（**React 19 + TypeScript + Vite** 构建的纯静态站，不需要后端，黑白简约风格）：功能、性能数据、下载与安装说明；构建时预渲染正文并输出 JSON-LD、robots/sitemap/llms.txt，便于搜索引擎与 AI 抓取。
+`site/` 是官网源码（**React 19 + TypeScript + Vite** 构建的静态站，黑白简约风格）：功能、性能数据、下载与安装说明；构建时预渲染正文并输出 JSON-LD、robots/sitemap/llms.txt，便于搜索引擎与 AI 抓取。官网导航「反馈」弹窗提交 Bug / 整改建议，写入独立后端 `server/`（Go + MySQL + Redis，详见 `server/README.md`）。
 部署与「下载地址怎么配」见 `site/README.md`（官网已改为黑白简约，不再展示截图/视频）：
 
 ```bash
-npm run site:dev   # 官网开发服务器（React + Vite，http://localhost:5173/）
+npm run site:dev   # 官网开发服务器（React + Vite，http://localhost:5173/；/api 代理到 127.0.0.1:8080）
 npm run site:build # 构建官网 → site/dist/
 npm run site:check          # 发布数据一致性（版本五处、MD5/大小、页面引用配置、资源存在…）
 npm run site:check -- --deploy   # 部署前：额外检查 og:image / latest.json / UPDATE_URL
+cd server && go test ./...        # 反馈后端单测（需要 Go 1.23+）
 ```
 
 > 专有资源（Typora 的 CSS/字体/图表库）已在 2026-10-10 全部换成自写代码与 npm 依赖，**本仓库与安装包都可以公开分发**。

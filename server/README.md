@@ -1,0 +1,129 @@
+# inkmark 反馈后端（Go + MySQL + Redis）
+
+官网「反馈」弹窗的后端 API：接收 Bug 反馈与整改建议，写入 MySQL，并用 Redis 做按 IP 的频率限制。纯 JSON API，不提供管理页面；管理查询走带 Token 的 `/api/admin/*`。
+
+## 快速启动
+
+```bash
+# 1. 准备库和账号（表由服务启动时自动创建，也可手动执行 migrations/001_feedback.sql）
+docker exec -i mysql mysql -uroot -p123456 <<'SQL'
+CREATE DATABASE IF NOT EXISTS inkmark_feedback CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER IF NOT EXISTS 'feedback'@'%' IDENTIFIED BY 'change-me';
+GRANT SELECT, INSERT, UPDATE ON inkmark_feedback.* TO 'feedback'@'%';
+FLUSH PRIVILEGES;
+SQL
+
+# 2. 配置并启动
+cd server
+cp .env.example .env   # 程序不自动读 .env；用 set -a && . ./.env && set +a 导入，或直接 export
+export MYSQL_DSN='feedback:change-me@tcp(127.0.0.1:3306)/inkmark_feedback?parseTime=true&charset=utf8mb4&loc=UTC'
+export ADMIN_TOKEN='换成一串足够长的随机字符串'
+go run .
+```
+
+需要 Go 1.23+、MySQL 8+、Redis 6+。首次启动自动执行内嵌在二进制里的 `migrations/*.sql`（`CREATE TABLE IF NOT EXISTS`）。
+
+Docker 构建：
+
+```bash
+docker build -t inkmark-feedback ./server
+docker run -d --name inkmark-feedback --env-file server/.env -p 127.0.0.1:8080:8080 inkmark-feedback
+```
+
+## 环境变量
+
+| 变量 | 必填 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `FEEDBACK_ADDR` | 否 | `:8080` | 监听地址 |
+| `MYSQL_DSN` | 是 | - | `user:pass@tcp(host:3306)/inkmark_feedback?parseTime=true&charset=utf8mb4&loc=UTC`；`parseTime` 缺失会自动补 |
+| `REDIS_ADDR` | 否 | `127.0.0.1:6379` | Redis 地址 |
+| `REDIS_PASSWORD` | 否 | 空 | Redis 密码 |
+| `REDIS_DB` | 否 | `0` | Redis DB |
+| `ADMIN_TOKEN` | 否 | 空 | 管理接口 Bearer Token；留空则禁用管理接口 |
+| `ALLOWED_ORIGINS` | 否 | `https://inkmark.lhaox.com,http://localhost:5173,http://127.0.0.1:5173` | 允许跨域的来源，逗号分隔 |
+| `RATE_LIMIT` | 否 | `5` | 每 IP 每个窗口最多提交条数 |
+| `RATE_WINDOW_SECONDS` | 否 | `3600` | 频率限制窗口（秒） |
+| `TRUST_PROXY` | 否 | `false` | 在反向代理后设为 `true`，按 `X-Forwarded-For` / `X-Real-IP` 取客户端 IP |
+
+Redis 不可用时提交会放行（fail-open）并记日志，避免因为限流组件故障丢失真实反馈。频率限制键是 `inkmark:feedback:rate:<sha256(ip)>`，不保存原始 IP。
+
+## API
+
+### `POST /api/feedback`
+
+```json
+{
+  "kind": "bug",
+  "title": "保存后丢字",
+  "content": "复现步骤：输入后切标签再保存，最后几个字没了",
+  "contact": "me@example.com",
+  "appVersion": "0.1.2",
+  "platform": "windows",
+  "pageUrl": "https://inkmark.lhaox.com/",
+  "website": ""
+}
+```
+
+- `kind`：`bug` / `suggestion` / `other`
+- `title`：2–120 字；`content`：5–5000 字；其余字段选填并限长
+- `website`：蜜罐字段，正常前端留空；非空时返回成功但不入库、不消耗限流
+- 成功：`201 {"ok":true,"id":1}`；校验失败 `400`；超频 `429` 带 `Retry-After`；内部错误 `500`
+
+### `GET /healthz`
+
+同时检查 MySQL 与 Redis；正常 `200 {"ok":true}`，异常 `503`。
+
+### `GET /api/admin/feedbacks?status=new&limit=50&offset=0`
+
+需要 `Authorization: Bearer <ADMIN_TOKEN>`。`status` 可选 `new` / `triaged` / `resolved` / `closed`，`limit` 1–200。返回 `{"items":[...],"total":N,"limit":50,"offset":0}`，按 id 倒序。
+
+```bash
+curl -sS -H "Authorization: Bearer $ADMIN_TOKEN" \
+  "http://127.0.0.1:8080/api/admin/feedbacks?status=new&limit=20"
+```
+
+### `PATCH /api/admin/feedbacks/{id}`
+
+```bash
+curl -sS -X PATCH -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"status":"triaged"}' \
+  "http://127.0.0.1:8080/api/admin/feedbacks/1"
+```
+
+## 部署
+
+官网前端通过相对地址 `/api/feedback` 提交（开发环境 Vite 已代理到 `127.0.0.1:8080`）。生产建议把 `site/dist/` 与 Go 服务放在同一域名，由 Nginx 把 `/api/` 反代给 Go：
+
+```nginx
+server {
+  listen 443 ssl;
+  server_name inkmark.lhaox.com;
+  root /var/www/inkmark/site/dist;
+  index index.html;
+
+  location /api/ {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  }
+
+  location / { try_files $uri $uri/ /index.html; }
+}
+```
+
+后端环境变量设 `TRUST_PROXY=true`，并确保 `ALLOWED_ORIGINS` 含 `https://inkmark.lhaox.com`。如果前端部署在别的域名/静态托管，把 `site/src/config.ts` 的 `FEEDBACK_API` 改成完整后端地址，并把该来源加入 `ALLOWED_ORIGINS`。
+
+查看反馈目前直接查接口或 MySQL：
+
+```bash
+mysql -ufeedback -p inkmark_feedback -e "SELECT id,kind,title,status,created_at FROM feedbacks ORDER BY id DESC LIMIT 20"
+```
+
+## 测试
+
+```bash
+cd server && go test ./...
+```
+
+单元测试用内存假存储/假限流器覆盖提交、校验、蜜罐、限流、失败放行、CORS、管理鉴权与状态更新；MySQL/Redis 联调可直接按「快速启动」起服务后 `curl /healthz` 与 `POST /api/feedback`。

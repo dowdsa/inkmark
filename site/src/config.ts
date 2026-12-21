@@ -1,4 +1,6 @@
 // 发布数据与各平台下载配置：部署时只改这里
+export const FEEDBACK_API = '/api/feedback'
+
 export const RELEASE = {
   version: '0.1.2',
   size: '5.46 MiB',

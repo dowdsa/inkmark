@@ -1,0 +1,231 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/go-sql-driver/mysql"
+	"github.com/redis/go-redis/v9"
+)
+
+//go:embed migrations/*.sql
+var migrationFS embed.FS
+
+type Config struct {
+	Addr           string
+	MySQLDSN       string
+	RedisAddr      string
+	RedisPassword  string
+	RedisDB        int
+	AdminToken     string
+	AllowedOrigins []string
+	RateLimit      int
+	RateWindow     time.Duration
+	TrustProxy     bool
+}
+
+func loadConfig() (Config, error) {
+	cfg := Config{
+		Addr:          envOr("FEEDBACK_ADDR", ":8080"),
+		MySQLDSN:      strings.TrimSpace(os.Getenv("MYSQL_DSN")),
+		RedisAddr:     envOr("REDIS_ADDR", "127.0.0.1:6379"),
+		RedisPassword: os.Getenv("REDIS_PASSWORD"),
+		AdminToken:    strings.TrimSpace(os.Getenv("ADMIN_TOKEN")),
+	}
+	if cfg.MySQLDSN == "" {
+		return cfg, errors.New("缺少环境变量 MYSQL_DSN")
+	}
+	origins := envOr("ALLOWED_ORIGINS", "https://inkmark.lhaox.com,http://localhost:5173,http://127.0.0.1:5173")
+	for _, item := range strings.Split(origins, ",") {
+		if o := strings.TrimSpace(item); o != "" {
+			cfg.AllowedOrigins = append(cfg.AllowedOrigins, o)
+		}
+	}
+	limit, err := envInt("RATE_LIMIT", 5)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.RateLimit = limit
+	window, err := envInt("RATE_WINDOW_SECONDS", 3600)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.RateWindow = time.Duration(window) * time.Second
+	redisDB, err := envIntAllowZero("REDIS_DB", 0)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.RedisDB = redisDB
+	if raw := strings.TrimSpace(os.Getenv("TRUST_PROXY")); raw != "" {
+		trust, err := strconv.ParseBool(raw)
+		if err != nil {
+			return cfg, fmt.Errorf("TRUST_PROXY 需为 true/false: %w", err)
+		}
+		cfg.TrustProxy = trust
+	}
+	return cfg, nil
+}
+
+func envOr(name, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(name)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func envInt(name string, fallback int) (int, error) {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return fallback, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("%s 需为正整数", name)
+	}
+	return n, nil
+}
+
+func envIntAllowZero(name string, fallback int) (int, error) {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return fallback, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("%s 需为非负整数", name)
+	}
+	return n, nil
+}
+
+func runMigrations(ctx context.Context, db *sql.DB) error {
+	entries, err := migrationFS.ReadDir("migrations")
+	if err != nil {
+		return err
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".sql") {
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		content, err := migrationFS.ReadFile("migrations/" + name)
+		if err != nil {
+			return err
+		}
+		if _, err := db.ExecContext(ctx, string(content)); err != nil {
+			return fmt.Errorf("迁移 %s 失败: %w", name, err)
+		}
+	}
+	return nil
+}
+
+func main() {
+	log.SetFlags(log.LstdFlags | log.LUTC)
+	cfg, err := loadConfig()
+	if err != nil {
+		log.Fatal(err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	dsn, err := mysql.ParseDSN(cfg.MySQLDSN)
+	if err != nil {
+		log.Fatalf("解析 MYSQL_DSN 失败: %v", err)
+	}
+	dsn.ParseTime = true
+	db, err := sql.Open("mysql", dsn.FormatDSN())
+	if err != nil {
+		log.Fatalf("打开 MySQL 失败: %v", err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(10)
+	db.SetMaxIdleConns(5)
+	db.SetConnMaxLifetime(5 * time.Minute)
+	pingCtx, cancelPing := context.WithTimeout(ctx, 10*time.Second)
+	err = db.PingContext(pingCtx)
+	cancelPing()
+	if err != nil {
+		log.Fatalf("连接 MySQL 失败: %v", err)
+	}
+	migrateCtx, cancelMigrate := context.WithTimeout(ctx, 15*time.Second)
+	err = runMigrations(migrateCtx, db)
+	cancelMigrate()
+	if err != nil {
+		log.Fatalf("初始化数据库失败: %v", err)
+	}
+
+	rdb := redis.NewClient(&redis.Options{
+		Addr:     cfg.RedisAddr,
+		Password: cfg.RedisPassword,
+		DB:       cfg.RedisDB,
+	})
+	defer rdb.Close()
+	pingCtx, cancelPing = context.WithTimeout(ctx, 5*time.Second)
+	err = rdb.Ping(pingCtx).Err()
+	cancelPing()
+	if err != nil {
+		log.Fatalf("连接 Redis 失败: %v", err)
+	}
+
+	origins := make(map[string]bool, len(cfg.AllowedOrigins))
+	for _, origin := range cfg.AllowedOrigins {
+		origins[origin] = true
+	}
+	api := &API{
+		store:          &MySQLStore{db: db},
+		limiter:        NewRedisLimiter(rdb, cfg.RateLimit, cfg.RateWindow),
+		adminToken:     cfg.AdminToken,
+		allowedOrigins: origins,
+		trustProxy:     cfg.TrustProxy,
+		health: func(ctx context.Context) error {
+			if err := db.PingContext(ctx); err != nil {
+				return fmt.Errorf("mysql: %w", err)
+			}
+			if err := rdb.Ping(ctx).Err(); err != nil {
+				return fmt.Errorf("redis: %w", err)
+			}
+			return nil
+		},
+	}
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           api.Handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		log.Printf("inkmark feedback server listening on %s", cfg.Addr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+
+	select {
+	case <-ctx.Done():
+	case err := <-errCh:
+		log.Fatalf("服务启动失败: %v", err)
+	}
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelShutdown()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Printf("关闭服务失败: %v", err)
+	}
+}
