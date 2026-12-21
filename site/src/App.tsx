@@ -295,7 +295,45 @@ function useScrollEffects() {
   }, [])
 }
 
-export default function App() {
+function ChangelogSection() {
+  return (
+    <section id="changelog" className="changelog-page">
+      <div className="wrap">
+        <div className="section-head rv">
+          <h2 className="sec-title">更新日志</h2>
+          <p className="sec-sub">记录每个版本的新增、改进与修复。</p>
+        </div>
+        <div className="changelog-list rv">
+          {CHANGELOG.map((release) => (
+            <article className="changelog-item" key={release.version}>
+              <div className="changelog-meta">
+                <div className="changelog-version-row">
+                  <span className="changelog-version">v{release.version}</span>
+                  {release.current ? <span className="changelog-tag">当前版本</span> : null}
+                </div>
+                <time className="changelog-date">{release.date}</time>
+              </div>
+              <div className="changelog-body">
+                {release.groups.map((group) => (
+                  <div className="changelog-group" key={group.label}>
+                    <h3>{group.label}</h3>
+                    <ul>
+                      {group.items.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+export default function App({ page = 'home' }: { page?: 'home' | 'changelog' }) {
   const [theme, setTheme] = useState<SiteTheme>(useInitialTheme)
   const [copyText, setCopyText] = useState('复制')
   const copyTimer = useRef<number | undefined>(undefined)
@@ -331,21 +369,25 @@ export default function App() {
     copyTimer.current = window.setTimeout(() => setCopyText('复制'), 1200)
   }
 
+  const anchor = page === 'home' ? '' : './'
+
   return (
     <>
       <header className="bar">
         <div className="wrap bar-inner">
-          <a className="brand" href="#top">
+          <a className="brand" href={page === 'home' ? '#top' : './'}>
             inkmark
             <span className="version-chip">v{RELEASE.version}</span>
           </a>
           <nav>
-            <a href="#features">功能</a>
-            <a href="#perf">性能</a>
-            <a href="#download">下载</a>
-            <a href="#install">安装</a>
-            <a href="#changelog">更新日志</a>
-            <a href="#faq">问答</a>
+            <a href={`${anchor}#features`}>功能</a>
+            <a href={`${anchor}#perf`}>性能</a>
+            <a href={`${anchor}#download`}>下载</a>
+            <a href={`${anchor}#install`}>安装</a>
+            <a href="./changelog.html" aria-current={page === 'changelog' ? 'page' : undefined}>
+              更新日志
+            </a>
+            <a href={`${anchor}#faq`}>问答</a>
             <button className="icon-btn" id="theme-btn" title="切换黑白主题" aria-label="切换黑白主题" onClick={toggleTheme}>
               <ThemeIcon />
             </button>
@@ -353,6 +395,12 @@ export default function App() {
         </div>
       </header>
 
+      {page === 'changelog' ? (
+        <main>
+          <ChangelogSection />
+        </main>
+      ) : (
+        <>
       <section className="hero" id="top">
         <div className="hero-glow hero-glow-a" />
         <div className="hero-glow hero-glow-b" />
@@ -542,40 +590,6 @@ export default function App() {
         </div>
       </section>
 
-      <section id="changelog">
-        <div className="wrap">
-          <div className="section-head rv">
-            <h2 className="sec-title">更新日志</h2>
-            <p className="sec-sub">记录每个版本的新增、改进与修复。</p>
-          </div>
-          <div className="changelog-list rv">
-            {CHANGELOG.map((release) => (
-              <article className="changelog-item" key={release.version}>
-                <div className="changelog-meta">
-                  <div className="changelog-version-row">
-                    <span className="changelog-version">v{release.version}</span>
-                    {release.current ? <span className="changelog-tag">当前版本</span> : null}
-                  </div>
-                  <time className="changelog-date">{release.date}</time>
-                </div>
-                <div className="changelog-body">
-                  {release.groups.map((group) => (
-                    <div className="changelog-group" key={group.label}>
-                      <h3>{group.label}</h3>
-                      <ul>
-                        {group.items.map((item) => (
-                          <li key={item}>{item}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))}
-                </div>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
       <section id="faq">
         <div className="wrap">
           <div className="section-head rv">
@@ -625,6 +639,9 @@ export default function App() {
           </p>
         </div>
       </section>
+
+        </>
+      )}
 
       <footer>
         <div className="wrap">

@@ -3,8 +3,8 @@ import App from './App'
 import { buildJsonLd } from './seo'
 
 // 构建时预渲染：让不执行 JS 的爬虫与 AI 抓取器也能看到完整正文
-export function render(): string {
-  return renderToString(<App />)
+export function render(page: 'home' | 'changelog' = 'home'): string {
+  return renderToString(<App page={page} />)
 }
 
 export function renderJsonLd(): string {

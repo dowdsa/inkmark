@@ -1,12 +1,13 @@
 # inkmark 官网（React + Vite 静态站）
 
 `site/` 是官网的 React 前端工程：**React 19 + TypeScript + Vite，纯静态构建、不需要后端服务**，页面为黑白简约风格，不展示界面截图/录屏（`public/assets` 只保留 favicon 和分享图）。
-生产构建产物在 `site/dist/`，丢到任意静态托管就能用。目录：
+生产构建产物在 `site/dist/`，丢到任意静态托管就能用；更新日志是独立页面 `/changelog.html`。目录：
 
 ```text
 site/
-├── index.html                 Vite 入口（标题/描述/og:image/favicon + #root）
-├── src/App.tsx                官网页面（首屏/功能/性能/下载/更新日志/问答/安装/页脚）
+├── index.html                 首页入口（标题/描述/og:image/favicon + #root）
+├── changelog.html             更新日志独立页入口（/changelog.html）
+├── src/App.tsx                官网页面（首页 + 独立更新日志页共用外壳）
 ├── src/data.tsx               功能卡片与特性清单数据
 ├── src/config.ts              发布数据 RELEASE + PLATFORMS 三平台下载配置（部署时只改这里）
 ├── src/changelog.ts           更新日志数据（版本/日期/新增改进修复，新版本放最上面）
@@ -43,7 +44,7 @@ cd site/dist && python3 -m http.server 8080   # 预览生产构建
 
 1. Vite 构建客户端资源到 `site/dist/`
 2. Vite SSR 构建 `src/entry-server.tsx` 到 `site/.ssr/`
-3. `scripts/prerender-site.cjs` 把 React 页面正文用 `renderToString` 写进 `site/dist/index.html`，并注入 JSON-LD（`WebSite` / `SoftwareApplication` / `FAQPage`）
+3. `scripts/prerender-site.cjs` 把两个页面用 `renderToString` 分别写进 `site/dist/index.html` 与 `site/dist/changelog.html`，首页注入 JSON-LD（`WebSite` / `SoftwareApplication` / `FAQPage`）
 
 这样不执行 JS 的搜索引擎与 AI 抓取器也能直接看到完整正文、FAQ 和结构化数据。客户端在生产构建里检测到 `#root` 已有内容时走 `hydrateRoot`，开发服务器仍走 `createRoot`。
 

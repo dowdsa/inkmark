@@ -108,6 +108,8 @@ header.bar nav a::after {
   transition: transform 0.35s var(--ease);
 }
 header.bar nav a:hover { color: var(--fg); }
+header.bar nav a[aria-current='page'] { color: var(--fg); }
+header.bar nav a[aria-current='page']::after { transform: scaleX(1); transform-origin: left; }
 header.bar nav a:hover::after { transform: scaleX(1); transform-origin: left; }
 .icon-btn {
   width: 36px; height: 36px; display: flex; align-items: center; justify-content: center;
@@ -401,7 +403,8 @@ section { padding: 110px 0; position: relative; }
 .platform-meta code { font-family: var(--mono); }
 .platform-note { font-size: 12.5px; line-height: 1.7; color: var(--fg-dim); margin-top: 12px; }
 
-/* ── 更新日志 ── */
+/* ── 更新日志（独立页面）── */
+.changelog-page { padding-top: 96px; padding-bottom: 110px; min-height: 68vh; }
 .changelog-list { border-top: 1px solid var(--line-strong); }
 .changelog-item {
   display: grid; grid-template-columns: 190px 1fr; gap: 34px;

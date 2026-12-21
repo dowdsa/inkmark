@@ -38,4 +38,5 @@ inkmark 是一款对标 Typora 的桌面 Markdown 编辑器，采用所见即所
 - 界面排版、主题与外壳样式为自写实现
 
 ## 官网
-https://inkmark.lhaox.com/
+- 首页：https://inkmark.lhaox.com/
+- 更新日志：https://inkmark.lhaox.com/changelog.html
