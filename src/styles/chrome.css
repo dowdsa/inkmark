@@ -414,7 +414,7 @@
 
 /* 状态栏右下角：换行符切换按钮（在字数按钮左侧，独立于字数弹窗） */
 #footer-line-ending {
-  margin-right: 2px;
+  margin-left: 10px;
   padding: 0 8px;
   border-radius: 6px;
   font-family: var(--mono);
@@ -423,11 +423,54 @@
   color: var(--control-text-color);
 }
 
+#footer-word-count {
+  padding: 0 8px;
+  border-radius: 6px;
+}
+
 #footer-line-ending:hover,
-#footer-line-ending:focus-visible {
+#footer-line-ending:focus-visible,
+#footer-word-count:hover {
   color: var(--text-color);
   background: var(--item-hover-bg-color);
   outline: none;
+}
+
+/* 状态栏按钮的自定义悬浮提示：向上弹出，不依赖浏览器原生 title 的下方气泡 */
+.footer-item[data-tip] {
+  position: relative;
+}
+
+.footer-item[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  padding: 5px 9px;
+  border: 1px solid color-mix(in srgb, var(--window-border) 88%, transparent);
+  border-radius: 7px;
+  background: var(--surface-elevated, var(--bg-color));
+  box-shadow: var(--popover-shadow, 0 16px 44px -18px rgba(31, 41, 55, 0.24), 0 2px 8px rgba(31, 41, 55, 0.06));
+  color: var(--text-color);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.45;
+  white-space: nowrap;
+  z-index: 50;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s;
+}
+
+.footer-item[data-tip]:hover::after,
+.footer-item[data-tip]:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
 }
 
 /* 字数统计弹出面板（点状态栏的 N 词 弹出的那个） */

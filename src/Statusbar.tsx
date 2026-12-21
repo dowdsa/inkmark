@@ -93,7 +93,7 @@ export function Statusbar({
         id="footer-line-ending"
         role="button"
         tabIndex={0}
-        title={`换行符：${lineEnding === 'crlf' ? 'Windows 换行符 (CRLF)' : 'Unix 换行符 (LF)'}（点击切换）`}
+        data-tip={`换行符：${lineEnding === 'crlf' ? 'Windows 换行符 (CRLF)' : 'Unix 换行符 (LF)'}（点击切换）`}
         aria-label="切换换行符"
         onClick={() => onSetLineEnding(lineEnding === 'lf' ? 'crlf' : 'lf')}
         onKeyDown={(e) => {
@@ -109,7 +109,7 @@ export function Statusbar({
         ref={wordCountRef}
         className="footer-item footer-item-right"
         id="footer-word-count"
-        title="字数统计"
+        data-tip="字数统计"
         onClick={() => setPanelOpen((v) => !v)}
       >
         <span id="footer-word-count-label">
