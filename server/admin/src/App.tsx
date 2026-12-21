@@ -48,15 +48,27 @@ interface PlatformStat {
   count: number
 }
 
+interface PlatformSeries {
+  platform: string
+  days: DayStat[]
+}
+
 interface AnalyticsStats {
   pageviews: { total: number; today: number; days: DayStat[] }
-  downloads: { total: number; today: number; days: DayStat[]; platforms: PlatformStat[] }
+  downloads: { total: number; today: number; days: DayStat[]; platforms: PlatformStat[]; series?: PlatformSeries[] }
 }
 
 const PLATFORM_LABELS: Record<string, string> = {
   windows: 'Windows',
   macos: 'macOS',
   linux: 'Linux',
+}
+
+function platformColorClass(platform: string): string {
+  if (platform === 'windows' || platform === 'macos' || platform === 'linux') {
+    return `platform-${platform}`
+  }
+  return 'platform-other'
 }
 
 const STATUS_LABELS: Record<Status, string> = {
@@ -148,7 +160,14 @@ function ThemeIcon() {
   )
 }
 
-function LineChart({ days, tone = 'views', label }: { days: DayStat[]; tone?: 'views' | 'downloads'; label: string }) {
+interface ChartLine {
+  key: string
+  label: string
+  colorClass: string
+  days: DayStat[]
+}
+
+function LineChart({ days, series, label }: { days: DayStat[]; series: ChartLine[]; label: string }) {
   const width = 700
   const height = 190
   const left = 46
@@ -157,15 +176,23 @@ function LineChart({ days, tone = 'views', label }: { days: DayStat[]; tone?: 'v
   const bottom = 42
   const plotW = width - left - right
   const plotH = height - top - bottom
-  const max = Math.max(1, ...days.map((day) => day.count))
+  const max = Math.max(1, ...series.flatMap((item) => item.days.map((day) => day.count)))
   const step = days.length > 1 ? plotW / (days.length - 1) : 0
-  const points = days.map((day, index) => ({
-    ...day,
-    x: left + index * step,
-    y: top + plotH - (day.count / max) * plotH,
-  }))
-  const linePath = points.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ')
-  const areaPath = `${linePath} L${(left + plotW).toFixed(1)},${(top + plotH).toFixed(1)} L${left},${(top + plotH).toFixed(1)} Z`
+  const dateIndex = new Map(days.map((day, index) => [day.date, index]))
+  const xFor = (index: number) => left + index * step
+  const lines = series.map((item) => {
+    const points = item.days.map((day) => {
+      const index = dateIndex.get(day.date) ?? 0
+      return {
+        ...day,
+        x: xFor(index),
+        y: top + plotH - (day.count / max) * plotH,
+      }
+    })
+    const path = points.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ')
+    const area = `${path} L${(left + plotW).toFixed(1)},${(top + plotH).toFixed(1)} L${left},${(top + plotH).toFixed(1)} Z`
+    return { ...item, points, path, area }
+  })
   const ticks = [0, 0.5, 1].map((ratio) => ({
     ratio,
     y: top + plotH - ratio * plotH,
@@ -173,7 +200,7 @@ function LineChart({ days, tone = 'views', label }: { days: DayStat[]; tone?: 'v
   }))
   return (
     <div className="admin-line-chart-wrap" role="img" aria-label={label}>
-      <svg className={`admin-line-chart${tone === 'downloads' ? ' download' : ''}`} viewBox={`0 0 ${width} ${height}`}>
+      <svg className="admin-line-chart" viewBox={`0 0 ${width} ${height}`}>
         {ticks.map((tick) => (
           <g key={tick.ratio}>
             <line
@@ -189,23 +216,37 @@ function LineChart({ days, tone = 'views', label }: { days: DayStat[]; tone?: 'v
             </text>
           </g>
         ))}
-        <path className="admin-line-area" d={areaPath} />
-        <path className="admin-line-path" d={linePath} />
-        {points.map((point, index) => (
-          <circle
-            key={point.date}
-            className={`admin-line-dot${index === points.length - 1 ? ' latest' : ''}`}
-            cx={point.x}
-            cy={point.y}
-            r={index === points.length - 1 ? 4.5 : 3}
-          />
+        {lines.length === 1 && <path className={`admin-line-area ${lines[0].colorClass}`} d={lines[0].area} />}
+        {lines.map((line) => (
+          <g key={line.key}>
+            <path className={`admin-line-path ${line.colorClass}`} d={line.path} />
+            {line.points.map((point, index) => (
+              <circle
+                key={point.date}
+                className={`admin-line-dot ${line.colorClass}${index === line.points.length - 1 ? ' latest' : ''}`}
+                cx={point.x}
+                cy={point.y}
+                r={index === line.points.length - 1 ? 4.5 : 3}
+              />
+            ))}
+          </g>
         ))}
-        {points.map((point) => (
-          <text key={point.date} className="admin-line-label" x={point.x} y={height - 14} textAnchor="middle">
-            {point.date.slice(5)}
+        {days.map((day, index) => (
+          <text key={day.date} className="admin-line-label" x={xFor(index)} y={height - 14} textAnchor="middle">
+            {day.date.slice(5)}
           </text>
         ))}
       </svg>
+      {series.length > 1 && (
+        <ul className="admin-line-legend">
+          {series.map((item) => (
+            <li key={item.key}>
+              <span className={`admin-legend-dot ${item.colorClass}`} />
+              {item.label}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }
@@ -535,18 +576,32 @@ export default function App() {
                     <h2>官网浏览量</h2>
                     <span>近 7 天</span>
                   </div>
-                  <LineChart days={stats.pageviews.days} label="近 7 天官网浏览量折线图" />
+                  <LineChart
+                    days={stats.pageviews.days}
+                    label="近 7 天官网浏览量折线图"
+                    series={[{ key: 'views', label: '官网浏览量', colorClass: 'views', days: stats.pageviews.days }]}
+                  />
                 </section>
                 <section className="admin-chart-card">
                   <div className="admin-chart-head">
                     <h2>应用下载量</h2>
                     <span>近 7 天</span>
                   </div>
-                  <LineChart days={stats.downloads.days} tone="downloads" label="近 7 天应用下载量折线图" />
+                  <LineChart
+                    days={stats.downloads.days}
+                    label="近 7 天分系统应用下载量折线图"
+                    series={(stats.downloads.series ?? []).map((item) => ({
+                      key: item.platform,
+                      label: PLATFORM_LABELS[item.platform] ?? item.platform,
+                      colorClass: platformColorClass(item.platform),
+                      days: item.days,
+                    }))}
+                  />
                   <ul className="admin-platform-list">
                     {stats.downloads.platforms.length > 0 ? (
                       stats.downloads.platforms.map((item) => (
                         <li key={item.platform}>
+                          <span className={`admin-legend-dot ${platformColorClass(item.platform)}`} />
                           <span>{PLATFORM_LABELS[item.platform] ?? item.platform}</span>
                           <b>{item.count.toLocaleString('zh-CN')}</b>
                         </li>

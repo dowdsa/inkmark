@@ -21,11 +21,17 @@ type PageviewStats struct {
 	Days  []DayStat `json:"days"`
 }
 
+type PlatformSeries struct {
+	Platform string    `json:"platform"`
+	Days     []DayStat `json:"days"`
+}
+
 type DownloadStats struct {
-	Total     int64          `json:"total"`
-	Today     int64          `json:"today"`
-	Days      []DayStat      `json:"days"`
-	Platforms []PlatformStat `json:"platforms"`
+	Total     int64            `json:"total"`
+	Today     int64            `json:"today"`
+	Days      []DayStat        `json:"days"`
+	Platforms []PlatformStat   `json:"platforms"`
+	Series    []PlatformSeries `json:"series"`
 }
 
 type AnalyticsStats struct {
@@ -96,7 +102,34 @@ func (s *MySQLStore) GetAnalyticsStats(ctx context.Context, today time.Time, day
 		}
 		stats.Downloads.Platforms = append(stats.Downloads.Platforms, item)
 	}
-	return stats, rows.Err()
+	if err := rows.Err(); err != nil {
+		return stats, err
+	}
+
+	seriesRows, err := s.db.QueryContext(ctx,
+		`SELECT DATE_FORMAT(day, '%Y-%m-%d'), platform, COALESCE(SUM(count), 0)
+		 FROM downloads WHERE day >= ? GROUP BY day, platform ORDER BY platform, day`, start)
+	if err != nil {
+		return stats, err
+	}
+	defer seriesRows.Close()
+	series := make(map[string][]DayStat)
+	for seriesRows.Next() {
+		var date, platform string
+		var count int64
+		if err := seriesRows.Scan(&date, &platform, &count); err != nil {
+			return stats, err
+		}
+		series[platform] = append(series[platform], DayStat{Date: date, Count: count})
+	}
+	if err := seriesRows.Err(); err != nil {
+		return stats, err
+	}
+	stats.Downloads.Series = make([]PlatformSeries, 0, len(series))
+	for platform, days := range series {
+		stats.Downloads.Series = append(stats.Downloads.Series, PlatformSeries{Platform: platform, Days: days})
+	}
+	return stats, nil
 }
 
 func fillDayStats(existing []DayStat, today time.Time, days int) []DayStat {

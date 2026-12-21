@@ -123,7 +123,7 @@ Go 后端同时托管 React 管理后台（源码在 `server/admin/`，构建产
 - 登录：用户名/密码（由环境变量 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 在启动时创建或更新 `admin_users`，密码以 bcrypt 哈希保存）；登录成功后返回随机会话 Token，存 Redis 并只保存在当前标签页的 `sessionStorage`
 - 登录接口：`POST /api/admin/login`（JSON `{"username":"admin","password":"..."}`），返回 `token/username/expiresAt`；默认每 IP 15 分钟最多尝试 10 次
 - 退出接口：`POST /api/admin/logout`（Bearer 会话 Token），从 Redis 删除会话
-- 首页「概览」：展示官网总浏览量/今日浏览量、应用总下载量/今日下载量，均配近 7 天折线图（下载量用蓝色折线区分）与下载平台分布
+- 首页「概览」：展示官网总浏览量/今日浏览量、应用总下载量/今日下载量，均配近 7 天折线图；下载量按系统（Windows/macOS/Linux）拆成多条不同颜色折线并带图例与平台分布
 - 问题反馈页：按状态筛选（全部/待处理/处理中/已解决/已关闭）、分页查看反馈、修改处理状态、退出登录、切换浅/深色
 - 修改管理页源码后执行 `npm run admin:build` 重新生成 `server/admin-dist/`（已提交到仓库，Go 可直接 embed 编译）；再重新 `go build` 服务即可
 - 管理接口 `/api/admin/*` 使用登录返回的 Bearer 会话 Token，不再使用静态 ADMIN_TOKEN

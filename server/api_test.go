@@ -448,7 +448,13 @@ func TestAdminStats(t *testing.T) {
 	today := time.Now().UTC().Format("2006-01-02")
 	analytics.stats = AnalyticsStats{
 		Pageviews: PageviewStats{Total: 12, Today: 3, Days: []DayStat{{Date: today, Count: 3}}},
-		Downloads: DownloadStats{Total: 4, Today: 1, Days: []DayStat{{Date: today, Count: 1}}, Platforms: []PlatformStat{{"windows", 3}, {"linux", 1}}},
+		Downloads: DownloadStats{
+			Total:     4,
+			Today:     1,
+			Days:      []DayStat{{Date: today, Count: 1}},
+			Platforms: []PlatformStat{{"windows", 3}, {"linux", 1}},
+			Series:    []PlatformSeries{{Platform: "windows", Days: []DayStat{{Date: today, Count: 2}}}},
+		},
 	}
 	if rec := doRequest(api, http.MethodGet, "/api/admin/stats", "", "", ""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("no auth status = %d", rec.Code)
@@ -466,6 +472,12 @@ func TestAdminStats(t *testing.T) {
 	}
 	if len(stats.Pageviews.Days) != 7 || len(stats.Downloads.Days) != 7 {
 		t.Fatalf("daily series should be filled to 7 days: %d / %d", len(stats.Pageviews.Days), len(stats.Downloads.Days))
+	}
+	if len(stats.Downloads.Series) != 2 || stats.Downloads.Series[0].Platform != "windows" || stats.Downloads.Series[1].Platform != "linux" {
+		t.Fatalf("platform series should be sorted and zero-filled: %+v", stats.Downloads.Series)
+	}
+	if len(stats.Downloads.Series[0].Days) != 7 || stats.Downloads.Series[0].Days[6].Count != 2 {
+		t.Fatalf("windows series = %+v", stats.Downloads.Series[0])
 	}
 	if stats.Pageviews.Days[6].Date != today || stats.Pageviews.Days[6].Count != 3 {
 		t.Fatalf("last day = %+v", stats.Pageviews.Days[6])

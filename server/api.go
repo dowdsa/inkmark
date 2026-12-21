@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -261,7 +262,40 @@ func (a *API) handleAdminStats(w http.ResponseWriter, r *http.Request) {
 	if stats.Downloads.Platforms == nil {
 		stats.Downloads.Platforms = make([]PlatformStat, 0)
 	}
+	seriesByPlatform := make(map[string][]DayStat)
+	for _, item := range stats.Downloads.Series {
+		seriesByPlatform[item.Platform] = fillDayStats(item.Days, today, days)
+	}
+	for _, platform := range stats.Downloads.Platforms {
+		if _, ok := seriesByPlatform[platform.Platform]; !ok {
+			seriesByPlatform[platform.Platform] = fillDayStats(nil, today, days)
+		}
+	}
+	stats.Downloads.Series = make([]PlatformSeries, 0, len(seriesByPlatform))
+	for platform, seriesDays := range seriesByPlatform {
+		stats.Downloads.Series = append(stats.Downloads.Series, PlatformSeries{Platform: platform, Days: seriesDays})
+	}
+	sort.SliceStable(stats.Downloads.Series, func(i, j int) bool {
+		ri, rj := platformRank(stats.Downloads.Series[i].Platform), platformRank(stats.Downloads.Series[j].Platform)
+		if ri != rj {
+			return ri < rj
+		}
+		return stats.Downloads.Series[i].Platform < stats.Downloads.Series[j].Platform
+	})
 	writeJSON(w, http.StatusOK, stats)
+}
+
+func platformRank(platform string) int {
+	switch platform {
+	case "windows":
+		return 0
+	case "macos":
+		return 1
+	case "linux":
+		return 2
+	default:
+		return 9
+	}
 }
 
 func normalizeViewPath(raw string) (string, bool) {
