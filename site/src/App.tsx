@@ -5,6 +5,7 @@ import { FAQ_ITEMS } from './faq'
 import { PLATFORMS, RELEASE } from './config'
 import type { PlatformId } from './config'
 import { DATA as PERF_DATA } from './perfData'
+import { CHANGELOG } from './changelog'
 
 const THEME_KEY = 'inkmark-site-theme'
 type SiteTheme = 'dark' | 'light'
@@ -342,6 +343,7 @@ export default function App() {
             <a href="#perf">性能</a>
             <a href="#download">下载</a>
             <a href="#install">安装</a>
+            <a href="#changelog">更新日志</a>
             <a href="#faq">问答</a>
             <button className="icon-btn" id="theme-btn" title="切换黑白主题" aria-label="切换黑白主题" onClick={toggleTheme}>
               <ThemeIcon />
@@ -535,6 +537,40 @@ export default function App() {
                 <li key={feature}>{feature}</li>
               ))}
             </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="changelog">
+        <div className="wrap">
+          <div className="section-head rv">
+            <h2 className="sec-title">更新日志</h2>
+            <p className="sec-sub">记录每个版本的新增、改进与修复。</p>
+          </div>
+          <div className="changelog-list rv">
+            {CHANGELOG.map((release) => (
+              <article className="changelog-item" key={release.version}>
+                <div className="changelog-meta">
+                  <div className="changelog-version-row">
+                    <span className="changelog-version">v{release.version}</span>
+                    {release.current ? <span className="changelog-tag">当前版本</span> : null}
+                  </div>
+                  <time className="changelog-date">{release.date}</time>
+                </div>
+                <div className="changelog-body">
+                  {release.groups.map((group) => (
+                    <div className="changelog-group" key={group.label}>
+                      <h3>{group.label}</h3>
+                      <ul>
+                        {group.items.map((item) => (
+                          <li key={item}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </article>
+            ))}
           </div>
         </div>
       </section>

@@ -66,7 +66,7 @@ src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要�
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
 src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导入导出
                             / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）+ 在跑的 19 个单测
-site/                       官网（React 19 + TS + Vite 黑白柔和静态站，不展示截图/录屏，闭源无仓库入口，三平台下载栏目 + Windows x64/ARM64/x86 + macOS arm64/x64 DMG + Linux AppImage/deb；SEO/GEO 预渲染 + JSON-LD + FAQ + robots/sitemap/llms.txt）：src/ 页面源码 + public/ 资源与 latest.json + dist/ 构建产物（npm run site:build）
+site/                       官网（React 19 + TS + Vite 黑白柔和静态站，不展示截图/录屏，闭源无仓库入口，三平台下载栏目 + Windows x64/ARM64/x86 + macOS arm64/x64 DMG + Linux AppImage/deb + 更新日志栏目；SEO/GEO 预渲染 + JSON-LD + FAQ + robots/sitemap/llms.txt）：src/ 页面源码 + public/ 资源与 latest.json + dist/ 构建产物（npm run site:build）
                             + 分享图 + download/ 安装包
                             + 部署说明与待办清单（site/README.md）
 scripts/ui-probe/perf.cjs   打字延迟实测（npm run dev 后 node scripts/ui-probe/perf.cjs 30）

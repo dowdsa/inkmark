@@ -6,9 +6,10 @@
 ```text
 site/
 ├── index.html                 Vite 入口（标题/描述/og:image/favicon + #root）
-├── src/App.tsx                官网页面（首屏/功能/性能/主题/安装/页脚）
+├── src/App.tsx                官网页面（首屏/功能/性能/下载/更新日志/问答/安装/页脚）
 ├── src/data.tsx               功能卡片与特性清单数据
 ├── src/config.ts              发布数据 RELEASE + PLATFORMS 三平台下载配置（部署时只改这里）
+├── src/changelog.ts           更新日志数据（版本/日期/新增改进修复，新版本放最上面）
 ├── src/faq.ts                 常见问题（页面可见内容 + JSON-LD 共用）
 ├── src/seo.ts                 JSON-LD 结构化数据（WebSite / SoftwareApplication / FAQPage）
 ├── src/entry-server.tsx       构建时预渲染入口（renderToString）

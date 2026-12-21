@@ -180,6 +180,8 @@ if (DEPLOY) {
     if (!/<div id="root">(?!<\/div>)[\s\S]{50,}/.test(distHtml)) block('site/dist/index.html 的 #root 是空的——预渲染没有生效')
     if (!distHtml.includes('application/ld+json')) block('site/dist/index.html 缺少 JSON-LD 结构化数据')
     else pass('site/dist/index.html 已预渲染正文并包含 JSON-LD')
+    if (!distHtml.includes('id="changelog"')) block('site/dist/index.html 缺少更新日志栏目')
+    else pass('site/dist/index.html 包含更新日志栏目')
   }
 }
 

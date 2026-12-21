@@ -101,7 +101,7 @@ header.bar {
   padding: 1px 8px; line-height: 1.6;
 }
 header.bar nav { margin-left: auto; display: flex; align-items: center; gap: 28px; font-size: 14px; }
-header.bar nav a { position: relative; color: var(--fg-dim); transition: color 0.25s; padding: 4px 0; }
+header.bar nav a { position: relative; color: var(--fg-dim); transition: color 0.25s; padding: 4px 0; white-space: nowrap; }
 header.bar nav a::after {
   content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
   background: var(--fg); transform: scaleX(0); transform-origin: right;
@@ -401,6 +401,41 @@ section { padding: 110px 0; position: relative; }
 .platform-meta code { font-family: var(--mono); }
 .platform-note { font-size: 12.5px; line-height: 1.7; color: var(--fg-dim); margin-top: 12px; }
 
+/* ── 更新日志 ── */
+.changelog-list { border-top: 1px solid var(--line-strong); }
+.changelog-item {
+  display: grid; grid-template-columns: 190px 1fr; gap: 34px;
+  padding: 34px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.changelog-meta { display: flex; flex-direction: column; gap: 10px; }
+.changelog-version-row { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.changelog-version {
+  font-family: var(--mono); font-size: 19px; font-weight: 700;
+  letter-spacing: -0.02em; line-height: 1.2;
+}
+.changelog-tag {
+  font-family: var(--mono); font-size: 10px; letter-spacing: 0.03em;
+  color: var(--fg-dim); border: 1px solid var(--line-strong); border-radius: 99px;
+  padding: 1px 8px; line-height: 1.6;
+}
+.changelog-date { font-family: var(--mono); font-size: 11px; color: var(--fg-faint); letter-spacing: 0.03em; }
+.changelog-body { display: flex; flex-direction: column; gap: 20px; }
+.changelog-group { display: grid; grid-template-columns: 52px 1fr; gap: 18px; align-items: start; }
+.changelog-group h3 {
+  font-family: var(--mono); font-size: 11px; font-weight: 500;
+  letter-spacing: 0.06em; color: var(--fg-faint); padding-top: 3px;
+}
+.changelog-group ul { list-style: none; display: flex; flex-direction: column; gap: 7px; }
+.changelog-group li {
+  position: relative; padding-left: 16px;
+  font-size: 14.5px; line-height: 1.75; color: var(--fg-dim);
+}
+.changelog-group li::before {
+  content: ''; position: absolute; left: 0; top: 0.72em;
+  width: 4px; height: 4px; border-radius: 50%; background: var(--fg-faint);
+}
+
 /* ── 常见问题 ── */
 .faq-list { display: flex; flex-direction: column; border-top: 1px solid var(--line-strong); }
 .faq-item { border-bottom: 1px solid var(--line); }
@@ -484,7 +519,7 @@ footer a:hover { color: var(--fg); }
 }
 @media (max-width: 680px) {
   .wrap { padding: 0 22px; }
-  header.bar nav { gap: 16px; font-size: 13px; }
+  header.bar nav { gap: 14px; font-size: 13px; }
   .version-chip { display: none; }
   .hero { padding: 86px 0 86px; min-height: auto; }
   .hero-title { font-size: clamp(32px, 10.3vw, 46px); letter-spacing: -0.035em; }
@@ -510,8 +545,17 @@ footer a:hover { color: var(--fg); }
   .all-feats li:nth-last-child(-n + 2) { border-bottom: 1px solid var(--line); }
   .all-feats li:last-child { border-bottom: 0; }
   .platform-card { padding: 24px; border-radius: 20px; }
+  .changelog-item { grid-template-columns: 1fr; gap: 18px; padding: 28px 4px; }
+  .changelog-group { grid-template-columns: 1fr; gap: 8px; }
   .steps { grid-template-columns: 1fr; gap: 12px; }
   .step { padding: 26px 24px; border-radius: 20px; }
+}
+
+@media (max-width: 480px) {
+  .wrap { padding: 0 16px; }
+  header.bar nav { gap: 7px; font-size: 11px; }
+  .bar-inner { gap: 8px; }
+  .changelog-version { font-size: 17px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
