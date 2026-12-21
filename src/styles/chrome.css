@@ -18,7 +18,7 @@
   width: var(--sidebar-width, 270px);
   display: flex;
   flex-direction: column;
-  font-size: 14px;
+  font-size: 15px;
   text-align: left;
   background-color: var(--side-bar-bg-color);
   border-right: 1px solid color-mix(in srgb, var(--window-border) 82%, transparent);
@@ -136,7 +136,7 @@
   color: var(--control-text-color);
   white-space: nowrap;
   padding-right: 32px;
-  line-height: 22px;
+  line-height: 24px;
   border-radius: 7px;
   transition: background-color 0.16s ease, color 0.16s ease;
 }
@@ -177,14 +177,14 @@
   padding: 10px;
   color: var(--control-text-color);
   opacity: 0.6;
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
 #file-library > .empty-file-placehoder,
 .empty-file-placehoder.tree-empty {
   padding-top: 4px;
   padding-bottom: 4px;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 /* ── 大纲 ── */
@@ -215,7 +215,7 @@
   border-radius: 7px;
   cursor: pointer;
   color: var(--control-text-color);
-  font-size: 13.5px;
+  font-size: 14.5px;
   line-height: 1.5;
   user-select: none;
   transition: background-color 0.14s ease, color 0.14s ease;
@@ -297,7 +297,7 @@
 }
 
 .dropdown-menu li {
-  font-size: 13px;
+  font-size: 14px;
   list-style: none;
 }
 
@@ -325,7 +325,7 @@
 
 .dropdown-menu .menuitem-group-label {
   padding: 5px 11px 3px;
-  font-size: 11.5px;
+  font-size: 12px;
   letter-spacing: 0.03em;
   color: var(--control-text-color);
 }
@@ -349,7 +349,7 @@
   /* 侧栏展开时状态栏从侧栏右侧开始，别盖住侧栏 footer（侧栏 footer 高 30 与状态栏对齐） */
   display: block;
   color: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   padding-top: 2px;
   padding-bottom: 2px;
   padding-right: 4px;
@@ -428,7 +428,7 @@
 .form-control {
   width: 100%;
   padding: 6px 10px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-color);
   background: var(--bg-color);
   border: 1px solid color-mix(in srgb, var(--window-border) 88%, transparent);
@@ -455,9 +455,9 @@
 }
 
 .ty-search-item-summary {
-  line-height: 20px;
+  line-height: 21px;
   padding-top: 6px;
-  font-size: 13.5px;
+  font-size: 14.5px;
   display: flex;
   justify-content: space-between;
   gap: 8px;
@@ -471,7 +471,7 @@
 .ty-search-item-line {
   padding: 3px 0 3px 12px;
   white-space: pre;
-  font-size: 13px;
+  font-size: 14px;
   overflow: hidden;
   word-break: normal;
   color: var(--control-text-color);
