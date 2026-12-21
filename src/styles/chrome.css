@@ -219,23 +219,42 @@
 
 .outline-toggle {
   flex: none;
-  width: 12px;
-  margin-top: 1px;
-  font-size: 11px;
-  line-height: 1.5;
-  text-align: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin: -3px 2px -3px -3px;
+  border-radius: 6px;
   color: var(--control-text-color);
   cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.outline-toggle svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
   transform: rotate(90deg);
-  transition: transform 0.16s ease, opacity 0.14s ease;
+  transition: transform 0.18s ease;
+}
+
+.outline-toggle.has-children.closed svg {
+  transform: rotate(0deg);
 }
 
 .outline-toggle:not(.has-children) {
   visibility: hidden;
+  pointer-events: none;
 }
 
-.outline-toggle.has-children.closed {
-  transform: rotate(0deg);
+.outline-toggle:hover {
+  color: var(--text-color);
+  background: color-mix(in srgb, var(--primary-color) 13%, transparent);
 }
 
 .outline-item:hover .outline-toggle.has-children {

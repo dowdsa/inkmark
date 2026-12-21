@@ -75,7 +75,9 @@ export function Outline({ content, onJump }: OutlineProps) {
                 toggle(index)
               }}
             >
-              ▸
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M6 3.5 10.5 8 6 12.5" />
+              </svg>
             </span>
             <span className="outline-text">{heading.text}</span>
           </div>
