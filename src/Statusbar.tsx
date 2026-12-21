@@ -89,6 +89,17 @@ export function Statusbar({
         </div>
       )}
       <div
+        ref={wordCountRef}
+        className="footer-item footer-item-right"
+        id="footer-word-count"
+        data-tip="字数统计"
+        onClick={() => setPanelOpen((v) => !v)}
+      >
+        <span id="footer-word-count-label">
+          {selection ? `选中 ${selection.words} 词` : `${stats.words} 词`}
+        </span>
+      </div>
+      <div
         className="footer-item footer-item-right"
         id="footer-line-ending"
         role="button"
@@ -104,17 +115,6 @@ export function Statusbar({
         }}
       >
         <span id="footer-line-ending-label">{lineEnding === 'crlf' ? 'CRLF' : 'LF'}</span>
-      </div>
-      <div
-        ref={wordCountRef}
-        className="footer-item footer-item-right"
-        id="footer-word-count"
-        data-tip="字数统计"
-        onClick={() => setPanelOpen((v) => !v)}
-      >
-        <span id="footer-word-count-label">
-          {selection ? `选中 ${selection.words} 词` : `${stats.words} 词`}
-        </span>
       </div>
       {panelOpen && (
         <ul ref={panelRef} id="footer-word-count-info" className="dropdown-menu">
