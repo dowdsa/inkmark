@@ -148,24 +148,7 @@ function ThemeIcon() {
   )
 }
 
-function DayBars({ days }: { days: DayStat[] }) {
-  const max = Math.max(1, ...days.map((day) => day.count))
-  return (
-    <div className="admin-bars">
-      {days.map((day) => (
-        <div className="admin-bar-row" key={day.date}>
-          <span>{day.date.slice(5)}</span>
-          <div className="admin-bar-track">
-            <div className="admin-bar-fill" style={{ width: `${Math.round((day.count / max) * 100)}%` }} />
-          </div>
-          <b>{day.count}</b>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-function DownloadLineChart({ days }: { days: DayStat[] }) {
+function LineChart({ days, tone = 'views', label }: { days: DayStat[]; tone?: 'views' | 'downloads'; label: string }) {
   const width = 700
   const height = 190
   const left = 46
@@ -189,8 +172,8 @@ function DownloadLineChart({ days }: { days: DayStat[] }) {
     label: Math.round(max * ratio),
   }))
   return (
-    <div className="admin-line-chart-wrap" role="img" aria-label={`近 ${days.length} 天下载量折线图`}>
-      <svg className="admin-line-chart" viewBox={`0 0 ${width} ${height}`}>
+    <div className="admin-line-chart-wrap" role="img" aria-label={label}>
+      <svg className={`admin-line-chart${tone === 'downloads' ? ' download' : ''}`} viewBox={`0 0 ${width} ${height}`}>
         {ticks.map((tick) => (
           <g key={tick.ratio}>
             <line
@@ -534,7 +517,7 @@ export default function App() {
                   <div className="admin-stat-card">
                     <span>今日浏览量</span>
                     <strong>{stats.pageviews.today.toLocaleString('zh-CN')}</strong>
-                    <small>近 7 天趋势见下方</small>
+                    <small>近 7 天折线趋势见下方</small>
                   </div>
                   <div className="admin-stat-card">
                     <span>应用总下载量</span>
@@ -552,14 +535,14 @@ export default function App() {
                     <h2>官网浏览量</h2>
                     <span>近 7 天</span>
                   </div>
-                  <DayBars days={stats.pageviews.days} />
+                  <LineChart days={stats.pageviews.days} label="近 7 天官网浏览量折线图" />
                 </section>
                 <section className="admin-chart-card">
                   <div className="admin-chart-head">
                     <h2>应用下载量</h2>
                     <span>近 7 天</span>
                   </div>
-                  <DownloadLineChart days={stats.downloads.days} />
+                  <LineChart days={stats.downloads.days} tone="downloads" label="近 7 天应用下载量折线图" />
                   <ul className="admin-platform-list">
                     {stats.downloads.platforms.length > 0 ? (
                       stats.downloads.platforms.map((item) => (

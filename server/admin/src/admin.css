@@ -119,6 +119,8 @@
 .admin-chart-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .admin-chart-head h2 { font-size: 19px; letter-spacing: -0.02em; }
 .admin-chart-head span { font-family: var(--mono); font-size: 11px; color: var(--fg-faint); }
+:root { --chart-download: #2f6bc4; }
+html[data-theme='dark'] { --chart-download: #7db3e8; }
 .admin-line-chart-wrap { width: 100%; margin-top: 4px; }
 .admin-line-chart { display: block; width: 100%; height: auto; color: var(--fg); overflow: visible; }
 .admin-line-grid { stroke: currentColor; stroke-opacity: 0.12; stroke-width: 1; }
@@ -128,12 +130,10 @@
 .admin-line-dot { fill: var(--surface-solid); stroke: currentColor; stroke-width: 2; }
 .admin-line-dot.latest { fill: currentColor; }
 .admin-line-label { fill: currentColor; fill-opacity: 0.5; font-family: var(--mono); font-size: 10.5px; }
-.admin-bars { display: flex; flex-direction: column; gap: 10px; }
-.admin-bar-row { display: grid; grid-template-columns: 42px 1fr 44px; align-items: center; gap: 12px; font-size: 12px; color: var(--fg-dim); }
-.admin-bar-row > span { font-family: var(--mono); font-size: 11px; color: var(--fg-faint); }
-.admin-bar-track { height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
-.admin-bar-fill { height: 100%; border-radius: 99px; background: var(--fg); min-width: 2px; }
-.admin-bar-row b { font-family: var(--mono); font-weight: 500; color: var(--fg); text-align: right; }
+.admin-line-chart.download .admin-line-path { stroke: var(--chart-download); }
+.admin-line-chart.download .admin-line-dot { stroke: var(--chart-download); }
+.admin-line-chart.download .admin-line-dot.latest { fill: var(--chart-download); }
+.admin-line-chart.download .admin-line-area { fill: var(--chart-download); fill-opacity: 0.1; }
 .admin-platform-list {
   display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 14px;
   border-top: 1px solid var(--line); list-style: none;
