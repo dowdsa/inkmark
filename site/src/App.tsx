@@ -166,18 +166,26 @@ function InkField({ theme }: { theme: SiteTheme }) {
     }
   }, [theme])
 
-  return <canvas ref={ref} className="hero-canvas" aria-hidden="true" />
+  return <canvas ref={ref} className="hero-canvas" role="presentation" />
 }
 
 function FeatureCard({ icon, title, text, delay }: { icon: React.ReactNode; title: string; text: string; delay: number }) {
-  const onMouseMove = (e: MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect()
-    e.currentTarget.style.setProperty('--mx', `${e.clientX - rect.left}px`)
-    e.currentTarget.style.setProperty('--my', `${e.clientY - rect.top}px`)
-  }
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const onMouseMove = (e: PointerEvent) => {
+      const rect = el.getBoundingClientRect()
+      el.style.setProperty('--mx', `${e.clientX - rect.left}px`)
+      el.style.setProperty('--my', `${e.clientY - rect.top}px`)
+    }
+    el.addEventListener('pointermove', onMouseMove)
+    return () => el.removeEventListener('pointermove', onMouseMove)
+  }, [])
 
   return (
-    <div className="feat rv" data-delay={delay} onMouseMove={onMouseMove}>
+    <div ref={ref} className="feat rv" data-delay={delay}>
       <div className="ico-wrap">
         <svg
           xmlns="http://www.w3.org/2000/svg"
@@ -187,6 +195,7 @@ function FeatureCard({ icon, title, text, delay }: { icon: React.ReactNode; titl
           strokeWidth="1.8"
           strokeLinecap="round"
           strokeLinejoin="round"
+          aria-hidden="true"
         >
           {icon}
         </svg>
@@ -280,20 +289,21 @@ function useScrollEffects() {
   useEffect(() => {
     const reveals = document.querySelectorAll<HTMLElement>('.rv')
     if (!('IntersectionObserver' in window)) {
-      reveals.forEach((el) => el.classList.add('on'))
+      for (const el of reveals) el.classList.add('on')
       return
     }
     const io = new IntersectionObserver(
-      (entries) =>
-        entries.forEach((entry) => {
+      (entries) => {
+        for (const entry of entries) {
           if (entry.isIntersecting) {
             entry.target.classList.add('on')
             io.unobserve(entry.target)
           }
-        }),
+        }
+      },
       { threshold: 0.14 },
     )
-    reveals.forEach((el) => io.observe(el))
+    for (const el of reveals) io.observe(el)
     return () => io.disconnect()
   }, [])
 }
@@ -460,23 +470,18 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' | '
             <a href="./feedback.html" aria-current={page === 'feedback' ? 'page' : undefined}>
               反馈
             </a>
-            <button className="icon-btn" id="theme-btn" title="切换黑白主题" aria-label="切换黑白主题" onClick={toggleTheme}>
+            <button type="button" className="icon-btn" id="theme-btn" title="切换黑白主题" aria-label="切换黑白主题" onClick={toggleTheme}>
               <ThemeIcon />
             </button>
           </nav>
         </div>
       </header>
 
-      {page === 'changelog' ? (
-        <main className="page-body">
-          <ChangelogSection />
-        </main>
-      ) : page === 'feedback' ? (
-        <main className="page-body">
-          <FeedbackPage />
-        </main>
-      ) : (
-        <main className="page-body">
+      <main className="page-body">
+        {page === 'changelog' && <ChangelogSection />}
+        {page === 'feedback' && <FeedbackPage />}
+        {page === 'home' && (
+          <>
       <section className="hero" id="top">
         <div className="hero-glow hero-glow-a" />
         <div className="hero-glow hero-glow-b" />
@@ -505,6 +510,7 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' | '
                 strokeWidth="2.2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
+                aria-hidden="true"
               >
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                 <polyline points="7 10 12 15 17 10" />
@@ -518,7 +524,7 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' | '
           </div>
           <p className="meta hi" style={{ animationDelay: '0.48s' }}>
             <span id="dl-size">{RELEASE.size}</span> · MD5 <code id="dl-md5">{RELEASE.md5}</code>
-            <button id="copy-md5" onClick={() => void copyMd5()}>
+            <button type="button" id="copy-md5" onClick={() => void copyMd5()}>
               {copyText}
             </button>
           </p>
@@ -602,7 +608,7 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' | '
                 <h3>{platform.name}</h3>
                 <p className="platform-req">{platform.requirement}</p>
                 <p className="platform-format">{platform.format}</p>
-                {platform.variants && platform.variants.length > 0 ? (
+                {platform.variants && platform.variants.length > 0 && (
                   <div className="variant-list">
                     {platform.variants.map((variant) => (
                       <div className="variant-row" key={variant.id}>
@@ -625,14 +631,15 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' | '
                             下载
                           </a>
                         ) : (
-                          <button className="variant-btn" disabled>
+                          <button type="button" className="variant-btn" disabled>
                             准备中
                           </button>
                         )}
                       </div>
                     ))}
                   </div>
-                ) : platform.available && platform.url && platform.fileName ? (
+                )}
+                {(!platform.variants || platform.variants.length === 0) && platform.available && platform.url && platform.fileName && (
                   <>
                     <a
                       className="btn btn-primary platform-btn"
@@ -647,8 +654,9 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' | '
                       {platform.version} · {platform.size} · MD5 <code>{platform.md5}</code>
                     </p>
                   </>
-                ) : (
-                  <button className="btn platform-btn" disabled>
+                )}
+                {(!platform.variants || platform.variants.length === 0) && !(platform.available && platform.url && platform.fileName) && (
+                  <button type="button" className="btn platform-btn" disabled>
                     暂未提供安装包
                   </button>
                 )}
@@ -723,9 +731,9 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' | '
           </p>
         </div>
       </section>
-
-        </main>
-      )}
+          </>
+        )}
+      </main>
 
       <footer>
         <div className="wrap">

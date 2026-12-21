@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-12-19T16:41:56Z",
-  "updated_at": "2026-12-21T17:09:13Z",
+  "updated_at": "2026-12-21T17:11:46Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -470,9 +470,9 @@
     },
     "site/src/App.tsx": {
       "role": "index",
-      "sha256": "16a171cec6c5f5b7b09b44710a8f268e44d518ab8d12d7544f81fd900579728a",
-      "size": 27309,
-      "normalized_sha256": "16a171cec6c5f5b7b09b44710a8f268e44d518ab8d12d7544f81fd900579728a"
+      "sha256": "c14418b88921997d417ee31e82137361ffc6f47e2161bb4851db51c064ff6cbc",
+      "size": 27753,
+      "normalized_sha256": "c14418b88921997d417ee31e82137361ffc6f47e2161bb4851db51c064ff6cbc"
     },
     "site/src/FeedbackPage.tsx": {
       "role": "index",
