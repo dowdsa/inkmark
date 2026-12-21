@@ -543,8 +543,8 @@ footer a:hover { color: var(--fg); }
 .feedback-field label { font-size: 12.5px; font-weight: 600; color: var(--fg-dim); }
 .feedback-field label span { font-weight: 400; color: var(--fg-faint); margin-left: 4px; }
 .feedback-field input,
-.feedback-field select,
-.feedback-field textarea {
+.feedback-field textarea,
+.feedback-select-trigger {
   width: 100%; padding: 11px 13px;
   border: 1px solid var(--line-strong); border-radius: 12px;
   background: var(--bg); color: var(--fg); font: inherit; font-size: 14px; line-height: 1.55;
@@ -552,19 +552,36 @@ footer a:hover { color: var(--fg); }
 }
 .feedback-field textarea { resize: vertical; min-height: 150px; }
 .feedback-select { position: relative; }
-.feedback-select select {
-  appearance: none; -webkit-appearance: none; cursor: pointer;
-  padding-right: 40px;
+.feedback-select-trigger {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding-right: 40px; text-align: left; cursor: pointer;
 }
 .feedback-select-icon {
   position: absolute; right: 15px; top: 50%; width: 14px; height: 14px;
   transform: translateY(-50%); color: var(--fg-faint); pointer-events: none;
-  transition: color 0.2s;
+  transition: transform 0.2s var(--ease), color 0.2s;
 }
-.feedback-select:focus-within .feedback-select-icon { color: var(--fg); }
+.feedback-select:focus-within .feedback-select-icon,
+.feedback-select.open .feedback-select-icon { color: var(--fg); }
+.feedback-select.open .feedback-select-icon { transform: translateY(-50%) rotate(180deg); }
+.feedback-select-menu {
+  position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 30;
+  margin: 0; padding: 6px; list-style: none; max-height: 240px; overflow: auto;
+  border: 1px solid var(--line-strong); border-radius: 14px;
+  background: var(--surface-solid);
+  box-shadow: 0 22px 46px -22px var(--shadow);
+}
+.feedback-select-option {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 11px; border-radius: 9px; font-size: 14px; color: var(--fg-dim); cursor: pointer;
+}
+.feedback-select-option.is-active { background: var(--surface-2); color: var(--fg); }
+.feedback-select-option[aria-selected='true'] { color: var(--fg); font-weight: 600; }
+.feedback-select-check { font-size: 12px; color: var(--fg); }
 .feedback-field input:focus,
-.feedback-field select:focus,
-.feedback-field textarea:focus { outline: none; border-color: var(--fg); box-shadow: 0 0 0 3px var(--glow); }
+.feedback-field textarea:focus,
+.feedback-select-trigger:focus-visible,
+.feedback-select.open .feedback-select-trigger { outline: none; border-color: var(--fg); box-shadow: 0 0 0 3px var(--glow); }
 .feedback-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .feedback-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 .feedback-error {

@@ -1,6 +1,136 @@
 import { useEffect, useRef, useState } from 'react'
-import type { SubmitEvent } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, SubmitEvent } from 'react'
 import { FEEDBACK_API, RELEASE } from './config'
+
+type SelectOption = { value: string; label: string }
+
+const KIND_OPTIONS: SelectOption[] = [
+  { value: 'bug', label: 'Bug 反馈' },
+  { value: 'suggestion', label: '整改建议' },
+  { value: 'other', label: '其他' },
+]
+
+const PLATFORM_OPTIONS: SelectOption[] = [
+  { value: '', label: '未选择' },
+  { value: 'windows', label: 'Windows' },
+  { value: 'macos', label: 'macOS' },
+  { value: 'linux', label: 'Linux' },
+  { value: 'other', label: '其他' },
+]
+
+function FeedbackSelect({
+  id,
+  value,
+  options,
+  onChange,
+}: {
+  id: string
+  value: string
+  options: SelectOption[]
+  onChange: (value: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [activeIndex, setActiveIndex] = useState(0)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const selectedIndex = Math.max(
+    0,
+    options.findIndex((option) => option.value === value),
+  )
+  const selected = options[selectedIndex] ?? options[0]
+
+  useEffect(() => {
+    if (!open) return
+    const onDocMouseDown = (event: globalThis.MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDocMouseDown)
+    return () => document.removeEventListener('mousedown', onDocMouseDown)
+  }, [open])
+
+  const openMenu = () => {
+    setActiveIndex(selectedIndex)
+    setOpen(true)
+  }
+
+  const choose = (index: number) => {
+    const option = options[index]
+    if (option) onChange(option.value)
+    setOpen(false)
+    triggerRef.current?.focus()
+  }
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (!open) {
+        openMenu()
+        return
+      }
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      setActiveIndex((index) => (index + step + options.length) % options.length)
+      return
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      if (open) {
+        event.preventDefault()
+        choose(activeIndex)
+      }
+      return
+    }
+    if (event.key === 'Escape' && open) {
+      event.preventDefault()
+      setOpen(false)
+    }
+    if (event.key === 'Tab') setOpen(false)
+  }
+
+  return (
+    <div className={`feedback-select${open ? ' open' : ''}`} ref={rootRef}>
+      <button
+        type="button"
+        id={id}
+        ref={triggerRef}
+        className="feedback-select-trigger"
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={`${id}-menu`}
+        aria-activedescendant={open ? `${id}-option-${activeIndex}` : undefined}
+        onClick={() => (open ? setOpen(false) : openMenu())}
+        onKeyDown={onKeyDown}
+      >
+        <span>{selected?.label}</span>
+        <svg className="feedback-select-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {open && (
+        <ul className="feedback-select-menu" id={`${id}-menu`} role="listbox">
+          {options.map((option, index) => (
+            <li
+              key={option.value}
+              id={`${id}-option-${index}`}
+              role="option"
+              aria-selected={option.value === value}
+              className={`feedback-select-option${index === activeIndex ? ' is-active' : ''}`}
+              onMouseEnter={() => setActiveIndex(index)}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => choose(index)}
+            >
+              <span>{option.label}</span>
+              {option.value === value && (
+                <span className="feedback-select-check" aria-hidden="true">
+                  ✓
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
 
 export default function FeedbackPage() {
   const [kind, setKind] = useState('bug')
@@ -109,16 +239,7 @@ export default function FeedbackPage() {
             <form className="feedback-form" onSubmit={handleSubmit}>
               <div className="feedback-field">
                 <label htmlFor="fb-kind">反馈类型</label>
-                <div className="feedback-select">
-                  <select id="fb-kind" value={kind} onChange={(event) => setKind(event.target.value)}>
-                    <option value="bug">Bug 反馈</option>
-                    <option value="suggestion">整改建议</option>
-                    <option value="other">其他</option>
-                  </select>
-                  <svg className="feedback-select-icon" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </div>
+                <FeedbackSelect id="fb-kind" value={kind} options={KIND_OPTIONS} onChange={setKind} />
               </div>
               <div className="feedback-field">
                 <label htmlFor="fb-title">
@@ -165,18 +286,7 @@ export default function FeedbackPage() {
                 </div>
                 <div className="feedback-field">
                   <label htmlFor="fb-platform">使用平台</label>
-                  <div className="feedback-select">
-                    <select id="fb-platform" value={platform} onChange={(event) => setPlatform(event.target.value)}>
-                      <option value="">未选择</option>
-                      <option value="windows">Windows</option>
-                      <option value="macos">macOS</option>
-                      <option value="linux">Linux</option>
-                      <option value="other">其他</option>
-                    </select>
-                    <svg className="feedback-select-icon" viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </div>
+                  <FeedbackSelect id="fb-platform" value={platform} options={PLATFORM_OPTIONS} onChange={setPlatform} />
                 </div>
               </div>
               <div className="feedback-field">
