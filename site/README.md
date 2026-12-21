@@ -44,7 +44,7 @@ cd site/dist && python3 -m http.server 8080   # 预览生产构建
 
 导航「反馈」进入独立页面 `/feedback.html`，填写类型（Bug / 整改建议 / 其他）、标题、详细描述，可选版本/平台/联系方式；提交 `POST /api/feedback`（地址在 `site/src/config.ts` 的 `FEEDBACK_API`，默认相对路径 `/api/feedback`）。开发服务器把 `/api` 代理到 `127.0.0.1:8080`；构建时与首页、更新日志一起预渲染。
 
-后端是同仓库的 `server/`（Go + MySQL + Redis，独立目录，含迁移、频率限制与管理查询接口，详见 `server/README.md`）。生产建议前端与后端同域名（Nginx 把 `/api/` 反代给 Go），这样相对路径可直接用；若前端拆到别的域名，把 `FEEDBACK_API` 改成后端完整地址，并把该来源加入后端的 `ALLOWED_ORIGINS`。
+后端是同仓库的 `server/`（Go + MySQL + Redis，独立目录，含迁移、频率限制与管理接口；管理后台 `/admin/` 是 React 页面，由 Go embed `server/admin-dist/` 托管，详见 `server/README.md`）。生产建议前端与后端同域名（Nginx 把 `/api/` 反代给 Go），这样相对路径可直接用；若前端拆到别的域名，把 `FEEDBACK_API` 改成后端完整地址，并把该来源加入后端的 `ALLOWED_ORIGINS`。
 
 反馈内容存 MySQL `feedbacks` 表，Redis 只存按 IP 哈希的限流计数；弹窗里的「网站」字段是隐藏蜜罐，后端收到非空值不入库。官网部署本身仍是纯静态，新增的是可选反馈后端。
 

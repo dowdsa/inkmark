@@ -90,6 +90,16 @@ curl -sS -X PATCH -H "Authorization: Bearer $ADMIN_TOKEN" \
   "http://127.0.0.1:8080/api/admin/feedbacks/1"
 ```
 
+## 管理后台
+
+Go 后端同时托管 React 管理后台（源码在 `server/admin/`，构建产物 `server/admin-dist/` 通过 `//go:embed` 打进二进制）：
+
+- 地址：`http://<后端地址>:8080/admin/`（上线后为 `https://inkmark.lhaox.com/admin/`）
+- 登录：输入环境变量 `ADMIN_TOKEN` 配置的 Token；Token 只保存在当前标签页的 `sessionStorage`，关闭标签页需重新登录
+- 功能：按状态筛选（全部/待处理/处理中/已解决/已关闭）、分页查看反馈、修改处理状态、退出登录、切换浅/深色
+- 修改管理页源码后执行 `npm run admin:build` 重新生成 `server/admin-dist/`（已提交到仓库，Go 可直接 embed 编译）；再重新 `go build` 服务即可
+- 管理页调用同一套 `/api/admin/*` 接口，`ADMIN_TOKEN` 留空时登录会提示管理接口未启用
+
 ## 部署
 
 官网前端通过相对地址 `/api/feedback` 提交（开发环境 Vite 已代理到 `127.0.0.1:8080`）。生产建议把 `site/dist/` 与 Go 服务放在同一域名，由 Nginx 把 `/api/` 反代给 Go：

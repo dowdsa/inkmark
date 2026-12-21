@@ -73,6 +73,8 @@ site/                       官网（React 19 + TS + Vite 黑白柔和静态站�
                             + 部署说明与待办清单（site/README.md）
 scripts/ui-probe/perf.cjs   打字延迟实测（npm run dev 后 node scripts/ui-probe/perf.cjs 30）
 server/                     官网反馈后端（Go 1.23 + MySQL + Redis，独立服务）：main.go/api.go/store.go/ratelimit.go +
+                            admin.go（Go 托管 React 管理后台 /admin/，embed admin-dist）+
+                            admin/ 管理后台源码（React+Vite，admin-dist 为构建产物）+
                             migrations/001_feedback.sql + Dockerfile + .env.example + README.md（POST /api/feedback 收反馈，
                             存 MySQL，Redis 按 IP 哈希限流；/api/admin/feedbacks 带 Bearer Token 查/改状态）
 site/feedback.html          官网问题反馈独立页入口（/feedback.html）
@@ -106,6 +108,7 @@ npm run license:check             # 许可红线机器检查（依赖许可 + �
 npm run hooks:install             # 装 git 钩子（环境重置后要重跑一次；--force 才覆盖已有钩子）
 cd src-tauri && cargo test        # 19 个在跑的 Rust 单测
 cd server && go test ./...       # 官网反馈后端单测（Go 1.23+，MySQL/Redis；联调见 server/README.md）
+npm run admin:build              # 构建 Go 托管的管理后台（/admin/，生成 server/admin-dist 后重新 go build）
 npm run tauri dev                 # 完整桌面端（需要 cargo 在 PATH：source ~/.cargo/env）
 npm run probe                     # 无头 Chromium 里自查界面（另开一个终端先跑 npm run dev）
 npm run build:win                 # 交叉编译 Windows 三架构安装包（x64/ARM64/x86）→ 自动投递到 G:\

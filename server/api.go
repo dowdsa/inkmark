@@ -53,6 +53,10 @@ type API struct {
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.handleHealth)
+	mux.HandleFunc("GET /admin", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/admin/", http.StatusMovedPermanently)
+	})
+	mux.HandleFunc("GET /admin/", handleAdminPage)
 	mux.HandleFunc("POST /api/feedback", a.handleCreateFeedback)
 	mux.HandleFunc("GET /api/admin/feedbacks", a.handleAdminList)
 	mux.HandleFunc("PATCH /api/admin/feedbacks/{id}", a.handleAdminUpdateStatus)

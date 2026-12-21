@@ -258,3 +258,25 @@ func TestCORSAndHealth(t *testing.T) {
 		t.Fatalf("unhealthy status = %d", rec.Code)
 	}
 }
+
+func TestAdminStaticPages(t *testing.T) {
+	api := newTestAPI(&fakeStore{}, &fakeLimiter{allowed: true}, "")
+	rec := doRequest(api, http.MethodGet, "/admin", "", "", "")
+	if rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != "/admin/" {
+		t.Fatalf("redirect status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	rec = doRequest(api, http.MethodGet, "/admin/", "", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("/admin/ status=%d", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "inkmark 管理后台") {
+		t.Fatalf("/admin/ body missing title: %s", rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Fatalf("/admin/ content-type=%q", ct)
+	}
+	rec = doRequest(api, http.MethodGet, "/admin/assets/missing.js", "", "", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("missing asset status=%d", rec.Code)
+	}
+}

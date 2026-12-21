@@ -69,6 +69,7 @@ npm run site:build # 构建官网 → site/dist/
 npm run site:check          # 发布数据一致性（版本五处、MD5/大小、页面引用配置、资源存在…）
 npm run site:check -- --deploy   # 部署前：额外检查 og:image / latest.json / UPDATE_URL
 cd server && go test ./...        # 反馈后端单测（需要 Go 1.23+）
+npm run admin:build               # 重新构建 Go 托管的管理后台 → server/admin-dist/（管理页 /admin/）
 ```
 
 > 专有资源（Typora 的 CSS/字体/图表库）已在 2026-10-10 全部换成自写代码与 npm 依赖，**本仓库与安装包都可以公开分发**。
