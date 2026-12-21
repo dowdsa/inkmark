@@ -575,26 +575,22 @@ footer a:hover { color: var(--fg); }
   .changelog-version { font-size: 17px; }
 }
 
-/* 明暗主题切换：支持 View Transitions 的浏览器让旧画面向中心收缩，新主题在下方露出 */
-@keyframes site-theme-shrink-out {
-  0% { transform: scale(1); border-radius: 0; opacity: 1; }
-  70% { opacity: 1; }
-  100% { transform: scale(0.86); border-radius: 28px; opacity: 0; }
-}
-@keyframes site-theme-shrink-in {
-  from { transform: scale(1.05); }
-  to { transform: scale(1); }
+/* 明暗主题切换：新主题从切换按钮中心以圆形幕布向外铺开，旧画面留在下方 */
+html.theme-transitioning *,
+html.theme-transitioning *::before,
+html.theme-transitioning *::after { transition: none !important; }
+@keyframes site-theme-circle {
+  from { clip-path: circle(0px at var(--theme-x) var(--theme-y)); }
+  to { clip-path: circle(var(--theme-r) at var(--theme-x) var(--theme-y)); }
 }
 ::view-transition-old(root) {
-  animation: site-theme-shrink-out 0.38s var(--ease) both;
-  z-index: 2;
-  overflow: hidden;
+  animation: none;
+  z-index: 1;
   mix-blend-mode: normal;
 }
 ::view-transition-new(root) {
-  animation: site-theme-shrink-in 0.38s var(--ease) both;
-  z-index: 1;
-  overflow: hidden;
+  animation: site-theme-circle 0.55s var(--ease) both;
+  z-index: 2;
   mix-blend-mode: normal;
 }
 

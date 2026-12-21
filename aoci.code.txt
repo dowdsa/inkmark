@@ -115,7 +115,7 @@ robots.txt[SG4T]: F:搜索引擎抓取规则：允许全站并声明 sitemap 与
 sitemap.xml[SG4T]: F:官网站点地图：声明首页 https://inkmark.lhaox.com/ 与更新日志页 | R:code:site/public/robots.txt | A:- | S:列首页与 /changelog.html；域名与 canonical 一致
 
 ===/<repository>/site/src/===
-App.tsx[AU7L]: F:官网 React 页面：首页（首屏/功能/性能/下载/FAQ/安装）与独立更新日志页共用外壳 | R:code:site/src/config.ts,code:site/src/data.tsx,code:site/src/perfData.ts,code:site/src/changelog.ts,code:site/src/faq.ts,code:site/src/styles.css | A:App,FeatureCard,Counter,InkField,PerfCurve,PlatformIcon | S:RELEASE/PLATFORMS 读 config；variants 渲染下载行；FAQ 用 details；不显示仓库/截图/视频；性能数据在 perfData.ts；746KB 文案；主题切换用 ViewTransition + flushSync；page=changelog 只渲染更新日志
+App.tsx[AU7L]: F:官网 React 页面：首页（首屏/功能/性能/下载/FAQ/安装）与独立更新日志页共用外壳 | R:code:site/src/config.ts,code:site/src/data.tsx,code:site/src/perfData.ts,code:site/src/changelog.ts,code:site/src/faq.ts,code:site/src/styles.css | A:App,FeatureCard,Counter,InkField,PerfCurve,PlatformIcon | S:RELEASE/PLATFORMS 读 config；variants 渲染下载行；FAQ 用 details；不显示仓库/截图/视频；性能数据在 perfData.ts；746KB 文案；主题从按钮圆形展开（ViewTransition + flushSync，期间禁过渡）；page=changelog 只渲染更新日志
 changelog.ts[DU4T]: F:官网更新日志数据：当前 0.1.2 与 0.1.1 的版本、日期、分组 | R:code:site/src/App.tsx | A:CHANGELOG,ChangelogRelease | S:新版本放最上面；改动后跑 npm run site:build 预渲染；0.1.2 汇总柔和化/字号/深色代码块/行尾切换/文件夹图标/检查更新等变更
 config.ts[FC7T]: F:官网 0.1.2 发布配置：RELEASE（Windows x64 主包）与 PLATFORMS 三平台下载项及 variants | R:code:site/public/latest.json,code:site/public/download/README.txt | A:RELEASE,PLATFORMS,PlatformId,PlatformRelease,PlatformVariant | S:部署时只改这里；各 variant 的真实包 md5/size 由 site:check 校验；macOS 含未签名提示；available: false 禁用下载；2026-12-21 0.1.2 七变体已更新
 data.tsx[DU5T]: F:官网内容数据：6 个功能卡片（icon/title/text）与 20 条全部功能清单 | R:code:site/src/App.tsx | A:FEATURES,ALL_FEATURES | S:-
@@ -124,7 +124,7 @@ faq.ts[SU5T]: F:官网常见问题数据（7 条 Q/A）：三平台、Typora 关
 main.tsx[EU5T]: F:官网 React 入口：按 html[data-page] 挂载首页或更新日志页；生产预渲染后 hydrate，否则 createRoot | R:code:site/src/App.tsx,code:site/src/styles.css | A:- | S:缺少 #root 直接抛错；data-page=changelog 传 page='changelog'，否则 home；用 container.hasChildNodes() 判断是否 hydrate；StrictMode 包裹
 perfData.ts[DU4T]: F:官网性能实测数据（3922→3433→785→220 ms/键） | R:code:scripts/ui-probe/perf.cjs,code:site/src/App.tsx | A:DATA | S:数据来自实测而非估算；复跑用 perf.cjs 30
 seo.ts[OG5T]: F:官网 SEO/GEO 结构化数据：生成 WebSite / SoftwareApplication / FAQPage 的 JSON-LD | R:code:site/src/config.ts,code:site/src/faq.ts | A:buildJsonLd | S:域名固定 https://inkmark.lhaox.com；operatingSystem 含 Windows/macOS/Linux；softwareRequirements 汇总 PLATFORMS 可用 variants；featureList 含行尾切换/主题/本地图片
-styles.css[CU7L]: F:官网柔和黑白样式：纸白/墨黑双主题、柔和阴影大圆角、bento 网格、深色性能面板与曲线、三平台下载卡片、更新日志时间线、FAQ 折叠与响应式 | R:code:site/src/App.tsx | A:- | S:data-theme='dark' 切换；仅灰度；variant-list 顶部对齐非 auto；FAQ +/- 自定义；日志窄屏单列；小屏导航 nowrap；aria-current 下划线；changelog 留白；page-body 淡入/淡出；主题 ::view-transition 向内收缩（旧 scale .86 圆角淡出，新 1.05→1）；reduced-motion 关闭
+styles.css[CU7L]: F:官网柔和黑白样式：纸白/墨黑双主题、柔和阴影大圆角、bento 网格、深色性能面板与曲线、三平台下载卡片、更新日志时间线、FAQ 折叠与响应式 | R:code:site/src/App.tsx | A:- | S:data-theme='dark' 切换；仅灰度；variant-list 顶部对齐非 auto；FAQ +/- 自定义；日志窄屏单列；小屏导航 nowrap；aria-current 下划线；changelog 留白；page-body 淡入/淡出；主题 ::view-transition 从按钮圆形展开；reduced-motion 关闭
 
 ===/<repository>/.github/workflows/===
 build-macos.yml[OV7T]: F:GitHub Actions macOS 构建 workflow：workflow_dispatch，macos-15 矩阵构建 arm64/x64 DMG 并上传 artifact | R:code:package.json,code:scripts/build-macos.cjs | A:- | S:runs-on macos-15（macos-latest 会长时间排队）；Node 读取 .nvmrc；两矩阵跑 build:mac:arm64/x64；上传 target/<target>/release/bundle/dmg/*.dmg

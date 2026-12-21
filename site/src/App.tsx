@@ -382,7 +382,7 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' }) 
 
   useEffect(() => () => window.clearTimeout(copyTimer.current), [])
 
-  const toggleTheme = () => {
+  const toggleTheme = (event: MouseEvent<HTMLButtonElement>) => {
     const next: SiteTheme = theme === 'dark' ? 'light' : 'dark'
     const apply = () => {
       try {
@@ -394,9 +394,19 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' }) 
       setTheme(next)
     }
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const doc = document as Document & { startViewTransition?: (cb: () => void) => void }
+    const doc = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } }
     if (!reduced && typeof doc.startViewTransition === 'function') {
-      doc.startViewTransition(() => flushSync(apply))
+      const root = document.documentElement
+      const rect = event.currentTarget.getBoundingClientRect()
+      const x = rect.left + rect.width / 2
+      const y = rect.top + rect.height / 2
+      const radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y)) + 2
+      root.style.setProperty('--theme-x', `${x}px`)
+      root.style.setProperty('--theme-y', `${y}px`)
+      root.style.setProperty('--theme-r', `${radius}px`)
+      // 防止 body/控件的颜色过渡被截进新主题快照，导致圆形里颜色发灰
+      root.classList.add('theme-transitioning')
+      doc.startViewTransition(() => flushSync(apply)).finished.finally(() => root.classList.remove('theme-transitioning'))
     } else {
       apply()
     }
