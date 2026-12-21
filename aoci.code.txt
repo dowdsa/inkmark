@@ -135,7 +135,7 @@ build-macos.yml[OV7T]: F:GitHub Actions macOS 构建 workflow：workflow_dispatc
 ===/<repository>/server/===
 .env.example[FC4T]: F:反馈后端环境变量模板：监听、MySQL、Redis、管理后台账号/会话/登录限流、CORS、反馈限流与代理开关 | R:code:server/main.go | A:- | S:程序不自动读取 .env；ADMIN_PASSWORD 留空跳过管理员初始化；TRUST_PROXY 仅在反代后为 true，否则可伪造 XFF 绕过限流
 Dockerfile[OV4T]: F:反馈后端多阶段镜像：Go 1.23 编译静态二进制，Alpine 运行并暴露 8080 | R:code:server/go.mod,code:server/main.go | A:- | S:SQL 迁移已 embed 进二进制；运行镜像需 ca-certificates 与 tzdata；二进制 CGO_ENABLED=0
-README.md[SG4S]: F:反馈后端部署与接口说明：环境变量、API、MySQL/Redis、管理后台账号密码登录、浏览/下载统计、Nginx 反代、测试 | R:code:server/main.go,code:server/api.go,code:site/README.md | A:- | S:生产建议前端同域 /api 反代并设 TRUST_PROXY=true；Redis 故障时放行；管理登录失败 401 不泄露原因；限流键只存 IP 哈希；管理后台 /admin/ 账号密码登录，会话在 Redis，Token 存 sessionStorage；浏览/下载按天聚合，管理概览展示
+README.md[SG4S]: F:反馈后端部署与接口说明：环境变量、API、MySQL/Redis、管理后台账号密码登录、浏览/下载统计、Nginx 反代、测试 | R:code:server/main.go,code:server/api.go,code:site/README.md | A:- | S:生产建议前端同域 /api 反代并设 TRUST_PROXY=true；Redis 故障时放行；管理登录失败 401 不泄露原因；限流键只存 IP 哈希；管理后台 /admin/ 账号密码登录，会话在 Redis，Token 存 sessionStorage；浏览/下载按天聚合；首页左侧导航与下载量折线图
 admin.go[ER5T]: F:管理后台静态托管：embed server/admin-dist，/admin 重定向 /admin/，按路径返回文件与 SPA 回退 | R:code:server/api.go,code:server/admin-dist/index.html | A:handleAdminPage | S:embed admin-dist；assets 缓存一年 immutable，index no-store；缺失资源 404，无扩展名路径回退 index.html
 analytics.go[PD6S]: F:浏览/下载统计存储与聚合：按天累加写入 page_views/downloads，查询总计/今日/近 N 天趋势与平台分布 | R:code:server/store.go,code:server/api.go,code:server/migrations/003_page_views.sql,code:server/migrations/004_downloads.sql | A:AnalyticsStore,MySQLStore,DayStat,fillDayStats | S:INSERT ... ON DUPLICATE KEY UPDATE count=count+1 按天累加；每日查询按 DATE_FORMAT(day) 分组；fillDayStats 补齐缺失日期为 0；表名限内部常量
 api.go[AN7L]: F:反馈 HTTP API：提交、健康检查、浏览/下载埋点、管理登录/退出、统计、列表与状态更新、CORS、蜜罐校验、限流、后台静态托管 | R:code:server/store.go,code:server/ratelimit.go,code:server/main.go,code:server/admin.go,code:server/session.go,code:server/analytics.go | A:API,FeedbackRequest,validateFeedback,handleAdminLogin,handleTrackPageview,handleTrackDownload | S:POST /api/feedback 先校验后限流；website 非空假成功不入库；同源或白名单 Origin 才放行写请求；Redis 限流报错时放行并记日志；管理登录用户名密码 bcrypt 后发 Redis 会话 Token；/api/admin/* 校验 Bearer 会话；/api/track/* 仅接受白名单路径/平台，按天累加
@@ -160,10 +160,10 @@ tsconfig.json[FV3T]: F:管理后台 TypeScript 配置：strict、react-jsx、bun
 vite.config.ts[FV5T]: F:管理后台 Vite 配置：root=server/admin、base=/admin/、输出 server/admin-dist、开发 5174 且 /api 代理 | R:code:server/admin/tsconfig.json,code:package.json | A:- | S:base=/admin/ 让 Go 托管资产；outDir 指向 server/admin-dist 供 embed；产物需提交供 Go 构建
 
 ===/<repository>/server/admin/src/===
-App.tsx[AU7L]: F:管理后台 React 页面：用户名密码登录、首页概览统计（浏览/下载）、反馈列表/筛选/分页/状态更新、退出与主题切换 | R:code:server/admin/src/main.tsx,code:server/admin/src/admin.css,code:server/api.go | A:App,apiRequest | S:登录 POST /api/admin/login（用户名+密码）换会话 Token 存 sessionStorage；401 清会话并提示；首页 GET /api/admin/stats 展示浏览/下载 7 天趋势；PATCH 改状态后刷新列表；主题与官网共用 key；不渲染用户 HTML；退出调 logout 后清本地
-admin.css[CU6M]: F:管理后台样式：登录卡片、首页统计卡/条形图、反馈卡片/状态徽章/筛选 tabs/分页、顶栏用户名与移动端，复用官网变量与按钮 | R:code:server/admin/src/App.tsx,code:site/src/styles.css | A:- | S:颜色/圆角/阴影走官网 CSS 变量；复用 site/src/styles.css；首页统计卡/条形图与反馈卡片；680px 以下统计卡两列/卡片收紧；顶栏显示当前用户名
+App.tsx[AU7L]: F:管理后台 React 页面：登录后左侧导航、用户名密码登录、首页概览统计（浏览条形/下载折线）、反馈列表/筛选/分页/状态更新、退出与主题切换 | R:code:server/admin/src/main.tsx,code:server/admin/src/admin.css,code:server/api.go | A:App,apiRequest | S:登录 POST /api/admin/login（用户名+密码）换会话 Token 存 sessionStorage；401 清会话并提示；首页 GET /api/admin/stats 展示浏览条形与下载折线；PATCH 改状态后刷新列表；主题与官网共用 key；不渲染用户 HTML；退出调 logout 后清本地
+admin.css[CU6M]: F:管理后台样式：左侧导航栏、登录卡片、首页统计卡/浏览条形/下载折线、反馈卡片/徽章/筛选/分页与移动端，复用官网变量 | R:code:server/admin/src/App.tsx,code:site/src/styles.css | A:- | S:左侧导航 230px，760px 以下折叠为顶栏；首页统计卡四列，680px 两列；下载量用 SVG 折线图；颜色/圆角/阴影走官网变量
 main.tsx[EU4T]: F:管理后台 React 入口：挂载 #root，引入官网 styles.css 与 admin.css | R:code:server/admin/src/App.tsx,code:site/src/styles.css | A:- | S:复用官网样式变量；开发端口 5174 且 /api 代理 8080
 
 ===/<repository>/server/admin-dist/assets/===
-index-DFmLKYdH.js[OV3T]: F:管理后台构建产物 JS（Vite 生成）：登录、首页统计、反馈列表/筛选/分页与状态更新，压缩单文件 | R:code:server/admin/src/App.tsx | A:- | S:由 npm run admin:build 生成，勿手改
-index-DivEXSns.css[OV3T]: F:管理后台构建产物 CSS（Vite 生成）：官网基础样式 + admin.css 压缩单文件，hash 文件名 | R:code:server/admin/src/admin.css,code:site/src/styles.css | A:- | S:由 npm run admin:build 生成，勿手改
+index-BQ1f3Rat.js[OV3T]: F:管理后台构建产物 JS（Vite 生成）：登录、首页统计、反馈列表/筛选/分页与状态更新，压缩单文件 | R:code:server/admin/src/App.tsx | A:- | S:由 npm run admin:build 生成，勿手改
+index-_iIWyZOQ.css[OV3T]: F:管理后台构建产物 CSS（Vite 生成）：官网基础样式 + admin.css 压缩单文件，hash 文件名 | R:code:server/admin/src/admin.css,code:site/src/styles.css | A:- | S:由 npm run admin:build 生成，勿手改

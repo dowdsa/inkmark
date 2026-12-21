@@ -165,6 +165,68 @@ function DayBars({ days }: { days: DayStat[] }) {
   )
 }
 
+function DownloadLineChart({ days }: { days: DayStat[] }) {
+  const width = 700
+  const height = 190
+  const left = 46
+  const right = 18
+  const top = 16
+  const bottom = 42
+  const plotW = width - left - right
+  const plotH = height - top - bottom
+  const max = Math.max(1, ...days.map((day) => day.count))
+  const step = days.length > 1 ? plotW / (days.length - 1) : 0
+  const points = days.map((day, index) => ({
+    ...day,
+    x: left + index * step,
+    y: top + plotH - (day.count / max) * plotH,
+  }))
+  const linePath = points.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ')
+  const areaPath = `${linePath} L${(left + plotW).toFixed(1)},${(top + plotH).toFixed(1)} L${left},${(top + plotH).toFixed(1)} Z`
+  const ticks = [0, 0.5, 1].map((ratio) => ({
+    ratio,
+    y: top + plotH - ratio * plotH,
+    label: Math.round(max * ratio),
+  }))
+  return (
+    <div className="admin-line-chart-wrap" role="img" aria-label={`近 ${days.length} 天下载量折线图`}>
+      <svg className="admin-line-chart" viewBox={`0 0 ${width} ${height}`}>
+        {ticks.map((tick) => (
+          <g key={tick.ratio}>
+            <line
+              className="admin-line-grid"
+              x1={left}
+              x2={width - right}
+              y1={tick.y}
+              y2={tick.y}
+              strokeDasharray={tick.ratio === 0 ? undefined : '4 4'}
+            />
+            <text className="admin-line-axis" x={left - 10} y={tick.y + 4} textAnchor="end">
+              {tick.label}
+            </text>
+          </g>
+        ))}
+        <path className="admin-line-area" d={areaPath} />
+        <path className="admin-line-path" d={linePath} />
+        {points.map((point, index) => (
+          <circle
+            key={point.date}
+            className={`admin-line-dot${index === points.length - 1 ? ' latest' : ''}`}
+            cx={point.x}
+            cy={point.y}
+            r={index === points.length - 1 ? 4.5 : 3}
+          />
+        ))}
+        {points.map((point) => (
+          <text key={point.date} className="admin-line-label" x={point.x} y={height - 14} textAnchor="middle">
+            {point.date.slice(5)}
+          </text>
+        ))}
+      </svg>
+    </div>
+  )
+}
+
 export default function App() {
   const [theme, setTheme] = useState<Theme>(readTheme)
   const [token, setToken] = useState(() => readSession(TOKEN_KEY))
@@ -356,7 +418,7 @@ export default function App() {
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
-    <>
+    <div className={`admin-frame${token ? ' logged-in' : ''}`}>
       <header className="bar">
         <div className="wrap bar-inner">
           <a className="brand" href="/admin/">
@@ -497,7 +559,7 @@ export default function App() {
                     <h2>应用下载量</h2>
                     <span>近 7 天</span>
                   </div>
-                  <DayBars days={stats.downloads.days} />
+                  <DownloadLineChart days={stats.downloads.days} />
                   <ul className="admin-platform-list">
                     {stats.downloads.platforms.length > 0 ? (
                       stats.downloads.platforms.map((item) => (
@@ -652,6 +714,6 @@ export default function App() {
           </div>
         )}
       </main>
-    </>
+    </div>
   )
 }
