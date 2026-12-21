@@ -1,27 +1,27 @@
 # inkmark
 
-> inkmark 是一款对标 Typora 的桌面 Markdown 编辑器（WYSIWYG / 所见即所得），闭源公开使用、无云端、无账号、不收集数据。为中文输入与大文档性能优化，安装包不到 6MB。
+> inkmark 是一款对标 Typora 的桌面 Markdown 编辑器（WYSIWYG / 所见即所得），闭源公开使用、无云端、无账号、不收集数据。为中文输入与大文档性能优化，安装包约 5–6MB。
 
 ## 官方页面
 - [官网首页](https://inkmark.lhaox.com/)：功能、性能数据、三平台下载与安装说明
-- [下载栏目](https://inkmark.lhaox.com/#download)：Windows 安装包（x64 / ARM64 / x86）
+- [下载栏目](https://inkmark.lhaox.com/#download)：Windows（x64 / ARM64 / x86）、macOS（arm64 / x64）、Linux（AppImage / deb）安装包
 - [常见问题](https://inkmark.lhaox.com/#faq)：系统支持、与 Typora 的区别、性能、签名与导入导出
 - [更新日志](https://inkmark.lhaox.com/changelog.html)：各版本的新增、改进与修复
 
 ## 关键事实
 - 支持系统：Windows 10/11 x64、Windows 11 ARM64、Windows 10 32 位（x86）；macOS 12+ Apple Silicon / Intel；Linux x64（AppImage / deb）
-- 版本：0.1.1
+- 版本：0.1.2
 - 性能：734KB（约 75 万字符）文档实测约 220ms/键（优化前 3922ms/键）
-- 安装包大小：Windows 约 5.19–5.42 MiB，macOS DMG 约 5.85–6.04 MiB，Linux deb 约 6.54 MiB / AppImage 约 81.57 MiB；安装包均未做代码签名
+- 安装包大小：Windows 约 5–6 MiB，macOS DMG 约 6 MiB，Linux deb 约 7 MiB / AppImage 约 82 MiB；安装包均未做代码签名
 - 运行依赖：WebView2（Windows 10/11 一般已内置）；Pandoc 为可选依赖
 - 隐私：本地文件、无账号、无云端同步、不收集数据
 - 许可：闭源公开使用，保留所有权利，不提供源代码仓库
 
 ## 下载
-- Windows x64: https://inkmark.lhaox.com/download/inkmark_0.1.1_x64-setup.exe
-- Windows ARM64: https://inkmark.lhaox.com/download/inkmark_0.1.1_arm64-setup.exe
-- Windows x86: https://inkmark.lhaox.com/download/inkmark_0.1.1_x86-setup.exe
-- Linux x64 AppImage: https://inkmark.lhaox.com/download/inkmark_0.1.1_amd64.AppImage
-- Linux x64 deb: https://inkmark.lhaox.com/download/inkmark_0.1.1_amd64.deb
-- macOS Apple Silicon: https://inkmark.lhaox.com/download/inkmark_0.1.1_aarch64.dmg
-- macOS Intel: https://inkmark.lhaox.com/download/inkmark_0.1.1_x64.dmg
+- Windows x64: https://inkmark.lhaox.com/download/inkmark_0.1.2_x64-setup.exe
+- Windows ARM64: https://inkmark.lhaox.com/download/inkmark_0.1.2_arm64-setup.exe
+- Windows x86: https://inkmark.lhaox.com/download/inkmark_0.1.2_x86-setup.exe
+- Linux x64 AppImage: https://inkmark.lhaox.com/download/inkmark_0.1.2_amd64.AppImage
+- Linux x64 deb: https://inkmark.lhaox.com/download/inkmark_0.1.2_amd64.deb
+- macOS Apple Silicon: https://inkmark.lhaox.com/download/inkmark_0.1.2_aarch64.dmg
+- macOS Intel: https://inkmark.lhaox.com/download/inkmark_0.1.2_x64.dmg

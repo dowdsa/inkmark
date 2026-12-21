@@ -9,7 +9,7 @@ export const FEATURES: { icon: ReactNode; title: string; text: string }[] = [
       </>
     ),
     title: '大文档不卡',
-    text: '700KB 文档连续打字 ~220ms/键（Typora 同机 ~650ms）。每键的 O(n) 全量扫描全部拆掉。',
+    text: '734KB 文档连续打字 ~220ms/键（同机对照 Typora ~650ms）。每键的 O(n) 全量扫描全部拆掉。',
   },
   {
     icon: (
@@ -39,7 +39,7 @@ export const FEATURES: { icon: ReactNode; title: string; text: string }[] = [
       </>
     ),
     title: '多标签页 + 快速打开',
-    text: 'Ctrl+P 模糊搜当前文件夹的文件，Ctrl+/ 切源码模式，多标签互不干扰。',
+    text: 'Ctrl+P 模糊搜当前文件夹的文件，Ctrl+/ 切源码模式；多标签、文件树与大纲互不干扰。',
   },
   {
     icon: (
@@ -51,7 +51,7 @@ export const FEATURES: { icon: ReactNode; title: string; text: string }[] = [
       </>
     ),
     title: '导入导出全能',
-    text: '导出 HTML / PDF / 图片 / Word / LaTeX / EPUB；导入 Word / LaTeX / HTML / EPUB（走 Pandoc）。',
+    text: '导出 HTML / PDF / 图片 / Word / LaTeX / EPUB；导入 Word / LaTeX / HTML / EPUB（走 Pandoc），公式与图表随导出保留。',
   },
   {
     icon: (
@@ -61,27 +61,29 @@ export const FEATURES: { icon: ReactNode; title: string; text: string }[] = [
       </>
     ),
     title: '本地 & 安全',
-    text: '无云端、无账号、不收集数据。外部改动实时监听：干净就自动跟进，有改动就让你选。',
+    text: '无云端、无账号、不收集数据。自动保存、崩溃快照与外部改动监听：干净就自动跟进，有改动就让你选。',
   },
 ]
 
 export const ALL_FEATURES = [
   '所见即所得 + 源码模式（Ctrl+/ 切换，光标同步）',
   '系统原生标题栏与菜单栏',
-  '多标签页（脏标签 ●，关闭逐个确认）',
+  '多标签页（脏标签 ●，关闭逐个确认，崩溃快照）',
   '快速打开 Ctrl+P',
-  '文件树：右键重命名 / 删除到回收站 / 拖拽移动',
+  '文件树：文件夹展开/闭合图标、重命名 / 删除到回收站 / 拖拽移动',
+  '可折叠大纲：点击跳转标题，展开按钮更大更好点',
   '查找替换 + 文件夹全文搜索',
   '专注模式 F8 / 打字机模式 F9',
-  '状态栏字数统计（含「选中部分」）',
+  '状态栏字数统计（含「选中部分」）与 LF / CRLF 换行符切换',
+  '浅色 / 深色柔和主题与跟随主题的语法高亮',
+  '本地图片按文档目录显示，粘贴图片落盘 assets/ 并插相对路径',
+  '自动保存、外部改动实时监听与崩溃恢复',
   '拼写检查开关',
   '代码块行号 / 缩进 / 自动配对',
-  '粘贴图片落盘 assets/ 并插相对路径',
-  '外部改动实时监听（notify）',
-  '崩溃恢复（快照）',
-  '自动保存（可配间隔）',
   'Markdown 扩展语法可开关',
-  '导出 HTML 里公式与图表已渲染好',
+  '公式（KaTeX）与 mermaid / flow / sequence 图表',
+  '导出 HTML / PDF / 图片 / Word / LaTeX / EPUB',
   '导入 Word / LaTeX / HTML / EPUB（Pandoc）',
   '用户主题（丢 .css 进主题文件夹）',
+  '内置检查更新（提示新版本并前往官网下载）',
 ]

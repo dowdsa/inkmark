@@ -19,7 +19,9 @@ export function buildJsonLd() {
     '行内公式（KaTeX）',
     'mermaid / flow / sequence 图表',
     '多标签页与 Ctrl+P 快速打开',
-    '查找替换与文件夹全文搜索',
+    '文件树、可折叠大纲与查找替换',
+    '状态栏字数统计与 LF/CRLF 换行符切换',
+    '本地图片显示、浅色/深色主题与语法高亮',
     '专注模式与打字机模式',
     '导入导出 HTML / PDF / 图片 / Word / LaTeX / EPUB（Pandoc 可选）',
   ]
@@ -33,7 +35,7 @@ export function buildJsonLd() {
         name: 'inkmark',
         inLanguage: 'zh-CN',
         description:
-          'inkmark 是对标 Typora 的桌面 Markdown 编辑器，主打中文输入与大文档性能，安装包不到 6MB。',
+          'inkmark 是对标 Typora 的桌面 Markdown 编辑器，主打中文输入与大文档性能，安装包约 5–6MB。',
       },
       {
         '@type': 'SoftwareApplication',

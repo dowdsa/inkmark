@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { ALL_FEATURES, FEATURES } from './data'
 import { FAQ_ITEMS } from './faq'
 import { PLATFORMS, RELEASE } from './config'
@@ -382,15 +383,23 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' }) 
   useEffect(() => () => window.clearTimeout(copyTimer.current), [])
 
   const toggleTheme = () => {
-    setTheme((current) => {
-      const next: SiteTheme = current === 'dark' ? 'light' : 'dark'
+    const next: SiteTheme = theme === 'dark' ? 'light' : 'dark'
+    const apply = () => {
       try {
         localStorage.setItem(THEME_KEY, next)
       } catch {
         /* 隐私模式下只切当前页面，不写持久化 */
       }
-      return next
-    })
+      document.documentElement.dataset.theme = next
+      setTheme(next)
+    }
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const doc = document as Document & { startViewTransition?: (cb: () => void) => void }
+    if (!reduced && typeof doc.startViewTransition === 'function') {
+      doc.startViewTransition(() => flushSync(apply))
+    } else {
+      apply()
+    }
   }
 
   const copyMd5 = async () => {
@@ -450,7 +459,7 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' }) 
             </span>
           </h1>
           <p className="lede hi" style={{ animationDelay: '0.32s' }}>
-            对标 Typora。为中文输入与大文档优化，700KB 文档打字不卡，安装包不到 5MB。
+            对标 Typora。为中文输入、大文档与本地写作优化：734KB 文档打字不卡，安装包约 5MB。
           </p>
           <div className="cta-row hi" style={{ animationDelay: '0.42s' }}>
             <a className="btn btn-primary" id="download-windows" href="#download">
@@ -523,7 +532,7 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' }) 
                 </div>
                 <div>
                   <Counter target={5} suffix=" MB" />
-                  <p className="perf-label">安装包大小</p>
+                  <p className="perf-label">安装包大小（约）</p>
                 </div>
               </div>
               <p className="perf-note">
@@ -670,7 +679,7 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' }) 
             </div>
           </div>
           <p className="install-note rv" data-delay="4">
-            Windows 10/11 x64 · WebView2（一般已内置）· Pandoc 可选 · 卸载不留垃圾
+            Windows 10/11 x64 / ARM64 · macOS 12+ · Linux x64 · WebView2（一般已内置）· Pandoc 可选
           </p>
         </div>
       </section>

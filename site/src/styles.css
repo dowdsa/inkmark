@@ -575,7 +575,21 @@ footer a:hover { color: var(--fg); }
   .changelog-version { font-size: 17px; }
 }
 
+/* 明暗主题切换：支持 View Transitions 的浏览器做整页淡出淡入，其余走 body 过渡 */
+@keyframes site-theme-fade-out { to { opacity: 0; } }
+@keyframes site-theme-fade-in { from { opacity: 0; } }
+::view-transition-old(root) {
+  animation: site-theme-fade-out 0.32s var(--ease) both;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  animation: site-theme-fade-in 0.32s var(--ease) both;
+  mix-blend-mode: normal;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) { animation: none; }
   .page-body { animation: none; }
   html.page-leaving .page-body { opacity: 1; transform: none; transition: none; }
   .rv, .hi, .hero-glow, .scroll-hint span { animation: none !important; transition: none !important; opacity: 1 !important; transform: none !important; filter: none !important; }

@@ -28,9 +28,15 @@ inkmark 是一款对标 Typora 的桌面 Markdown 编辑器，采用所见即所
 - Linux x64：AppImage（免安装）、deb（Debian / Ubuntu）
 
 ## 安装
-1. 在官网下载栏目选择系统与架构，下载安装包（Windows 约 5.19–5.42 MiB；macOS DMG 约 5.85–6.04 MiB；Linux AppImage 约 81.57 MiB / deb 约 6.54 MiB）
+1. 在官网下载栏目选择系统与架构，下载安装包（Windows 约 5–6 MiB；macOS DMG 约 6 MiB；Linux AppImage 约 82 MiB / deb 约 7 MiB）
 2. 安装包未签名：Windows SmartScreen 提示时点击「更多信息 → 仍要运行」；macOS 首次打开如被拦截，在「系统设置 → 隐私与安全性」选择「仍要打开」
 3. 安装后打开 Markdown 文件即可使用；Windows 需要 WebView2（一般已内置），Pandoc 可选
+
+## 近期更新（0.1.2）
+- 状态栏支持 LF / CRLF 换行符切换，字数面板点击空白或 Esc 关闭
+- 文件树文件夹闭合/打开图标，大纲折叠与点击跳转，查找与偏好设置面板整体柔和化
+- 正文字号对齐 Typora github 基准 16px，深色主题代码块与源码模式语法高亮跟随主题
+- 本地图片显示、多标签崩溃快照、检查更新错误提示修复
 
 ## 许可与隐私
 - 闭源公开使用，保留所有权利，不提供源代码仓库
