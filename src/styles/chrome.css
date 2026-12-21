@@ -416,12 +416,60 @@
 #footer-word-count-info {
   right: 4px;
   bottom: 32px;
-  min-width: 180px;
+  min-width: 196px;
 }
 
 #footer-word-count-info li {
   padding: 2px 10px;
-  font-size: 12.5px;
+  font-size: 13px;
+}
+
+#footer-word-count-info .footer-word-count-info-line {
+  color: var(--control-text-color);
+  font-size: 12px;
+  letter-spacing: 0.03em;
+}
+
+#footer-word-count-info li.footer-line-ending-item {
+  padding-top: 2px;
+  padding-bottom: 4px;
+}
+
+.line-ending-switch {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.line-ending-switch button {
+  display: block;
+  width: 100%;
+  padding: 6px 9px;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+  color: var(--text-color);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.line-ending-switch button:hover {
+  background: var(--item-hover-bg-color);
+}
+
+.line-ending-switch button.active {
+  color: var(--primary-color);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--primary-color) 12%, transparent);
+  border-color: color-mix(in srgb, var(--primary-color) 55%, var(--window-border));
+}
+
+.line-ending-switch button.active::before {
+  content: '✓';
+  margin-right: 6px;
 }
 
 /* ── 侧栏搜索（文件夹全文搜索）── */

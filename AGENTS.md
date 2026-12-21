@@ -52,6 +52,7 @@ src/styles/chrome.css       自写的外壳层（侧栏/tab/文件树/状态栏/
 src/styles/theme-*.css      自写的内置主题（浅色/深色），负责那套 CSS 变量契约
 src/theme.ts                主题：2 套内置（?inline 注入唯一的 <style id="inkmark-theme">）+ 用户主题
 src/zoom.ts                 webview setZoom 缩放
+src/lineEndings.ts          行尾检测/归一化（LF/CRLF，读入统一 LF、保存按所选写盘）
 src/shortcuts.ts            编辑器快捷键表（和原菜单加速键同一批 id）
 src/editor/MarkdownEditor.tsx  Milkdown 装配 + 查找装饰器 + 专注/打字机插件 + 命令分发 exec()
 src/editor/SourceEditor.tsx    CodeMirror 源码模式（含 @codemirror/search）
@@ -262,7 +263,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     `site/index.html` 的 `og:image` / `canonical` / `og:url` 也已是该域名的绝对地址；剩余动作只是把 `site/dist/` 部署上去。
     每次出包仍须同步 `site/src/config.ts` 的 `RELEASE` 与 Windows 三架构 variants 的 `size/md5`，以及 `site/public/latest.json` 的版本
     （2026-12-21 重出后按 `site/public/download/` 核对：x64 5,726,340 字节 / md5 `41544318c3065c8f4f774e7294ef8ee5`；
-    arm64 5,479,519 / `cbff712efac4b108d175b21753247125`；x86 5,505,916 / `60285d9d2a29a03039044cf78bd23b25`；
+    arm64 5,479,519 / `cbff712efac4b108d175b21753247125`；x86 5,507,215 / `fabe9b415a7f592712aa8640ba82d77a`；
     mac arm64 6,187,492 / `d6a32426a80cddbafe4a11c934d77049`；mac x64 6,390,765 / `354b3185d7a9549d368374923b4d435b`；
     AppImage 85,596,664 / `e23f0a3ae4c7f41e632f705e111d9290`；deb 6,925,904 / `b572b6c6006c3dfe5577266ce749b4ca`）。
 
@@ -335,6 +336,10 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 36. **写入/导入可靠性**：重命名/删除迁移/清理编码缓存；UTF-8 BOM 非法尾字节直接报错不静默替换；`write_file` 写后 `sync_all` 再 rename；Pandoc 导入覆盖已打开文件会重载该 tab；搜索跳过 >5MB 文件并标 truncated。
 37. **跨平台/交互修正**：Linux/macOS 导出 PDF 不再先选无效路径（`pdf_export_native` 返回平台能力）；更新接口在 Rust 校验形状、前端校验并清 checking 状态；导出的 HTML 尊重图表开关；路径函数保留 UNC 双反斜杠、Windows 相对路径不区分大小写；空文件夹显示「空文件夹」而非永久加载中；搜索结果打开新文件后由新编辑器定位。
 38. **官网清理**：官网已无截图/视频，删除了 `site/movie` Remotion 工程、`shots.cjs`/`record-demo.cjs` 与旧媒体素材，性能数据迁到 `site/src/perfData.ts`；`esbuild` 保留为 devDependency（Vite 的 cssMinify=esbuild 需要）。
+
+**2026-12-21 交互补齐**
+
+39. **字数统计面板**：点右下角「N 词」展开，点击空白处或按 Esc 自动收起（判断 `wordCountRef`/`panelRef`，避免点按钮自己先被 document mousedown 关掉）；面板内新增换行符切换（Unix 换行符 LF / Windows 换行符 CRLF，文案同 Typora Menu.json）。内部编辑器始终用 LF，读入时 `detectLineEnding` 记住原文件行尾并 `normalizeLineEndings`，保存/另存时 `applyLineEnding` 转换后写盘；切换行尾算脏（`savedLineEnding` 不同），多标签 stash 与崩溃快照都记录 `lineEnding`/`savedLineEnding`。
 
 ## 7. 已知未做（别当 bug）
 

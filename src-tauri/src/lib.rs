@@ -492,6 +492,10 @@ struct SnapshotTab {
     caret: Option<usize>,
     #[serde(default)]
     images: Vec<SnapshotImage>,
+    #[serde(default)]
+    line_ending: Option<String>,
+    #[serde(default)]
+    saved_line_ending: Option<String>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Default)]
@@ -788,6 +792,8 @@ mod tests {
                         data: "aGVsbG8=".into(),
                         mime: "image/png".into(),
                     }],
+                    line_ending: Some("crlf".into()),
+                    saved_line_ending: Some("lf".into()),
                 },
                 SnapshotTab {
                     path: Some("/tmp/b.md".into()),
@@ -796,6 +802,8 @@ mod tests {
                     mtime: Some(123),
                     caret: None,
                     images: vec![],
+                    line_ending: None,
+                    saved_line_ending: None,
                 },
             ],
             active: 1,

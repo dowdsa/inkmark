@@ -15,6 +15,12 @@ import { allThemes, refreshUserThemes, type Theme } from './theme'
 import { Sidebar } from './Sidebar'
 import type { SidebarTab } from './Sidebar'
 import { Statusbar } from './Statusbar'
+import {
+  applyLineEnding,
+  detectLineEnding,
+  normalizeLineEndings,
+  type LineEnding,
+} from './lineEndings'
 import { QuickOpen } from './QuickOpen'
 import { Tabbar, type TabInfo } from './Tabbar'
 import type { SyntaxSwitches } from './editor/syntaxExtensions'
@@ -117,6 +123,8 @@ interface StashEntry {
   mtime: number | null
   caret: number | null
   images: PendingImage[]
+  lineEnding: LineEnding
+  savedLineEnding: LineEnding
 }
 
 interface DocState {
@@ -139,6 +147,8 @@ export default function App() {
   const stashRef = useRef(new Map<number, StashEntry>())
   const nextTabIdRef = useRef(1)
   const [content, setContent] = useState('')
+  const [lineEnding, setLineEndingState] = useState<LineEnding>('lf')
+  const [savedLineEnding, setSavedLineEnding] = useState<LineEnding>('lf')
   const [editorKey, setEditorKey] = useState(0) // 打开/新建/切回所见即所得时重挂编辑器
   const [mode, setMode] = useState<Mode>('wysiwyg')
   const modeRef = useRef<Mode>('wysiwyg')
@@ -227,6 +237,8 @@ export default function App() {
   const contentRef = useRef('')
   const savedRef = useRef('')
   const pathRef = useRef<string | null>(null)
+  const lineEndingRef = useRef<LineEnding>('lf')
+  const savedLineEndingRef = useRef<LineEnding>('lf')
   // 最近一次已知的文件 mtime（读进来/自己写完之后记录），用来判断是否被外部改过
   const mtimeRef = useRef<number | null>(null)
   const sourceRef = useRef<SourceEditorHandle>(null)
@@ -259,7 +271,7 @@ export default function App() {
     return `data:${item.mime || mimeFromName(item.name)};base64,${item.data}`
   }, [])
 
-  const dirty = content !== doc.savedContent
+  const dirty = content !== doc.savedContent || lineEnding !== savedLineEnding
   const fileName = doc.path ? basename(doc.path) : '未命名文档'
 
   // 大文档性能：content 每键都变，而字数统计与大纲都是 O(文档长度)。
@@ -338,6 +350,20 @@ export default function App() {
     setError(String(e))
   }, [])
 
+  /** 内容或行尾序列与已保存版本不同都算脏 */
+  const hasUnsavedChanges = useCallback(
+    (md: string) =>
+      md !== savedRef.current || lineEndingRef.current !== savedLineEndingRef.current,
+    [],
+  )
+
+  /** 切换换行符（LF / CRLF）：只改标记，保存时按它写盘 */
+  const setDocLineEnding = useCallback((ending: LineEnding) => {
+    if (ending === lineEndingRef.current) return
+    lineEndingRef.current = ending
+    setLineEndingState(ending)
+  }, [])
+
   /** 首次保存后，把内存里暂存的图片写进 doc目录/assets/ */
   const flushPendingImages = useCallback(async (dir: string) => {
     const items = pendingImages.current
@@ -389,8 +415,10 @@ export default function App() {
         pathRef.current = path
       }
       const md = await freshMarkdown()
-      mtimeRef.current = await writeDocFile(path, md)
+      mtimeRef.current = await writeDocFile(path, applyLineEnding(md, lineEndingRef.current))
       savedRef.current = md
+      savedLineEndingRef.current = lineEndingRef.current
+      setSavedLineEnding(lineEndingRef.current)
       setDoc({ path, savedContent: md })
       void clearSnapshot().catch(() => {})
       rewatch(path)
@@ -456,7 +484,13 @@ export default function App() {
   const loadDoc = useCallback(
     async (path: string) => {
       try {
-        const { content: text, mtime } = await readFile(path)
+        const { content: raw, mtime } = await readFile(path)
+        const ending = detectLineEnding(raw)
+        const text = normalizeLineEndings(raw)
+        lineEndingRef.current = ending
+        savedLineEndingRef.current = ending
+        setLineEndingState(ending)
+        setSavedLineEnding(ending)
         pendingImages.current = [] // 换文档，上一份未落盘的图片不跟过来
         caretRef.current = null
         mtimeRef.current = mtime
@@ -499,6 +533,10 @@ export default function App() {
     contentRef.current = ''
     savedRef.current = ''
     pathRef.current = null
+    lineEndingRef.current = 'lf'
+    savedLineEndingRef.current = 'lf'
+    setLineEndingState('lf')
+    setSavedLineEnding('lf')
     setContent('')
     expectBaselineRef.current = ''
     setDoc({ path: null, savedContent: '' })
@@ -660,7 +698,7 @@ export default function App() {
       if (current == null || current === mtimeRef.current) return
       // 先 flush：去抖窗口里的输入必须算「本地有改动」，否则会被外部内容直接盖掉
       const md = await freshMarkdown()
-      if (md === savedRef.current) {
+      if (!hasUnsavedChanges(md)) {
         // 本地没改动，直接跟进外部内容，不用问
         await loadDoc(path)
       } else {
@@ -669,7 +707,7 @@ export default function App() {
     } catch (e) {
       showError(e)
     }
-  }, [loadDoc, showError, freshMarkdown])
+  }, [hasUnsavedChanges, loadDoc, showError, freshMarkdown])
   checkExternalChangeRef.current = checkExternalChange
 
   // 外部改动实时监听（Rust notify 常驻监听当前文件；MarkText 用 chokidar，思路一样）。
@@ -720,10 +758,12 @@ export default function App() {
       mtime: mtimeRef.current,
       caret: currentCaret(),
       images: pendingImages.current.map((i) => ({ ...i })),
+      lineEnding: lineEndingRef.current,
+      savedLineEnding: savedLineEndingRef.current,
     })
     setTabs((ts) =>
       ts.map((t) =>
-        t.id === cur ? { ...t, path: pathRef.current, dirty: md !== savedRef.current } : t,
+        t.id === cur ? { ...t, path: pathRef.current, dirty: hasUnsavedChanges(md) } : t,
       ),
     )
   }, [freshMarkdown, mode])
@@ -746,6 +786,10 @@ export default function App() {
       contentRef.current = stash.content
       savedRef.current = stash.savedContent
       pathRef.current = stash.path
+      lineEndingRef.current = stash.lineEnding
+      savedLineEndingRef.current = stash.savedLineEnding
+      setLineEndingState(stash.lineEnding)
+      setSavedLineEnding(stash.savedLineEnding)
       setContent(stash.content)
       // stash 内容已经是序列化文本，切回来不需要换基；否则 handleEditorReady 会把
       // savedContent 改成当前内容，未保存改动被误标为干净、快照也不会写
@@ -822,14 +866,14 @@ export default function App() {
           await switchTab(neighbor.id)
           stashRef.current.delete(id)
         }
-        if (md !== savedRef.current) {
+        if (hasUnsavedChanges(md)) {
           setPendingAction(() => () => void doClose())
           return
         }
         await doClose()
       })()
     },
-    [switchTab, freshMarkdown, showError],
+    [switchTab, freshMarkdown, hasUnsavedChanges, showError],
   )
 
   const openFlow = useCallback(async () => {
@@ -1192,8 +1236,10 @@ export default function App() {
       if (!path) return
       pathRef.current = path
       const md = await freshMarkdown()
-      mtimeRef.current = await writeDocFile(path, md)
+      mtimeRef.current = await writeDocFile(path, applyLineEnding(md, lineEndingRef.current))
       savedRef.current = md
+      savedLineEndingRef.current = lineEndingRef.current
+      setSavedLineEnding(lineEndingRef.current)
       setDoc({ path, savedContent: md })
       void clearSnapshot().catch(() => {})
       rewatch(path)
@@ -1234,7 +1280,7 @@ export default function App() {
       const win = getCurrentWindow()
       const md = await freshMarkdown()
       const dirtyIds = tabsRef.current
-        .filter((t) => (t.id === activeIdRef.current ? md !== savedRef.current : t.dirty))
+        .filter((t) => (t.id === activeIdRef.current ? hasUnsavedChanges(md) : t.dirty))
         .map((t) => t.id)
       if (dirtyIds.length === 0) {
         // 干净关闭也清掉快照，免得下次启动还弹「恢复」甚至用旧快照盖掉已保存内容
@@ -1257,7 +1303,7 @@ export default function App() {
       }
       step(dirtyIds)
     })()
-  }, [showError, freshMarkdown, switchTab])
+  }, [hasUnsavedChanges, showError, freshMarkdown, switchTab])
 
   // 把 live 状态同步进 tab 条（路径/脏点）
   useEffect(() => {
@@ -1416,6 +1462,8 @@ export default function App() {
             mtime: mtimeRef.current,
             caret: caretRef.current,
             images: pendingImages.current.map((i) => ({ ...i })),
+            lineEnding: lineEndingRef.current,
+            savedLineEnding: savedLineEndingRef.current,
           })
         } else {
           const st = stashRef.current.get(tab.id)
@@ -1427,11 +1475,17 @@ export default function App() {
               mtime: st.mtime,
               caret: st.caret,
               images: st.images,
+              lineEnding: st.lineEnding,
+              savedLineEnding: st.savedLineEnding,
             })
           }
         }
       }
-      const anyDirty = snapTabs.some((t) => t.content !== t.savedContent)
+      const anyDirty = snapTabs.some(
+        (t) =>
+          t.content !== t.savedContent ||
+          (t.lineEnding ?? 'lf') !== (t.savedLineEnding ?? 'lf'),
+      )
       if (anyDirty) {
         const active = Math.max(0, tabsRef.current.findIndex((t) => t.id === activeIdRef.current))
         void writeSnapshot({ tabs: snapTabs, active }).catch(showError)
@@ -1563,6 +1617,8 @@ export default function App() {
                   mtime: null,
                   caret: null,
                   images: [],
+                  lineEnding: 'lf',
+                  savedLineEnding: 'lf',
                 },
               ]
             : []
@@ -1571,15 +1627,21 @@ export default function App() {
         sourceTabs.map(async (t) => {
           let saved = t.savedContent ?? ''
           let mtime = t.mtime ?? null
+          let ending = t.lineEnding ?? detectLineEnding(saved)
+          let savedEnding = t.savedLineEnding ?? ending
           const path = t.path ?? null
           if (path) {
             try {
               const f = await readFile(path)
-              saved = f.content
+              saved = normalizeLineEndings(f.content)
               mtime = f.mtime
+              savedEnding = detectLineEnding(f.content)
+              ending = t.lineEnding ?? savedEnding
             } catch {
               saved = '' // 原文件没了，就当全新内容
             }
+          } else {
+            saved = normalizeLineEndings(saved)
           }
           const images: PendingImage[] = (t.images ?? []).map((i) => ({
             name: i.name,
@@ -1588,11 +1650,13 @@ export default function App() {
           }))
           return {
             path,
-            content: t.content ?? '',
+            content: normalizeLineEndings(t.content ?? ''),
             savedContent: saved,
             mtime,
             caret: t.caret ?? null,
             images,
+            lineEnding: ending,
+            savedLineEnding: savedEnding,
           }
         }),
       )
@@ -1601,7 +1665,7 @@ export default function App() {
       const nextTabs: TabInfo[] = restored.map((t, i) => ({
         id: i,
         path: t.path,
-        dirty: t.content !== t.savedContent,
+        dirty: t.content !== t.savedContent || (t.lineEnding ?? 'lf') !== (t.savedLineEnding ?? 'lf'),
       }))
       stashRef.current.clear()
       restored.forEach((t, i) => {
@@ -1613,6 +1677,8 @@ export default function App() {
           mtime: t.mtime,
           caret: t.caret,
           images: t.images,
+          lineEnding: t.lineEnding ?? 'lf',
+          savedLineEnding: t.savedLineEnding ?? t.lineEnding ?? 'lf',
         })
       })
       activeIdRef.current = activeIdx
@@ -1625,6 +1691,10 @@ export default function App() {
       contentRef.current = activeTab.content
       savedRef.current = activeTab.savedContent
       mtimeRef.current = activeTab.mtime
+      lineEndingRef.current = activeTab.lineEnding ?? 'lf'
+      savedLineEndingRef.current = activeTab.savedLineEnding ?? activeTab.lineEnding ?? 'lf'
+      setLineEndingState(lineEndingRef.current)
+      setSavedLineEnding(savedLineEndingRef.current)
       setContent(activeTab.content)
       setDoc({ path: activeTab.path, savedContent: activeTab.savedContent })
       setSelText('')
@@ -1913,6 +1983,8 @@ export default function App() {
         onExitSource={toggleMode}
         stats={stats}
         selection={selStats}
+        lineEnding={lineEnding}
+        onSetLineEnding={setDocLineEnding}
       />
       {dialog && (
         <div className="modal-overlay" onMouseDown={() => setDialog(null)}>

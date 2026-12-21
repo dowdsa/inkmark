@@ -29,6 +29,9 @@ export interface SnapshotTab {
   mtime: number | null
   caret: number | null
   images: SnapshotImage[]
+  /** 文档行尾序列（旧快照缺失时按 lf 处理） */
+  lineEnding?: 'lf' | 'crlf'
+  savedLineEnding?: 'lf' | 'crlf'
 }
 
 export interface Snapshot {

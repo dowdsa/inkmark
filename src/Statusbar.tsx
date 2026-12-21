@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { LineEnding } from './lineEndings'
 
 /**
  * 状态栏（度量参照 Typora 原版 window.html 的 footer.ty-footer + window.css，那份文件在只读参照目录里）：
@@ -14,6 +15,8 @@ interface StatusbarProps {
   stats: { words: number; chars: number; lines: number }
   /** 有选区时给选中部分的统计（Typora：选中部分） */
   selection: { words: number; chars: number } | null
+  lineEnding: LineEnding
+  onSetLineEnding: (ending: LineEnding) => void
 }
 
 /** Typora 的阅读时间：1 分钟起步，按每分钟约 200 词粗估（精确口径待对 frame.js） */
@@ -28,8 +31,31 @@ export function Statusbar({
   onExitSource,
   stats,
   selection,
+  lineEnding,
+  onSetLineEnding,
 }: StatusbarProps) {
   const [panelOpen, setPanelOpen] = useState(false)
+  const wordCountRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLUListElement>(null)
+
+  // 点空白处或按 Esc 收起字数统计面板
+  useEffect(() => {
+    if (!panelOpen) return
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node
+      if (wordCountRef.current?.contains(target) || panelRef.current?.contains(target)) return
+      setPanelOpen(false)
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPanelOpen(false)
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [panelOpen])
 
   return (
     <footer className="ty-footer stopselect" id="ty-footer">
@@ -63,6 +89,7 @@ export function Statusbar({
         </div>
       )}
       <div
+        ref={wordCountRef}
         className="footer-item footer-item-right"
         id="footer-word-count"
         title="字数统计"
@@ -73,7 +100,7 @@ export function Statusbar({
         </span>
       </div>
       {panelOpen && (
-        <ul id="footer-word-count-info" className="dropdown-menu">
+        <ul ref={panelRef} id="footer-word-count-info" className="dropdown-menu">
           <li>
             <span className="footer-word-count-info-line">字数统计</span>
           </li>
@@ -122,6 +149,30 @@ export function Statusbar({
               </li>
             </>
           )}
+          <li className="divider" />
+          <li>
+            <span className="footer-word-count-info-line">换行符</span>
+          </li>
+          <li className="footer-line-ending-item">
+            <div className="line-ending-switch" role="group" aria-label="换行符">
+              <button
+                type="button"
+                className={lineEnding === 'lf' ? 'active' : ''}
+                aria-pressed={lineEnding === 'lf'}
+                onClick={() => onSetLineEnding('lf')}
+              >
+                Unix 换行符 (LF)
+              </button>
+              <button
+                type="button"
+                className={lineEnding === 'crlf' ? 'active' : ''}
+                aria-pressed={lineEnding === 'crlf'}
+                onClick={() => onSetLineEnding('crlf')}
+              >
+                Windows 换行符 (CRLF)
+              </button>
+            </div>
+          </li>
         </ul>
       )}
     </footer>
