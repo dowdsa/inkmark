@@ -7,9 +7,10 @@
 site/
 ├── index.html                 首页入口（标题/描述/og:image/favicon + #root）
 ├── changelog.html             更新日志独立页入口（/changelog.html）
-├── src/App.tsx                官网页面（首页 + 独立更新日志页共用外壳）
+├── feedback.html              问题反馈独立页入口（/feedback.html）
+├── src/App.tsx                官网页面（首页 + 更新日志页 + 反馈页共用外壳）
 ├── src/data.tsx               功能卡片与特性清单数据
-├── src/FeedbackModal.tsx      导航「反馈」弹窗（POST FEEDBACK_API 提交 Bug / 整改建议）
+├── src/FeedbackPage.tsx       问题反馈页（POST FEEDBACK_API 提交 Bug / 整改建议）
 ├── src/config.ts              发布数据 RELEASE + PLATFORMS 下载配置 + FEEDBACK_API（部署时只改这里）
 ├── src/changelog.ts           更新日志数据（版本/日期/新增改进修复，新版本放最上面）
 ├── src/faq.ts                 常见问题（页面可见内容 + JSON-LD 共用）
@@ -41,7 +42,7 @@ cd site/dist && python3 -m http.server 8080   # 预览生产构建
 
 ## 问题反馈
 
-导航「反馈」打开弹窗，填写类型（Bug / 整改建议 / 其他）、标题、详细描述，可选版本/平台/联系方式；提交 `POST /api/feedback`（地址在 `site/src/config.ts` 的 `FEEDBACK_API`，默认相对路径 `/api/feedback`）。开发服务器把 `/api` 代理到 `127.0.0.1:8080`。
+导航「反馈」进入独立页面 `/feedback.html`，填写类型（Bug / 整改建议 / 其他）、标题、详细描述，可选版本/平台/联系方式；提交 `POST /api/feedback`（地址在 `site/src/config.ts` 的 `FEEDBACK_API`，默认相对路径 `/api/feedback`）。开发服务器把 `/api` 代理到 `127.0.0.1:8080`；构建时与首页、更新日志一起预渲染。
 
 后端是同仓库的 `server/`（Go + MySQL + Redis，独立目录，含迁移、频率限制与管理查询接口，详见 `server/README.md`）。生产建议前端与后端同域名（Nginx 把 `/api/` 反代给 Go），这样相对路径可直接用；若前端拆到别的域名，把 `FEEDBACK_API` 改成后端完整地址，并把该来源加入后端的 `ALLOWED_ORIGINS`。
 

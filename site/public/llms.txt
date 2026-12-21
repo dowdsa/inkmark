@@ -7,6 +7,7 @@
 - [下载栏目](https://inkmark.lhaox.com/#download)：Windows（x64 / ARM64 / x86）、macOS（arm64 / x64）、Linux（AppImage / deb）安装包
 - [常见问题](https://inkmark.lhaox.com/#faq)：系统支持、与 Typora 的区别、性能、签名与导入导出
 - [更新日志](https://inkmark.lhaox.com/changelog.html)：各版本的新增、改进与修复
+- [问题反馈](https://inkmark.lhaox.com/feedback.html)：提交应用 Bug 反馈或整改建议
 
 ## 关键事实
 - 支持系统：Windows 10/11 x64、Windows 11 ARM64、Windows 10 32 位（x86）；macOS 12+ Apple Silicon / Intel；Linux x64（AppImage / deb）

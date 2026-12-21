@@ -139,6 +139,9 @@ if (!sitemap.includes('<loc>https://inkmark.lhaox.com/</loc>')) {
 if (!sitemap.includes('<loc>https://inkmark.lhaox.com/changelog.html</loc>')) {
   fail('sitemap.xml 没有包含 https://inkmark.lhaox.com/changelog.html')
 }
+if (!sitemap.includes('<loc>https://inkmark.lhaox.com/feedback.html</loc>')) {
+  fail('sitemap.xml 没有包含 https://inkmark.lhaox.com/feedback.html')
+}
 if (!String(pkg.scripts && pkg.scripts['site:build']).includes('prerender-site.cjs')) {
   fail('package.json 的 site:build 没有调用 prerender-site.cjs（构建后正文不会预渲染）')
 } else {
@@ -146,7 +149,7 @@ if (!String(pkg.scripts && pkg.scripts['site:build']).includes('prerender-site.c
 }
 
 // ── 5. 引用到的本站资源必须存在 ──
-const srcFiles = ['site/index.html', 'site/changelog.html', ...fs.readdirSync(path.join(ROOT, 'site/src')).map((f) => `site/src/${f}`)]
+const srcFiles = ['site/index.html', 'site/changelog.html', 'site/feedback.html', ...fs.readdirSync(path.join(ROOT, 'site/src')).map((f) => `site/src/${f}`)]
 const checkedAssets = new Set()
 for (const file of srcFiles) {
   if (!/\.(html|tsx|ts|css)$/.test(file)) continue
@@ -191,6 +194,14 @@ if (DEPLOY) {
     if (!/<div id="root">(?!<\/div>)[\s\S]{50,}/.test(clHtml)) block('site/dist/changelog.html 的 #root 是空的——预渲染没有生效')
     if (!clHtml.includes('id="changelog"')) block('site/dist/changelog.html 缺少更新日志内容')
     else pass('site/dist/changelog.html 已预渲染更新日志独立页面')
+  }
+  const distFeedback = path.join(ROOT, 'site/dist/feedback.html')
+  if (!fs.existsSync(distFeedback)) block('site/dist/feedback.html 不存在——先跑 npm run site:build')
+  else {
+    const fbHtml = read('site/dist/feedback.html')
+    if (!/<div id="root">(?!<\/div>)[\s\S]{50,}/.test(fbHtml)) block('site/dist/feedback.html 的 #root 是空的——预渲染没有生效')
+    if (!fbHtml.includes('id="feedback"') || !fbHtml.includes('反馈')) block('site/dist/feedback.html 缺少反馈页内容')
+    else pass('site/dist/feedback.html 已预渲染问题反馈独立页面')
   }
 }
 

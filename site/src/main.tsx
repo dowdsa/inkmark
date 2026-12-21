@@ -5,7 +5,8 @@ import './styles.css'
 
 const container = document.querySelector('#root')
 if (!container) throw new Error('missing #root')
-const page = document.documentElement.dataset.page === 'changelog' ? 'changelog' : 'home'
+const dataPage = document.documentElement.dataset.page
+const page = dataPage === 'changelog' || dataPage === 'feedback' ? dataPage : 'home'
 const app = (
   <StrictMode>
     <App page={page} />

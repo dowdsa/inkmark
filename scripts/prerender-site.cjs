@@ -10,6 +10,7 @@ const DIST_DIR = path.join(ROOT, 'site', 'dist')
 const PAGES = [
   { file: 'index.html', page: 'home', jsonLd: true },
   { file: 'changelog.html', page: 'changelog', jsonLd: false },
+  { file: 'feedback.html', page: 'feedback', jsonLd: false },
 ]
 
 ;(async () => {

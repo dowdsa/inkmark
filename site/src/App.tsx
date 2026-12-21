@@ -7,7 +7,7 @@ import { PLATFORMS, RELEASE } from './config'
 import type { PlatformId } from './config'
 import { DATA as PERF_DATA } from './perfData'
 import { CHANGELOG } from './changelog'
-import FeedbackModal from './FeedbackModal'
+import FeedbackPage from './FeedbackPage'
 
 const THEME_KEY = 'inkmark-site-theme'
 type SiteTheme = 'dark' | 'light'
@@ -335,10 +335,9 @@ function ChangelogSection() {
   )
 }
 
-export default function App({ page = 'home' }: { page?: 'home' | 'changelog' }) {
+export default function App({ page = 'home' }: { page?: 'home' | 'changelog' | 'feedback' }) {
   const [theme, setTheme] = useState<SiteTheme>(useInitialTheme)
   const [copyText, setCopyText] = useState('复制')
-  const [feedbackOpen, setFeedbackOpen] = useState(false)
   const copyTimer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
@@ -444,9 +443,9 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' }) 
               更新日志
             </a>
             <a href={`${anchor}#faq`}>问答</a>
-            <button type="button" className="nav-link" onClick={() => setFeedbackOpen(true)}>
+            <a href="./feedback.html" aria-current={page === 'feedback' ? 'page' : undefined}>
               反馈
-            </button>
+            </a>
             <button className="icon-btn" id="theme-btn" title="切换黑白主题" aria-label="切换黑白主题" onClick={toggleTheme}>
               <ThemeIcon />
             </button>
@@ -457,6 +456,10 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' }) 
       {page === 'changelog' ? (
         <main className="page-body">
           <ChangelogSection />
+        </main>
+      ) : page === 'feedback' ? (
+        <main className="page-body">
+          <FeedbackPage />
         </main>
       ) : (
         <main className="page-body">
@@ -708,7 +711,6 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' }) 
           <p>Tauri 2 / React 19 / Milkdown / CodeMirror 6 · 均为 MIT 或同类许可</p>
         </div>
       </footer>
-      {feedbackOpen && <FeedbackModal onClose={() => setFeedbackOpen(false)} />}
     </>
   )
 }

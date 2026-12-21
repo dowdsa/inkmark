@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { SubmitEvent } from 'react'
 import { FEEDBACK_API, RELEASE } from './config'
 
-export default function FeedbackModal({ onClose }: { onClose: () => void }) {
+export default function FeedbackPage() {
   const [kind, setKind] = useState('bug')
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
@@ -16,19 +16,21 @@ export default function FeedbackModal({ onClose }: { onClose: () => void }) {
   const titleRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
     const raf = window.requestAnimationFrame(() => titleRef.current?.focus())
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      window.cancelAnimationFrame(raf)
-      document.body.style.overflow = previousOverflow
-      window.removeEventListener('keydown', onKeyDown)
-    }
-  }, [onClose])
+    return () => window.cancelAnimationFrame(raf)
+  }, [])
+
+  const resetForm = () => {
+    setKind('bug')
+    setTitle('')
+    setContent('')
+    setContact('')
+    setAppVersion(RELEASE.version)
+    setPlatform('')
+    setWebsite('')
+    setError('')
+    window.requestAnimationFrame(() => titleRef.current?.focus())
+  }
 
   const handleSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -73,33 +75,37 @@ export default function FeedbackModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div
-      className="feedback-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose()
-      }}
-    >
-      <div className="feedback-modal" role="dialog" aria-modal="true" aria-labelledby="feedback-heading">
-        <button type="button" className="feedback-close" aria-label="关闭反馈" onClick={onClose}>
-          ×
-        </button>
-        {success ? (
-          <div className="feedback-success" role="status">
-            <span className="feedback-success-mark" aria-hidden="true">
-              ✓
-            </span>
-            <h2 id="feedback-heading">已收到反馈</h2>
-            <p>感谢你的反馈，我们会尽快查看。</p>
-            <button type="button" className="btn btn-primary" onClick={onClose}>
-              关闭
-            </button>
-          </div>
-        ) : (
-          <>
-            <div className="feedback-head">
-              <h2 id="feedback-heading">问题反馈</h2>
-              <p>发现 Bug 或想提整改建议，直接写在这里。</p>
+    <section className="feedback-page" id="feedback">
+      <div className="wrap">
+        <div className="feedback-page-head">
+          <h1>问题反馈</h1>
+          <p>发现 Bug 或想提整改建议，直接写在这里。我们会认真看。</p>
+        </div>
+        <div className="feedback-card">
+          {success ? (
+            <div className="feedback-success" role="status">
+              <span className="feedback-success-mark" aria-hidden="true">
+                ✓
+              </span>
+              <h2>已收到反馈</h2>
+              <p>感谢你的反馈，我们会尽快查看。</p>
+              <div className="feedback-actions">
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setSuccess(false)
+                    resetForm()
+                  }}
+                >
+                  再提一条
+                </button>
+                <a className="btn btn-primary" href="./">
+                  返回首页
+                </a>
+              </div>
             </div>
+          ) : (
             <form className="feedback-form" onSubmit={handleSubmit}>
               <div className="feedback-field">
                 <label htmlFor="fb-kind">反馈类型</label>
@@ -136,7 +142,7 @@ export default function FeedbackModal({ onClose }: { onClose: () => void }) {
                   required
                   minLength={5}
                   maxLength={5000}
-                  rows={5}
+                  rows={7}
                   placeholder="复现步骤、期望结果，或你想整改的地方…"
                 />
               </div>
@@ -193,17 +199,17 @@ export default function FeedbackModal({ onClose }: { onClose: () => void }) {
               )}
               <p className="feedback-note">仅在你主动提交时发送；内容会保存到反馈数据库，不会自动收集其他信息。</p>
               <div className="feedback-actions">
-                <button type="button" className="btn btn-ghost" onClick={onClose} disabled={submitting}>
-                  取消
-                </button>
+                <a className="btn btn-ghost" href="./">
+                  返回首页
+                </a>
                 <button type="submit" className="btn btn-primary" disabled={submitting}>
                   {submitting ? '提交中…' : '提交反馈'}
                 </button>
               </div>
             </form>
-          </>
-        )}
+          )}
+        </div>
       </div>
-    </div>
+    </section>
   )
 }

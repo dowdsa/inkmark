@@ -19,6 +19,7 @@ export default defineConfig({
       input: {
         main: resolve(process.cwd(), 'site/index.html'),
         changelog: resolve(process.cwd(), 'site/changelog.html'),
+        feedback: resolve(process.cwd(), 'site/feedback.html'),
       },
     },
   },
