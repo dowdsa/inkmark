@@ -180,7 +180,7 @@
 
 /* ── 大纲 ── */
 .outline-content {
-  padding: 3px 18px;
+  padding: 6px 10px;
   overflow-x: hidden;
   overflow-y: auto;
   max-width: 100%;
@@ -190,6 +190,63 @@
 .outline-content li {
   user-select: none;
   list-style: none;
+}
+
+.outline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.outline-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  color: var(--control-text-color);
+  font-size: 13.5px;
+  line-height: 1.5;
+  user-select: none;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.outline-item:hover {
+  color: var(--text-color);
+  background: var(--item-hover-bg-color);
+}
+
+.outline-toggle {
+  flex: none;
+  width: 12px;
+  margin-top: 1px;
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--control-text-color);
+  cursor: pointer;
+  transform: rotate(90deg);
+  transition: transform 0.16s ease, opacity 0.14s ease;
+}
+
+.outline-toggle:not(.has-children) {
+  visibility: hidden;
+}
+
+.outline-toggle.has-children.closed {
+  transform: rotate(0deg);
+}
+
+.outline-item:hover .outline-toggle.has-children {
+  color: var(--text-color);
+}
+
+.outline-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ── 下拉菜单（状态栏字数弹出 / 侧栏菜单 / 右键菜单共用 .dropdown-menu）── */
