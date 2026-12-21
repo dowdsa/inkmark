@@ -124,7 +124,7 @@ faq.ts[SU5T]: F:官网常见问题数据（7 条 Q/A）：三平台、Typora 关
 main.tsx[EU5T]: F:官网 React 入口：按 html[data-page] 挂载首页或更新日志页；生产预渲染后 hydrate，否则 createRoot | R:code:site/src/App.tsx,code:site/src/styles.css | A:- | S:缺少 #root 直接抛错；data-page=changelog 传 page='changelog'，否则 home；用 container.hasChildNodes() 判断是否 hydrate；StrictMode 包裹
 perfData.ts[DU4T]: F:官网性能实测数据（3922→3433→785→220 ms/键） | R:code:scripts/ui-probe/perf.cjs,code:site/src/App.tsx | A:DATA | S:数据来自实测而非估算；复跑用 perf.cjs 30
 seo.ts[OG5T]: F:官网 SEO/GEO 结构化数据：生成 WebSite / SoftwareApplication / FAQPage 的 JSON-LD | R:code:site/src/config.ts,code:site/src/faq.ts | A:buildJsonLd | S:域名固定 https://inkmark.lhaox.com；operatingSystem 含 Windows/macOS/Linux；softwareRequirements 汇总 PLATFORMS 可用 variants；featureList 含行尾切换/主题/本地图片
-styles.css[CU7L]: F:官网柔和黑白样式：纸白/墨黑双主题、柔和阴影大圆角、bento 网格、深色性能面板与曲线、三平台下载卡片、更新日志时间线、FAQ 折叠与响应式 | R:code:site/src/App.tsx | A:- | S:主题 data-theme='dark' 切换；无彩色仅灰度；variant-list 顶部对齐不用 auto；FAQ summary 自定义 +/-；日志窄屏单列；小屏导航 nowrap；aria-current=page 下划线；changelog-page 留白；page-body 淡入/淡出；主题用 ::view-transition 淡出淡入；reduced-motion 关闭
+styles.css[CU7L]: F:官网柔和黑白样式：纸白/墨黑双主题、柔和阴影大圆角、bento 网格、深色性能面板与曲线、三平台下载卡片、更新日志时间线、FAQ 折叠与响应式 | R:code:site/src/App.tsx | A:- | S:data-theme='dark' 切换；仅灰度；variant-list 顶部对齐非 auto；FAQ +/- 自定义；日志窄屏单列；小屏导航 nowrap；aria-current 下划线；changelog 留白；page-body 淡入/淡出；主题 ::view-transition 向内收缩（旧 scale .86 圆角淡出，新 1.05→1）；reduced-motion 关闭
 
 ===/<repository>/.github/workflows/===
 build-macos.yml[OV7T]: F:GitHub Actions macOS 构建 workflow：workflow_dispatch，macos-15 矩阵构建 arm64/x64 DMG 并上传 artifact | R:code:package.json,code:scripts/build-macos.cjs | A:- | S:runs-on macos-15（macos-latest 会长时间排队）；Node 读取 .nvmrc；两矩阵跑 build:mac:arm64/x64；上传 target/<target>/release/bundle/dmg/*.dmg
