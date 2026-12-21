@@ -18,7 +18,7 @@ import { Statusbar } from './Statusbar'
 import { QuickOpen } from './QuickOpen'
 import { Tabbar, type TabInfo } from './Tabbar'
 import type { SyntaxSwitches } from './editor/syntaxExtensions'
-import { basename, dirname, joinPath, relativePath, samePath } from './paths'
+import { basename, dirname, isSameOrInside, joinPath, relativePath, samePath } from './paths'
 import {
   clearSnapshot,
   copyImage,
@@ -205,6 +205,11 @@ export default function App() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [treeBusy, setTreeBusy] = useState(false)
   const [loadedDirs, setLoadedDirs] = useState<string[]>([])
+  // 当前打开的文件树的根目录；与「当前文档所在目录」不是一回事
+  const folderRef = useRef<string | null>(null)
+  const loadedDirsRef = useRef<string[]>([])
+  folderRef.current = folder
+  loadedDirsRef.current = loadedDirs
   const [sidebarWidth, setSidebarWidth] = useState(
     () => Number(localStorage.getItem('inkmark.sidebarWidth')) || 270,
   )
@@ -403,6 +408,51 @@ export default function App() {
     }
   }, [showError, flushPendingImages, freshMarkdown])
 
+  /** 读一层目录进树；打开文件/文件夹时调用（懒加载，一次一层） */
+  const loadTree = useCallback(async (dir: string) => {
+    setTreeBusy(true)
+    try {
+      const nodes = await readDirTree(dir)
+      // 只读一层进树，不改「当前文件夹」——懒加载子目录时 folder 必须留在原处，
+      // 否则顶层过滤会只剩刚展开的子目录内容
+      setTree((prev) => [...prev.filter((n) => !samePath(dirname(n.path), dir)), ...nodes])
+      setLoadedDirs((prev) => (prev.some((p) => samePath(p, dir)) ? prev : [...prev, dir]))
+    } catch (e) {
+      showError(e)
+    } finally {
+      setTreeBusy(false)
+    }
+  }, [showError])
+
+  /** 在已打开的文件树里展开并加载到指定文件的各级父目录（文件树根目录不变） */
+  const revealInTree = useCallback(
+    async (filePath: string, rootDir: string) => {
+      const needed: string[] = []
+      let dir = dirname(filePath)
+      while (!samePath(dir, rootDir) && isSameOrInside(dir, rootDir)) {
+        needed.unshift(dir)
+        const parent = dirname(dir)
+        if (samePath(parent, dir)) break
+        dir = parent
+      }
+      if (needed.length > 0) {
+        setExpanded((prev) => {
+          const next = new Set(prev)
+          for (const d of needed) next.add(d)
+          return next
+        })
+      }
+      const loaded = new Set(loadedDirsRef.current)
+      for (const d of [rootDir, ...needed]) {
+        if ([...loaded].some((p) => samePath(p, d))) continue
+        await loadTree(d)
+        loaded.add(d)
+        loadedDirsRef.current = [...loaded]
+      }
+    },
+    [loadTree],
+  )
+
   const loadDoc = useCallback(
     async (path: string) => {
       try {
@@ -413,8 +463,21 @@ export default function App() {
         contentRef.current = text
         savedRef.current = text
         pathRef.current = path
-        setFolder(dirname(path)) // 同 Typora：打开文件时父文件夹自动加载
-        void loadTree(dirname(path))
+        const root = folderRef.current
+        if (root && isSameOrInside(path, root)) {
+          // 已打开文件夹：保留整棵文件树，只展开到当前文件的祖先目录
+          void revealInTree(path, root)
+        } else {
+          // 没打开文件夹，或文件不在当前树内：以文件父目录作为树根，加载同层文件
+          const dir = dirname(path)
+          folderRef.current = dir
+          setFolder(dir)
+          setTree([])
+          setExpanded(new Set())
+          setLoadedDirs([])
+          loadedDirsRef.current = []
+          void loadTree(dir)
+        }
         setContent(text)
         expectBaselineRef.current = text // 挂载完成后把基线换成规范化后的文本（防「打开即脏」）
         setDoc({ path, savedContent: text })
@@ -426,7 +489,7 @@ export default function App() {
         showError(e)
       }
     },
-    [showError, rewatch],
+    [showError, rewatch, revealInTree, loadTree],
   )
 
   const newDoc = useCallback(() => {
@@ -467,22 +530,6 @@ export default function App() {
     }
   }, [folder])
 
-  /** 读一层目录进树；打开文件/文件夹时调用（懒加载，一次一层） */
-  const loadTree = useCallback(async (dir: string) => {
-    setTreeBusy(true)
-    try {
-      const nodes = await readDirTree(dir)
-      // 只读一层进树，不改「当前文件夹」——懒加载子目录时 folder 必须留在原处，
-      // 否则顶层过滤会只剩刚展开的子目录内容
-      setTree((prev) => [...prev.filter((n) => !samePath(dirname(n.path), dir)), ...nodes])
-      setLoadedDirs((prev) => (prev.some((p) => samePath(p, dir)) ? prev : [...prev, dir]))
-    } catch (e) {
-      showError(e)
-    } finally {
-      setTreeBusy(false)
-    }
-  }, [showError])
-
   /** 展开/折叠文件夹：第一次展开时读那一层 */
   const toggleDir = useCallback(
     (path: string) => {
@@ -508,6 +555,8 @@ export default function App() {
       setTree([])
       setExpanded(new Set())
       setLoadedDirs([])
+      loadedDirsRef.current = []
+      folderRef.current = dir
       setFolder(dir)
       await loadTree(dir)
     } catch (e) {
@@ -707,9 +756,13 @@ export default function App() {
       // 只监听「当前 tab」的文件（MarkText 用 chokidar 常驻监听；我们按 tab 切换重新挂），
       // 切过来再补查一次 mtime，补上在别的 tab 期间发生的改动
       rewatch(stash.path)
-      if (stash.path) void checkExternalChangeRef.current?.()
+      if (stash.path) {
+        void checkExternalChangeRef.current?.()
+        const root = folderRef.current
+        if (root && isSameOrInside(stash.path, root)) void revealInTree(stash.path, root)
+      }
     },
-    [stashCurrent, rewatch],
+    [stashCurrent, rewatch, revealInTree],
   )
 
   /** 新开一个空白 tab 并切过去 */
@@ -1579,7 +1632,9 @@ export default function App() {
       editorReadyRef.current = false
       setMode('wysiwyg')
       setEditorKey((v) => v + 1)
-      setFolder(activeTab.path ? dirname(activeTab.path) : null)
+      const root = activeTab.path ? dirname(activeTab.path) : null
+      folderRef.current = root
+      setFolder(root)
       if (activeTab.path) {
         rewatch(activeTab.path)
         void loadTree(dirname(activeTab.path))

@@ -178,6 +178,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 15. **侧栏底部 footer 的显示条件**：`.sidebar-footer` 高 30px 与状态栏对齐，只在「文件」tab 且已打开文件夹（根节点没有 `ty-no-mount-folder`）时显示；未打开文件夹/大纲/查找 tab 底部什么都不显示（无文字、无分割线）。平时只露「+」新建按钮，悬停侧栏才淡入「打开文件夹…」文字。状态栏 `.ty-footer` 展开时 `left: var(--sidebar-width)`，别盖住 footer。
 16. **侧栏开关图标要对标 Typora #outline-btn**：展开时显示左箭头 `<`（别 rotate 180 变成向右）；收起时显示空心圆，悬停才变实心；按钮最小宽 30px 居中。
 17. **侧栏 tab 必须真的可见可点**：`.info-panel-tab-wrapper` 高 54px（对齐 Typora native-window 的 `.sidebar-content{top:54px}`），`.info-panel-tab` margin-top 12px；之前 wrapper 只有 12px 高、子项高度被压成 0 又被 `.sidebar-content` 盖住，导致「文件/大纲/查找」看不见也点不到。探针用 elementFromPoint + 真实 click 守着。
+    **文件树 `folder` 是树根，不是当前文档目录**：打开树内文件只展开并加载祖先目录（`revealInTree`），不能把 `folder` 改成文件父目录，否则顶层过滤只剩当前目录。
 
 ## 6.5 已知 bug（未修，下次动手从这里挑）
 
@@ -261,7 +262,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     `site/index.html` 的 `og:image` / `canonical` / `og:url` 也已是该域名的绝对地址；剩余动作只是把 `site/dist/` 部署上去。
     每次出包仍须同步 `site/src/config.ts` 的 `RELEASE` 与 Windows 三架构 variants 的 `size/md5`，以及 `site/public/latest.json` 的版本
     （2026-12-21 重出后按 `site/public/download/` 核对：x64 5,726,340 字节 / md5 `41544318c3065c8f4f774e7294ef8ee5`；
-    arm64 5,479,519 / `cbff712efac4b108d175b21753247125`；x86 5,505,352 / `3bb1d715f865855e6c9babdc89c307bb`；
+    arm64 5,479,519 / `cbff712efac4b108d175b21753247125`；x86 5,507,259 / `d1d112d8e4dc26fb54c786e1584a4cc2`；
     mac arm64 6,187,492 / `d6a32426a80cddbafe4a11c934d77049`；mac x64 6,390,765 / `354b3185d7a9549d368374923b4d435b`；
     AppImage 85,596,664 / `e23f0a3ae4c7f41e632f705e111d9290`；deb 6,925,904 / `b572b6c6006c3dfe5577266ce749b4ca`）。
 

@@ -210,7 +210,9 @@ function TreeChildren({
   return (
     <>
       {kids.length === 0 && (
-        <div className="empty-file-placehoder">{loaded ? '空文件夹' : '加载中…'}</div>
+        <div className="empty-file-placehoder tree-empty" style={{ paddingLeft: depth * 16 + 8 }}>
+          {loaded ? '空文件夹' : '加载中…'}
+        </div>
       )}
       {kids.map((n) => (
         <TreeNode key={n.path} node={n} depth={depth} expanded={expanded} onToggleDir={onToggleDir} onOpenFile={onOpenFile} activePath={activePath} />
