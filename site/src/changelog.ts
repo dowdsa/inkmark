@@ -24,7 +24,7 @@ export const CHANGELOG: ChangelogRelease[] = [
           '本地图片按文档目录显示，粘贴图片落盘到 assets/ 并插入相对路径',
           '多标签页、全局搜索与崩溃恢复快照（包含未落盘的图片）',
           '导出 HTML 保留公式与图表；Pandoc 导入导出 Word / LaTeX / HTML / EPUB',
-          '状态栏字数面板支持切换换行符（LF / CRLF），点击空白或 Esc 关闭',
+          '状态栏右下角新增换行符切换按钮（LF / CRLF）；字数面板点击空白或 Esc 关闭',
         ],
       },
       {

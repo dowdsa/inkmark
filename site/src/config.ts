@@ -76,7 +76,7 @@ export const PLATFORMS: PlatformRelease[] = [
         url: './download/inkmark_0.1.1_x86-setup.exe',
         fileName: 'inkmark_0.1.1_x86-setup.exe',
         size: '5.25 MiB',
-        md5: 'fabe9b415a7f592712aa8640ba82d77a',
+        md5: 'cb94f8f43e8297d6c0a1cde79561ab3a',
         version: '0.1.1',
       },
     ],

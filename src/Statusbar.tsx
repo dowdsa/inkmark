@@ -89,6 +89,23 @@ export function Statusbar({
         </div>
       )}
       <div
+        className="footer-item footer-item-right"
+        id="footer-line-ending"
+        role="button"
+        tabIndex={0}
+        title={`换行符：${lineEnding === 'crlf' ? 'Windows 换行符 (CRLF)' : 'Unix 换行符 (LF)'}（点击切换）`}
+        aria-label="切换换行符"
+        onClick={() => onSetLineEnding(lineEnding === 'lf' ? 'crlf' : 'lf')}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onSetLineEnding(lineEnding === 'lf' ? 'crlf' : 'lf')
+          }
+        }}
+      >
+        <span id="footer-line-ending-label">{lineEnding === 'crlf' ? 'CRLF' : 'LF'}</span>
+      </div>
+      <div
         ref={wordCountRef}
         className="footer-item footer-item-right"
         id="footer-word-count"
@@ -149,30 +166,6 @@ export function Statusbar({
               </li>
             </>
           )}
-          <li className="divider" />
-          <li>
-            <span className="footer-word-count-info-line">换行符</span>
-          </li>
-          <li className="footer-line-ending-item">
-            <div className="line-ending-switch" role="group" aria-label="换行符">
-              <button
-                type="button"
-                className={lineEnding === 'lf' ? 'active' : ''}
-                aria-pressed={lineEnding === 'lf'}
-                onClick={() => onSetLineEnding('lf')}
-              >
-                Unix 换行符 (LF)
-              </button>
-              <button
-                type="button"
-                className={lineEnding === 'crlf' ? 'active' : ''}
-                aria-pressed={lineEnding === 'crlf'}
-                onClick={() => onSetLineEnding('crlf')}
-              >
-                Windows 换行符 (CRLF)
-              </button>
-            </div>
-          </li>
         </ul>
       )}
     </footer>
