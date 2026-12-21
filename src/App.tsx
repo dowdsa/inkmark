@@ -347,7 +347,7 @@ export default function App() {
   }, [applyPendingHit])
 
   const showError = useCallback((e: unknown) => {
-    setError(String(e))
+    setError(e instanceof Error ? e.message : String(e))
   }, [])
 
   /** 内容或行尾序列与已保存版本不同都算脏 */
@@ -1025,17 +1025,19 @@ export default function App() {
   const doCheckUpdate = useCallback(
     async (silent: boolean) => {
       try {
+        // 加时间戳绕过可能的中间缓存，确保每次拿到最新清单
+        const url = `${UPDATE_URL}?t=${Date.now()}`
         if (silent) {
           // 启动自动检查：跳过的版本不再提示
           const skipped = localStorage.getItem('inkmark.updateSkipped')
-          const info = await checkUpdate(UPDATE_URL)
-          if (info && isNewer(info.version, version) && info.version !== skipped) {
+          const info = await checkUpdate(url)
+          if (isNewer(info.version, version) && info.version !== skipped) {
             setUpdateInfo(info)
           }
         } else {
           setUpdateStatus('checking')
-          const info = await checkUpdate(UPDATE_URL)
-          if (info && isNewer(info.version, version)) {
+          const info = await checkUpdate(url)
+          if (isNewer(info.version, version)) {
             setUpdateInfo(info)
             setUpdateStatus('idle')
           } else {

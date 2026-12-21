@@ -228,10 +228,11 @@ function isUpdateInfo(v: unknown): v is UpdateInfo {
   )
 }
 
-export function checkUpdate(url: string): Promise<UpdateInfo | null> {
-  return invoke<unknown>('check_update', { url })
-    .then((v) => (isUpdateInfo(v) ? v : null))
-    .catch(() => null)
+export function checkUpdate(url: string): Promise<UpdateInfo> {
+  return invoke<unknown>('check_update', { url }).then((v) => {
+    if (!isUpdateInfo(v)) throw new Error('检查更新失败：返回的版本信息格式不正确')
+    return v
+  })
 }
 
 /** 侧栏「重命名」：同目录改名（目标已存在会被 Rust 拒绝） */

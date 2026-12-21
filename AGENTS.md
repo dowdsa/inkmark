@@ -263,7 +263,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     `site/index.html` 的 `og:image` / `canonical` / `og:url` 也已是该域名的绝对地址；剩余动作只是把 `site/dist/` 部署上去。
     每次出包仍须同步 `site/src/config.ts` 的 `RELEASE` 与 Windows 三架构 variants 的 `size/md5`，以及 `site/public/latest.json` 的版本
     （2026-12-21 重出后按 `site/public/download/` 核对：x64 5,726,340 字节 / md5 `41544318c3065c8f4f774e7294ef8ee5`；
-    arm64 5,479,519 / `cbff712efac4b108d175b21753247125`；x86 5,507,599 / `dcb1a6113a73ee1bc90710a3db168769`；
+    arm64 5,479,519 / `cbff712efac4b108d175b21753247125`；x86 5,506,157 / `3c3ac636ac2956a4769d96cc28e132c6`；
     mac arm64 6,187,492 / `d6a32426a80cddbafe4a11c934d77049`；mac x64 6,390,765 / `354b3185d7a9549d368374923b4d435b`；
     AppImage 85,596,664 / `e23f0a3ae4c7f41e632f705e111d9290`；deb 6,925,904 / `b572b6c6006c3dfe5577266ce749b4ca`）。
 
@@ -340,6 +340,8 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 **2026-12-21 交互补齐**
 
 39. **字数统计面板**：点右下角「N 词」展开，点击空白处或按 Esc 自动收起（判断 `wordCountRef`/`panelRef`，避免点按钮自己先被 document mousedown 关掉）；右下角字数按钮旁新增换行符切换按钮（Unix 换行符 LF / Windows 换行符 CRLF，文案同 Typora Menu.json），不在字数弹窗里；两个按钮间距 10px，悬浮提示用 `data-tip` 自定义向上弹出（不依赖原生 title 的下方气泡）。内部编辑器始终用 LF，读入时 `detectLineEnding` 记住原文件行尾并 `normalizeLineEndings`，保存/另存时 `applyLineEnding` 转换后写盘；切换行尾算脏（`savedLineEnding` 不同），多标签 stash 与崩溃快照都记录 `lineEnding`/`savedLineEnding`。
+
+40. **检查更新**：当前 `site/public/latest.json` 是 `0.1.1`，与桌面端版本一致，所以手动检查只会提示「已是最新版本（0.1.1）」，这是正常结果而非功能失效；真出新版时把清单版本/notes/url 改高即可弹更新弹窗。`checkUpdate` 现在不再把请求失败或格式错误静默吞成「已是最新」：Rust 报错/形状不对会走 errorbar；请求带时间戳绕过缓存；`showError` 对 Error 取 message 去掉 `Error: ` 前缀。
 
 ## 7. 已知未做（别当 bug）
 
