@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import type { SearchOpts } from './search'
+import type { SearchOpts } from './search.ts'
 
 /**
  * 查找/替换面板（id/class 照抄 Typora 的 #md-searchpanel 与 window.html 的结构）。
@@ -56,14 +56,14 @@ export function SearchPanel({
         <div className="search-panel-labels">
           <div className="ty-search-panel-row">
             <span className="input-group-addon search-type-selection btn" id="md-search-type-label">
-              <label>
+              <label htmlFor="search-panel-input">
                 <span>查找</span>
               </label>
             </span>
           </div>
           <div className="ty-search-panel-row ty-replace-panel-row">
             <span className="input-group-addon search-type-selection btn" id="md-replace-type-label">
-              <label>
+              <label htmlFor="search-panel-replace-input">
                 <span>替换</span>
               </label>
             </span>
@@ -93,44 +93,48 @@ export function SearchPanel({
             <span id="searchpanel-match-count" className="search-panel-count">
               {count ? `${index + 1}/${count}` : '0/0'}
             </span>
-            <span
+            <button
+              type="button"
               id="searchpanel-case-option-btn"
               className={`searchpanel-search-option-btn${opts.caseSensitive ? ' select' : ''}`}
               title="区分大小写"
               onClick={toggle('caseSensitive')}
             >
               Aa
-            </span>
-            <span
+            </button>
+            <button
+              type="button"
               id="searchpanel-whole-word-option-btn"
               className={`searchpanel-search-option-btn${opts.wholeWord ? ' select' : ''}`}
               title="全字匹配"
               onClick={toggle('wholeWord')}
             >
               全字
-            </span>
-            <span
+            </button>
+            <button
+              type="button"
               id="searchpanel-regexp-option-btn"
               className={`searchpanel-search-option-btn${opts.regex ? ' select' : ''}`}
               title="正则表达式"
               onClick={toggle('regex')}
             >
               .*
-            </span>
-            <span className="searchpanel-search-option-btn" title="上一个（Shift+Enter）" onClick={onPrev}>
+            </button>
+            <button type="button" className="searchpanel-search-option-btn" title="上一个（Shift+Enter）" onClick={onPrev}>
               ↑
-            </span>
-            <span className="searchpanel-search-option-btn" title="下一个（Enter）" onClick={onNext}>
+            </button>
+            <button type="button" className="searchpanel-search-option-btn" title="下一个（Enter）" onClick={onNext}>
               ↓
-            </span>
-            <span
+            </button>
+            <button
+              type="button"
               className="searchpanel-search-option-btn"
               id="md-searchpanel-close-btn"
               title="关闭（Esc）"
               onClick={onClose}
             >
               ✕
-            </span>
+            </button>
           </div>
           <div className="ty-search-panel-row ty-replace-panel-row">
             <input
@@ -141,16 +145,17 @@ export function SearchPanel({
               value={replacement}
               onChange={(e) => onReplacement(e.target.value)}
             />
-            <span className="searchpanel-search-option-btn" id="search-panel-replace-btn" onClick={onReplace}>
+            <button type="button" className="searchpanel-search-option-btn" id="search-panel-replace-btn" onClick={onReplace}>
               替换
-            </span>
-            <span
+            </button>
+            <button
+              type="button"
               className="searchpanel-search-option-btn"
               id="search-panel-replaceall-btn"
               onClick={onReplaceAll}
             >
               全部替换
-            </span>
+            </button>
           </div>
         </div>
       </div>

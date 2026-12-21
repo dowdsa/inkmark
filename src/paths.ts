@@ -27,7 +27,7 @@ export function isSameOrInside(child: string, parent: string): boolean {
   if (!p) return false
   const c = norm(child)
   // 根目录的 norm 是 '/'，再拼一个 '/' 会变成 '//'，永远匹配不上
-  return c === p || c.startsWith(p === '/' ? '/' : p + '/')
+  return c === p || c.startsWith(p === '/' ? '/' : `${p}/`)
 }
 
 /** 用 dir 自己的分隔符接一段名字（保持原生风格，比较和展示才不会分叉） */
@@ -47,7 +47,9 @@ export function dirname(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean)
   parts.pop()
   // UNC 网络路径：\\server\share\a.md → \\server\share（不能压成单反斜杠，否则 Windows 当成当前盘根路径）
-  const unc = path.startsWith('\\\\') ? '\\\\' : path.startsWith('//') ? '//' : null
+  let unc: string | null = null
+  if (path.startsWith('\\\\')) unc = '\\\\'
+  else if (path.startsWith('//')) unc = '//'
   if (unc) return unc + parts.join(s)
   // 绝对路径要保留根：Unix 的开头 / 不能被 filter(Boolean) 吃掉，Windows 盘符同理
   const absolute = /^[\\/]/.test(path)
@@ -67,7 +69,7 @@ export function relativePath(fromDir: string, to: string): string | null {
     if (drive) return { kind: 'drive', key: drive, rest: parts.slice(1) }
     if (/^(?:\\\/|\\\\|\/\/)/.test(p)) {
       // UNC: \\server\share 是根；POSIX // 合并后按普通绝对路径处理（没有 server/share 语义）
-      const unc = /^\\\\([^\\/]+)\\([^\\/]+)/.exec(p) ?? /^\/\/([^\/]+)\/([^\/]+)/.exec(p)
+      const unc = /^\\\\([^\\/]+)\\([^\\/]+)/.exec(p) ?? /^\/\/([^/]+)\/([^/]+)/.exec(p)
       if (unc) {
         const rest = parts.slice(2)
         return { kind: 'unc', key: `//${unc[1].toLowerCase()}/${unc[2].toLowerCase()}`, rest }

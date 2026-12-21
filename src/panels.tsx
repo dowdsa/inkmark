@@ -1,5 +1,5 @@
-import { themePreviewDoc, type Theme } from './theme'
-import type { SyntaxSwitches } from './editor/syntaxExtensions'
+import { themePreviewDoc, type Theme } from './theme.ts'
+import type { SyntaxSwitches } from './editor/syntaxExtensions.ts'
 import { version } from '../package.json'
 // 应用图标：跟安装包/任务栏同源
 import appIcon from '../src-tauri/icons/128x128.png'
@@ -24,8 +24,9 @@ function ThemeGrid({ themeId, themes, onSetTheme }: { themeId: string; themes: T
   return (
     <div id="theme-preview-grid">
       {themes.map((t) => (
-        <div
+        <button
           key={t.id}
+          type="button"
           className={`theme-preview-div ${t.id === themeId ? 'active' : ''}`}
           title={t.label}
           onClick={() => onSetTheme(t.id)}
@@ -40,7 +41,7 @@ function ThemeGrid({ themeId, themes, onSetTheme }: { themeId: string; themes: T
             style={{ pointerEvents: 'none' }}
             tabIndex={-1}
           />
-        </div>
+        </button>
       ))}
     </div>
   )

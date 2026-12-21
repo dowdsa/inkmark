@@ -36,7 +36,11 @@ export function Outline({ content, onJump }: OutlineProps) {
     setCollapsed((prev) => {
       const next = new Set(prev)
       // shortcut: 纯前端小状态，浅拷贝足够
-      next.has(i) ? next.delete(i) : next.add(i)
+      if (next.has(i)) {
+        next.delete(i)
+      } else {
+        next.add(i)
+      }
       return next
     })
   }

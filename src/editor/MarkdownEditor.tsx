@@ -54,11 +54,11 @@ import {
   useInstance,
 } from '@milkdown/react'
 import { convertFileSrc } from '@tauri-apps/api/core'
-import { findOffset, wordAt } from '../caret'
-import { resolveImagePath } from '../paths'
-import { taskCheckboxPlugin } from './taskCheckbox'
-import { inkmarkHighlightStyle } from './highlightStyle'
-import { findMatchesInText, type SearchOpts } from '../search'
+import { findOffset, wordAt } from '../caret.ts'
+import { resolveImagePath } from '../paths.ts'
+import { taskCheckboxPlugin } from './taskCheckbox.ts'
+import { inkmarkHighlightStyle } from './highlightStyle.ts'
+import { findMatchesInText, type SearchOpts } from '../search.ts'
 import {
   highlightInputRule,
   highlightSchema,
@@ -74,7 +74,7 @@ import {
   superscriptInputRule,
   superscriptSchema,
   type SyntaxSwitches,
-} from './syntaxExtensions'
+} from './syntaxExtensions.ts'
 
 // ── 查找：装饰器高亮 + 定位/替换 ──────────────────────────────────────────
 // 匹配在**文本块内**做（跨段落不匹配，和 Typora 的手感一致），位置换成 doc 位置。
@@ -703,7 +703,10 @@ function EditorInner({
         if (!opts?.query) return
         // 从后往前替换，前面的位置才不会被顶掉
         const tr = view.state.tr
-        for (const m of [...matches].reverse()) tr.insertText(replacement, m.from, m.to)
+        for (let i = matches.length - 1; i >= 0; i--) {
+          const m = matches[i]
+          tr.insertText(replacement, m.from, m.to)
+        }
         view.dispatch(tr)
         applySearch(view, opts)
       },
@@ -729,21 +732,21 @@ function EditorInner({
   // 拼写检查：直接改 contenteditable 的 spellcheck 属性，不用重挂
   useEffect(() => {
     const view = getView()
-    if (view) view.dom.spellcheck = !!spellCheck
+    if (view) view.dom.spellcheck = Boolean(spellCheck)
   }, [spellCheck, loading]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 文档目录变化（移动文件/首次保存）时刷新已渲染图片的地址
   useEffect(() => {
     const view = getView()
     if (!view) return
-    view.dom.querySelectorAll<HTMLImageElement>('img[data-md-src]').forEach((img) => {
+    for (const img of view.dom.querySelectorAll<HTMLImageElement>('img[data-md-src]')) {
       img.src = resolveImageDisplaySrc(img.dataset.mdSrc ?? '', docDir ?? null, resolveImage)
-    })
+    }
   }, [docDir, resolveImage, loading]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 代码块配置只在编辑器创建时读（改了由 App 重挂编辑器生效）
-  const codeLineNumbersRef = useRef(!!codeLineNumbers)
-  codeLineNumbersRef.current = !!codeLineNumbers
+  const codeLineNumbersRef = useRef(Boolean(codeLineNumbers))
+  codeLineNumbersRef.current = Boolean(codeLineNumbers)
   const codeIndentRef = useRef(codeIndent ?? 4)
   codeIndentRef.current = codeIndent ?? 4
   // 语法开关只在编辑器创建时读（改了由 App 重挂编辑器生效）
@@ -780,9 +783,9 @@ function EditorInner({
 
   // 打字机模式：开关状态用 ref 给插件读（插件只在挂载时建一次）
   const typewriterRef = useRef(false)
-  typewriterRef.current = !!typewriter
+  typewriterRef.current = Boolean(typewriter)
   const focusModeRef = useRef(false)
-  focusModeRef.current = !!focusMode
+  focusModeRef.current = Boolean(focusMode)
 
   // 专注模式开关变化时强制重算装饰（decorations 只在事务后重算）
   useEffect(() => {
@@ -815,7 +818,7 @@ function EditorInner({
           ...prev,
           uploader: async (files, schema) => {
             const nodes = []
-            for (const file of Array.from(files)) {
+            for (const file of files) {
               if (!file.type.startsWith('image/')) continue
               const src = await onImageRef.current?.(file)
               if (!src) continue

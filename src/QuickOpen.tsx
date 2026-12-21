@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { basename, dirname, relativePath } from './paths'
+import { basename, dirname, relativePath } from './paths.ts'
 
 /**
  * 快速打开（Ctrl+P）：Typora 的 Open Quickly。
@@ -43,16 +43,35 @@ export function QuickOpen({ files, truncated, root, onOpen, onClose }: QuickOpen
   const [active, setActive] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
+  const overlayRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => inputRef.current?.focus(), [])
+
+  useEffect(() => {
+    const overlay = overlayRef.current
+    if (!overlay) return
+    const onMouseDown = (event: MouseEvent) => {
+      if (event.target === overlay) onClose()
+    }
+    overlay.addEventListener('mousedown', onMouseDown)
+    return () => overlay.removeEventListener('mousedown', onMouseDown)
+  }, [onClose])
 
   const matches = useMemo(() => {
     const scored: { path: string; score: number }[] = []
     for (const path of files) {
       // 文件名匹配优先于目录路径匹配（+1000 罚分）
       const nameScore = fuzzyScore(query, basename(path))
-      const pathScore = nameScore != null ? null : fuzzyScore(query, path)
-      const score = nameScore ?? (pathScore != null ? pathScore + 1000 : null)
+      let pathScore: number | null = null
+      if (nameScore == null) {
+        pathScore = fuzzyScore(query, path)
+      }
+      let score: number | null = null
+      if (nameScore != null) {
+        score = nameScore
+      } else if (pathScore != null) {
+        score = pathScore + 1000
+      }
       if (score != null) scored.push({ path, score })
     }
     scored.sort((a, b) => a.score - b.score || a.path.localeCompare(b.path))
@@ -80,8 +99,8 @@ export function QuickOpen({ files, truncated, root, onOpen, onClose }: QuickOpen
   }
 
   return (
-    <div className="quick-open-overlay" onMouseDown={onClose}>
-      <div className="quick-open-panel" onMouseDown={(e) => e.stopPropagation()}>
+    <div className="quick-open-overlay" ref={overlayRef}>
+      <div className="quick-open-panel">
         <input
           ref={inputRef}
           className="quick-open-input"
@@ -109,9 +128,18 @@ export function QuickOpen({ files, truncated, root, onOpen, onClose }: QuickOpen
             return (
               <li
                 key={path}
+                role="option"
+                aria-selected={i === active}
+                tabIndex={-1}
                 className={`quick-open-item ${i === active ? 'active' : ''}`}
                 onMouseEnter={() => setActive(i)}
                 onClick={() => open(path)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    open(path)
+                  }
+                }}
               >
                 <span className="quick-open-name">{d.name}</span>
                 <span className="quick-open-dir">{d.dir}</span>

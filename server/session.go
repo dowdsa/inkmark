@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
+	cryptorand "crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -34,8 +34,12 @@ func adminSessionKey(token string) string {
 
 func (s *RedisSessionStore) Create(ctx context.Context, username string) (string, time.Time, error) {
 	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
+	n, err := cryptorand.Read(raw)
+	if err != nil {
 		return "", time.Time{}, err
+	}
+	if n != len(raw) {
+		return "", time.Time{}, errors.New("生成会话 Token 失败")
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw)
 	if err := s.client.Set(ctx, adminSessionKey(token), username, s.ttl).Err(); err != nil {

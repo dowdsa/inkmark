@@ -5,7 +5,7 @@ import { EditorView, keymap } from '@codemirror/view'
 import { EditorState, Prec } from '@codemirror/state'
 import { markdown } from '@codemirror/lang-markdown'
 import { syntaxHighlighting } from '@codemirror/language'
-import { inkmarkHighlightStyle } from './highlightStyle'
+import { inkmarkHighlightStyle } from './highlightStyle.ts'
 import { indentWithTab, redo, undo } from '@codemirror/commands'
 import {
   SearchQuery,
@@ -15,8 +15,8 @@ import {
   replaceNext,
   setSearchQuery,
 } from '@codemirror/search'
-import { parseHeadings } from '../Outline'
-import { findMatchesInText, type SearchOpts } from '../search'
+import { parseHeadings } from '../Outline.tsx'
+import { findMatchesInText, type SearchOpts } from '../search.ts'
 
 export interface SourceEditorHandle {
   jumpToHeading: (index: number) => void
@@ -73,7 +73,7 @@ export function SourceEditor({
   // 拼写检查：直接改 contentDOM 的 spellcheck 属性，不用重建视图
   useEffect(() => {
     const view = viewRef.current
-    if (view) view.contentDOM.spellcheck = !!spellCheck
+    if (view) view.contentDOM.spellcheck = Boolean(spellCheck)
   }, [spellCheck])
   // 序列化去抖：doc 一变只重置计时器，停下 250ms 才把整篇 toString() 出来
   // （大文档每键 O(n) 的卡顿就是这么来的）。等不了去抖的路径由 App 的 freshMarkdown() 兜底
@@ -96,8 +96,10 @@ export function SourceEditor({
   }
 
   useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
     const view = new EditorView({
-      parent: containerRef.current!,
+      parent: container,
       state: EditorState.create({
         doc: value,
         extensions: [
@@ -135,7 +137,7 @@ export function SourceEditor({
       }),
     })
     viewRef.current = view
-    view.contentDOM.spellcheck = !!spellCheckRef.current
+    view.contentDOM.spellcheck = Boolean(spellCheckRef.current)
     // 挂载完成：回一次内容当基线（源码模式无规范化，就是 value 本身）
     onReadyRef.current?.(value)
     // 从所见即所得切过来：光标落到对应偏移（CodeMirror 自己会夹到合法范围内）

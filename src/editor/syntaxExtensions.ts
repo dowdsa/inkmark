@@ -20,7 +20,7 @@ import {
   normalizeImageTitles,
   syntaxRemarkPlugins,
   type SyntaxSwitches,
-} from './syntaxRemark'
+} from './syntaxRemark.ts'
 
 export type { SyntaxSwitches }
 
@@ -237,7 +237,7 @@ function parseDiagramSvg(svg: string): Element | null {
       ? xml.documentElement
       : new DOMParser().parseFromString(svg, 'text/html').querySelector('svg')
   if (!el) return null
-  el.querySelectorAll('script').forEach((s) => s.remove())
+  for (const script of el.querySelectorAll('script')) script.remove()
   return el
 }
 

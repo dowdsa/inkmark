@@ -3,8 +3,8 @@ import './styles/chrome.css' // 自写的外壳层
 
 import React from "react";
 import ReactDOM from "react-dom/client";
-import App from "./App";
-import { applyThemeTransient, currentThemeId } from './theme'
+import App from "./App.tsx";
+import { applyThemeTransient, currentThemeId } from './theme.ts'
 
 /** 编辑器崩溃时显示错误而不是白屏，便于定位问题 */
 class ErrorBoundary extends React.Component<

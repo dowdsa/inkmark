@@ -142,7 +142,7 @@ async function openApp({
       // 换文档会重挂 Milkdown，必须等编辑器真的就绪再做后续操作（否则点选 + 菜单命令会落空）
       await page.waitForSelector('#write .ProseMirror', { timeout: 5000 }).catch(() => {})
       await page.waitForTimeout(900)
-      if (await page.evaluate(() => !!document.querySelector('.modal-overlay'))) {
+      if (await page.evaluate(() => Boolean(document.querySelector('.modal-overlay')))) {
         await page.click('.modal-overlay button:has-text("不保存")')
         await page.waitForTimeout(500)
       }

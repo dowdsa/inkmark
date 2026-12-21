@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"embed"
+	"io"
 	"io/fs"
+	"log"
 	"mime"
 	"net/http"
 	"path"
@@ -51,5 +54,7 @@ func handleAdminPage(w http.ResponseWriter, r *http.Request) {
 	} else {
 		w.Header().Set("Cache-Control", "no-store")
 	}
-	_, _ = w.Write(data)
+	if n, err := io.Copy(w, bytes.NewReader(data)); err != nil || n != int64(len(data)) {
+		log.Printf("write admin asset %s: %v", clean, err)
+	}
 }
