@@ -4,6 +4,8 @@ import { basicSetup } from 'codemirror'
 import { EditorView, keymap } from '@codemirror/view'
 import { EditorState, Prec } from '@codemirror/state'
 import { markdown } from '@codemirror/lang-markdown'
+import { syntaxHighlighting } from '@codemirror/language'
+import { inkmarkHighlightStyle } from './highlightStyle'
 import { indentWithTab, redo, undo } from '@codemirror/commands'
 import {
   SearchQuery,
@@ -101,6 +103,7 @@ export function SourceEditor({
         extensions: [
           basicSetup,
           markdown(),
+          syntaxHighlighting(inkmarkHighlightStyle),
           keymap.of([indentWithTab]),
           EditorView.lineWrapping,
           EditorView.updateListener.of((update) => {

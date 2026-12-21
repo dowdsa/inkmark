@@ -3,12 +3,17 @@
      这里只留别名，让后续规则与主题切换自动跟随调色板 */
   --bg: var(--bg-color);
   --text: var(--text-color);
-  --text-dim: var(--control-text-color, #777);
-  --accent: #0366d6;
-  --hover: var(--item-hover-bg-color, #f0f1f3);
-  --border: #e1e4e8;
-  --border-light: #eaecef;
-  --pre-bg: #f6f8fa;
+  --text-dim: var(--control-text-color, #68707d);
+  --accent: var(--primary-color, #2f6bc4);
+  --hover: var(--item-hover-bg-color, #f0f3f8);
+  --border: var(--window-border, #e3e7ee);
+  --border-light: color-mix(in srgb, var(--window-border, #e3e7ee) 65%, transparent);
+  --pre-bg: var(--pre-bg, #f4f6fa);
+  --radius-sm: 7px;
+  --radius-md: 11px;
+  --radius-lg: 16px;
+  --shadow-pop: var(--popover-shadow, 0 16px 44px -18px rgba(31, 41, 55, 0.24), 0 2px 8px rgba(31, 41, 55, 0.06));
+  --shadow-window: var(--window-shadow, 0 28px 80px -30px rgba(31, 41, 55, 0.3), 0 2px 10px rgba(31, 41, 55, 0.08));
   --font-ui: 'Helvetica Neue', Helvetica, Arial, 'Segoe UI Emoji', 'SF Pro',
     'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: var(--monospace, Consolas, 'Noto Sans Mono CJK SC', monospace);
@@ -42,11 +47,13 @@ button {
    外壳与排版的底子不在这里（在 src/styles/chrome.css + content.css + theme-*.css）；
    要参照 Typora 的原版度量只能去只读参照物 /mnt/d/Typora/resources/，不要往仓库里拷 ── */
 .errorbar {
-  padding: 6px 16px;
+  margin: 8px 12px;
+  padding: 8px 14px;
   font-size: 13px;
-  color: #b91c1c;
-  background: #fef2f2;
-  border-bottom: 1px solid #fecaca;
+  color: #b42318;
+  background: color-mix(in srgb, #fef3f2 86%, var(--bg-color));
+  border: 1px solid color-mix(in srgb, #fecdca 80%, transparent);
+  border-radius: 10px;
   cursor: pointer;
 }
 
@@ -76,8 +83,10 @@ button {
   height: 32px;
   display: flex;
   align-items: flex-end;
-  background: var(--bg);
-  border-bottom: 1px solid var(--window-border, #ddd);
+  gap: 2px;
+  padding: 0 6px;
+  background: var(--side-bar-bg-color, var(--bg));
+  border-bottom: 1px solid color-mix(in srgb, var(--window-border, #ddd) 82%, transparent);
   overflow-x: auto;
   user-select: none;
   z-index: 5;
@@ -96,17 +105,25 @@ button {
   align-items: center;
   gap: 6px;
   padding: 0 8px 0 12px;
-  height: 32px;
+  height: 30px;
   max-width: 180px;
   cursor: pointer;
   color: var(--text-dim);
-  border-right: 1px solid var(--window-border, #ddd);
+  border-radius: 8px 8px 0 0;
+  border-right: 1px solid color-mix(in srgb, var(--window-border, #ddd) 58%, transparent);
   flex-shrink: 0;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.tab-item:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--item-hover-bg-color, #f0f3f8) 72%, transparent);
 }
 
 .tab-item.active {
   color: var(--text);
-  box-shadow: inset 0 2px 0 var(--select-text-bg-color, #b5d6fc);
+  background: var(--bg-color);
+  box-shadow: inset 0 2px 0 var(--primary-color, #2f6bc4);
 }
 
 .tab-item-title {
@@ -122,8 +139,14 @@ button {
   align-items: center;
   justify-content: center;
   padding: 2px;
-  border-radius: 3px;
+  border-radius: 5px;
   color: var(--text-dim);
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.tab-item-close:hover {
+  color: var(--text);
+  background: var(--item-hover-bg-color, #f0f3f8);
 }
 
 .tab-item:hover .tab-item-close,
@@ -157,19 +180,22 @@ button {
 
 .context-menu a {
   display: block;
-  padding: 4px 14px;
+  margin: 0 4px;
+  padding: 7px 11px;
+  border-radius: 7px;
   cursor: pointer;
   color: var(--text);
   text-decoration: none;
+  transition: background-color 0.14s ease;
 }
 
 .context-menu a:hover {
-  background: var(--select-text-bg-color, #b5d6fc);
+  background: var(--item-hover-bg-color, #f0f3f8);
 }
 
 .file-tree-node.drag-over > .file-node-content {
-  background: var(--select-text-bg-color, #b5d6fc);
-  outline: 1px dashed var(--text-dim);
+  background: color-mix(in srgb, var(--primary-color, #2f6bc4) 12%, transparent);
+  outline: 1px dashed color-mix(in srgb, var(--primary-color, #2f6bc4) 55%, transparent);
 }
 
 .file-node-rename-input {
@@ -179,9 +205,9 @@ button {
   font-family: inherit;
   color: var(--text);
   background: var(--bg);
-  border: 1px solid var(--select-text-bg-color, #b5d6fc);
-  border-radius: 2px;
-  padding: 0 2px;
+  border: 1px solid var(--primary-color, #2f6bc4);
+  border-radius: 6px;
+  padding: 1px 5px;
   outline: none;
 }
 
@@ -189,22 +215,31 @@ button {
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.1);
+  background: rgba(15, 23, 42, 0.26);
+  backdrop-filter: blur(3px);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 100;
+  animation: overlay-in 0.18s ease both;
+}
+
+@keyframes overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 /* 快速打开（Ctrl+P）：顶部居中的搜索面板（Typora Open Quickly 的位置） */
 .quick-open-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.25);
+  background: rgba(15, 23, 42, 0.3);
+  backdrop-filter: blur(3px);
   display: flex;
   justify-content: center;
   align-items: flex-start;
   z-index: 110;
+  animation: overlay-in 0.18s ease both;
 }
 
 .quick-open-panel {
@@ -212,10 +247,16 @@ button {
   width: 520px;
   max-width: 90vw;
   background: var(--bg);
-  border: 1px solid var(--window-border, #ddd);
-  border-radius: 6px;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
+  border: 1px solid color-mix(in srgb, var(--window-border, #ddd) 85%, transparent);
+  border-radius: 15px;
+  box-shadow: var(--shadow-window);
   overflow: hidden;
+  animation: dialog-in 0.2s ease both;
+}
+
+@keyframes dialog-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.985); }
+  to { opacity: 1; transform: none; }
 }
 
 .quick-open-input {
@@ -225,15 +266,15 @@ button {
   background: transparent;
   color: var(--text);
   font-size: 15px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--window-border, #ddd);
+  padding: 14px 18px;
+  border-bottom: 1px solid color-mix(in srgb, var(--window-border, #ddd) 78%, transparent);
   box-sizing: border-box;
 }
 
 .quick-open-list {
   list-style: none;
   margin: 0;
-  padding: 4px 0;
+  padding: 6px;
   max-height: 320px;
   overflow-y: auto;
 }
@@ -242,13 +283,19 @@ button {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  padding: 6px 14px;
+  padding: 8px 12px;
+  border-radius: 8px;
   cursor: pointer;
   color: var(--text);
+  transition: background-color 0.12s ease;
+}
+
+.quick-open-item:hover {
+  background: color-mix(in srgb, var(--item-hover-bg-color, #f0f3f8) 72%, transparent);
 }
 
 .quick-open-item.active {
-  background: var(--select-text-bg-color, #b5d6fc);
+  background: color-mix(in srgb, var(--primary-color, #2f6bc4) 12%, transparent);
 }
 
 .quick-open-name {
@@ -267,16 +314,18 @@ button {
 }
 
 .quick-open-empty {
-  padding: 10px 14px;
+  padding: 14px 18px;
   color: var(--text-dim);
 }
 
 .modal {
   background: var(--bg);
-  border-radius: 6px;
-  padding: 20px 24px;
+  border: 1px solid color-mix(in srgb, var(--window-border, #ddd) 82%, transparent);
+  border-radius: 16px;
+  padding: 22px 24px;
   min-width: 340px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-window);
+  animation: dialog-in 0.2s ease both;
 }
 
 .modal p {
@@ -293,27 +342,34 @@ button {
 /* 弹窗按钮：字号 12px 同 Typora 原版 .btn，padding 这里是 4px 12px（原版 3px 10px，我们自己的弹窗用不惯那么挤）。
    默认动作 .btn-default 用 item-hover 底色 */
 .modal button {
-  padding: 4px 12px;
-  font-size: 12px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
+  padding: 6px 14px;
+  font-size: 12.5px;
+  border: 1px solid color-mix(in srgb, var(--border) 88%, transparent);
+  border-radius: 8px;
   background: var(--bg);
   color: var(--text);
   cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
 }
 
 .modal button:hover {
   background: var(--hover);
+  border-color: color-mix(in srgb, var(--border) 80%, var(--text) 8%);
 }
 
 .modal button:first-child {
-  background: var(--item-hover-bg-color, #e6f0fe);
-  border-color: var(--item-hover-bg-color, #e6f0fe);
-  color: var(--item-hover-text-color, var(--text));
+  background: var(--primary-color, #2f6bc4);
+  border-color: var(--primary-color, #2f6bc4);
+  color: var(--bg-color, #fff);
 }
 
 .modal button:first-child:hover {
-  background: #025ec2;
+  background: color-mix(in srgb, var(--primary-color, #2f6bc4) 88%, #000);
+  border-color: color-mix(in srgb, var(--primary-color, #2f6bc4) 88%, #000);
+}
+
+.modal button:active {
+  transform: scale(0.98);
 }
 
 /* #write 的全部排版（标题/段落/列表/表格/引用/代码）在 src/styles/content.css + theme-*.css 里，
@@ -345,7 +401,7 @@ button {
   font-family: var(--font-mono);
   font-size: 13px;
   background: var(--pre-bg);
-  border-radius: 6px;
+  border-radius: 8px;
 }
 
 .milkdown .cm-editor.cm-focused {
@@ -377,14 +433,15 @@ button {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 6px;
+  padding: 3px 8px;
   font-size: 12px;
   line-height: 16px;
   color: var(--text-dim);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: 7px;
   cursor: pointer;
+  transition: color 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
 }
 
 /* 复制按钮 hover 才显形，平时不抢镜（用 opacity，不影响布局） */
@@ -425,18 +482,19 @@ button {
 
 .milkdown-code-block .list-wrapper {
   width: 220px;
-  padding: 6px;
+  padding: 8px;
   background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  border: 1px solid color-mix(in srgb, var(--border) 88%, transparent);
+  border-radius: 12px;
+  box-shadow: var(--shadow-pop);
+  animation: menu-in 0.16s ease both;
 }
 
 .milkdown-code-block .search-box {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 6px;
+  padding: 5px 8px;
   border-bottom: 1px solid var(--border-light);
 }
 
@@ -459,10 +517,11 @@ button {
 }
 
 .milkdown-code-block .language-list-item {
-  padding: 4px 8px;
+  padding: 6px 9px;
   font-size: 13px;
-  border-radius: 4px;
+  border-radius: 7px;
   cursor: pointer;
+  transition: background-color 0.12s ease;
 }
 
 .milkdown-code-block .language-list-item:hover,
@@ -508,7 +567,7 @@ button {
 }
 
 .source-editor .cm-activeLine {
-  background: #f6f8fa;
+  background: color-mix(in srgb, var(--item-hover-bg-color, #f0f3f8) 68%, transparent);
 }
 
 /* ── 把 Typora 的 content 元素选择器（原版 window.css 里 content { ... }，见只读参照
@@ -567,7 +626,7 @@ button {
 .panel-modal-body {
   flex: 1;
   min-height: 0;
-  padding: 20px 24px;
+  padding: 22px 26px;
   overflow-y: auto;
 }
 
@@ -579,15 +638,16 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 4px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
   cursor: pointer;
   opacity: 0.55;
+  transition: background-color 0.16s ease, opacity 0.16s ease;
 }
 
 .panel-modal-close:hover {
-  background: var(--item-hover-bg-color, #f0f1f3);
+  background: var(--item-hover-bg-color, #f0f3f8);
   opacity: 1;
 }
 
@@ -654,41 +714,135 @@ button {
   top: 64px;
 }
 
-.searchpanel-search-option-btn {
-  padding: 0 6px;
-  cursor: pointer;
-  opacity: 0.6;
+#md-searchpanel {
+  padding: 0 16px 0 22px;
+  background: var(--bg-color);
+  border-bottom: 1px solid color-mix(in srgb, var(--window-border) 82%, transparent);
+  box-shadow: 0 10px 24px -22px rgba(15, 23, 42, 0.4);
+  font-size: 13px;
 }
 
-.searchpanel-search-option-btn:hover,
+#md-searchpanel.searchpanel-replace-mode {
+  height: 64px;
+  padding: 4px 16px 4px 22px;
+}
+
+#searchpanel-search-group {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  column-gap: 8px;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+}
+
+#md-searchpanel.searchpanel-replace-mode #searchpanel-search-group {
+  align-items: stretch;
+}
+
+.search-panel-labels,
+.search-panel-fields {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.search-panel-labels {
+  align-items: flex-end;
+}
+
+#md-searchpanel.searchpanel-replace-mode .search-panel-labels,
+#md-searchpanel.searchpanel-replace-mode .search-panel-fields {
+  justify-content: flex-start;
+}
+
+#md-searchpanel .ty-search-panel-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 26px;
+}
+
+#md-searchpanel:not(.searchpanel-replace-mode) .ty-replace-panel-row {
+  display: none;
+}
+
+#md-searchpanel .search-type-selection {
+  color: var(--control-text-color);
+  font-size: 12px;
+  line-height: 26px;
+  white-space: nowrap;
+}
+
+#md-searchpanel .form-control {
+  flex: 1;
+  height: 26px;
+  min-width: 0;
+  padding: 3px 10px;
+  font-size: 13px;
+}
+
+#md-searchpanel .search-panel-count {
+  min-width: 34px;
+  padding: 0 4px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--control-text-color);
+}
+
+.searchpanel-search-option-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 7px;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--control-text-color);
+  opacity: 0.78;
+  transition: color 0.14s ease, background-color 0.14s ease, opacity 0.14s ease;
+}
+
+.searchpanel-search-option-btn:hover {
+  opacity: 1;
+  color: var(--text-color);
+  background: var(--item-hover-bg-color);
+}
+
 .searchpanel-search-option-btn.select {
   opacity: 1;
-}
-
-.searchpanel-search-option-btn.select {
-  color: var(--primary-color, #0366d6);
+  color: var(--primary-color, #2f6bc4);
+  background: color-mix(in srgb, var(--primary-color, #2f6bc4) 12%, transparent);
 }
 
 .search-panel-count {
-  padding: 0 8px;
   font-size: 12px;
-  opacity: 0.6;
 }
 
 /* ── 侧栏「查找」tab 的全局搜索结果 ── */
 #file-library-search {
+  display: flex;
+  flex-direction: column;
   height: 100%;
   overflow: hidden;
 }
 
 #file-library-search-input {
-  width: 100%;
-  margin-bottom: 6px;
+  flex: none;
+  width: calc(100% - 24px);
+  margin: 10px 12px 6px;
 }
 
 #file-library-search-result {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  max-height: calc(100% - 40px);
 }
 
 #file-library-search-result .ty-search-item {
@@ -811,10 +965,10 @@ button {
 
 /* 分割线：照抄 github.css 的 hr 原值（height:2px + #e7e7e7，不是 1px 边框线） */
 #write hr {
-  height: 2px;
+  height: 1px;
   padding: 0;
-  margin: 16px 0;
-  background-color: #e7e7e7;
+  margin: 18px 0;
+  background-color: color-mix(in srgb, var(--window-border, #e3e7ee) 88%, transparent);
   border: 0 none;
   overflow: hidden;
   box-sizing: content-box;
@@ -824,18 +978,17 @@ button {
    我们的代码块是 Milkdown 组件（.milkdown-code-block + 内嵌 .cm-editor），不是 <pre>，
    所以这些规则落在组件容器上 */
 #write .milkdown-code-block {
-  margin-bottom: 15px;
-  margin-top: 15px;
-  border: 1px solid #e7eaed;
-  background-color: #f8f8f8;
-  border-radius: 3px;
+  margin-bottom: 16px;
+  margin-top: 16px;
+  border: 1px solid color-mix(in srgb, var(--window-border, #e3e7ee) 88%, transparent);
+  background-color: var(--pre-bg, #f4f6fa);
+  border-radius: 10px;
   font-size: 0.9em;
-  padding-top: 8px;
-  padding-bottom: 6px;
+  padding: 8px 12px 8px;
 }
 
 #write .milkdown-code-block .cm-editor {
-  background-color: #f8f8f8;
+  background-color: transparent;
 }
 
 /* ── 图表（mermaid/flow/sequence）：Typora 行为是未编辑时只显示图 ── */
@@ -890,22 +1043,22 @@ button {
 }
 
 .pref-section-title {
-  margin: 20px 0 6px;
-  font-size: 13px;
+  margin: 22px 0 8px;
+  font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--control-text-color, #777);
+  letter-spacing: 0.04em;
+  color: var(--control-text-color, #68707d);
 }
 
 .pref-row {
   display: flex;
   align-items: flex-start;
-  gap: 20px;
-  padding: 9px 0;
+  gap: 18px;
+  padding: 10px 0;
 }
 
 .pref-row + .pref-row {
-  border-top: 1px solid var(--window-border-color, #e5e5e5);
+  border-top: 1px solid color-mix(in srgb, var(--window-border-color, #e5e5e5) 72%, transparent);
 }
 
 .pref-row-label {
@@ -913,7 +1066,7 @@ button {
   padding-top: 3px;
   font-size: 13.5px;
   color: var(--text-color);
-  opacity: 0.75;
+  opacity: 0.72;
 }
 
 .pref-row-value {
@@ -982,36 +1135,37 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 12px;
+  padding: 5px 12px;
   font-size: 13px;
   line-height: 1.5;
-  border: 1px solid var(--window-border-color, #ddd);
-  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--window-border-color, #ddd) 90%, transparent);
+  border-radius: 999px;
   cursor: pointer;
   color: var(--text-color);
-  transition: background-color 0.12s, border-color 0.12s;
+  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .pref-seg-item input {
-  accent-color: var(--accent, #0366d6);
+  accent-color: var(--primary-color, #2f6bc4);
   margin: 0;
 }
 
 .pref-seg-item:hover {
-  background: var(--item-hover-bg-color, #f0f1f3);
+  background: var(--item-hover-bg-color, #f0f3f8);
 }
 
 .pref-seg-item.active {
-  background: var(--item-hover-bg-color, #e6f0fe);
-  border-color: var(--accent, #0366d6);
+  background: color-mix(in srgb, var(--primary-color, #2f6bc4) 11%, transparent);
+  border-color: color-mix(in srgb, var(--primary-color, #2f6bc4) 72%, var(--window-border-color, #ddd));
+  box-shadow: 0 2px 6px -4px color-mix(in srgb, var(--primary-color, #2f6bc4) 50%, transparent);
 }
 
 .pref-hint,
 .pref-panel p.pref-hint {
   margin: 6px 0 0;
   font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--control-text-color, #777);
+  line-height: 1.65;
+  color: var(--control-text-color, #68707d);
 }
 
 /* 主题预览格：150×200 的 iframe，边框 + 圆角 + 选中描边（许可证拆除时随旧样式表一起丢了，重新补齐） */
@@ -1028,15 +1182,18 @@ button {
   width: 158px;
   height: 208px;
   box-sizing: border-box;
-  border: 4px solid rgba(121, 121, 121, 0.25);
-  border-radius: 8px;
+  border: 4px solid color-mix(in srgb, var(--window-border, #ddd) 88%, transparent);
+  border-radius: 13px;
   background: var(--bg-color);
   cursor: pointer;
-  transition: border-color 0.15s;
+  box-shadow: 0 8px 20px -16px rgba(15, 23, 42, 0.3);
+  transition: border-color 0.16s ease, box-shadow 0.18s ease, transform 0.18s ease;
 }
 
 .theme-preview-div:hover {
-  border-color: rgba(66, 139, 202, 0.56);
+  border-color: color-mix(in srgb, var(--primary-color, #2f6bc4) 46%, var(--window-border, #ddd));
+  transform: translateY(-2px);
+  box-shadow: 0 12px 26px -16px rgba(15, 23, 42, 0.32);
 }
 
 .theme-preview-div.active,
@@ -1052,14 +1209,15 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
-  background: var(--primary-color, #0366d6);
-  color: var(--bg-color, #fff);
+  background: var(--primary-color, #2f6bc4);
+  color: #fff;
   font-size: 12px;
   font-weight: 700;
   line-height: 1;
+  box-shadow: 0 3px 8px -3px color-mix(in srgb, var(--primary-color, #2f6bc4) 65%, transparent);
   pointer-events: none;
 }
 
@@ -1068,7 +1226,7 @@ button {
   width: 150px;
   height: 200px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 9px;
   overflow: hidden;
   pointer-events: none;
 }
@@ -1077,14 +1235,14 @@ button {
 .update-toast {
   position: fixed;
   right: 16px;
-  bottom: 40px;
+  bottom: 42px;
   padding: 10px 18px;
   font-size: 13px;
   color: var(--text);
   background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+  border: 1px solid color-mix(in srgb, var(--border) 86%, transparent);
+  border-radius: 12px;
+  box-shadow: var(--shadow-pop);
   z-index: 200;
   cursor: pointer;
   animation: update-toast-in 0.3s ease both;

@@ -57,6 +57,7 @@ src/editor/MarkdownEditor.tsx  Milkdown 装配 + 查找装饰器 + 专注/打字
 src/editor/SourceEditor.tsx    CodeMirror 源码模式（含 @codemirror/search）
 src/editor/syntaxExtensions.ts  Markdown 扩展语法的界面/渲染侧（schema、KaTeX node view、图表 widget）
 src/editor/syntaxRemark.ts     同上但只管 remark/mdast 层 —— **刻意浏览器无关**，所以单测能直接跑它
+src/editor/highlightStyle.ts   代码块/源码模式的语法高亮样式（颜色走 --code-* 主题变量，浅深色自动跟随）
 test/*.test.ts               单测（node 内置 runner，npm test）：parse=语法开关 round-trip + GFM 单波浪线补丁；
                             path-separators=按事故命名的 Windows 分隔符回归锁（6.5.1）
 src/editor/taskCheckbox.ts     任务列表勾选框（widget 装饰器，state field 增量映射）
@@ -260,7 +261,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     `site/index.html` 的 `og:image` / `canonical` / `og:url` 也已是该域名的绝对地址；剩余动作只是把 `site/dist/` 部署上去。
     每次出包仍须同步 `site/src/config.ts` 的 `RELEASE` 与 Windows 三架构 variants 的 `size/md5`，以及 `site/public/latest.json` 的版本
     （2026-12-21 重出后按 `site/public/download/` 核对：x64 5,726,340 字节 / md5 `41544318c3065c8f4f774e7294ef8ee5`；
-    arm64 5,479,519 / `cbff712efac4b108d175b21753247125`；x86 5,504,007 / `95f44dcf1bdba76ba20ea22e970435d1`；
+    arm64 5,479,519 / `cbff712efac4b108d175b21753247125`；x86 5,503,979 / `da22562f46632eac61162e5af6e0858b`；
     mac arm64 6,187,492 / `d6a32426a80cddbafe4a11c934d77049`；mac x64 6,390,765 / `354b3185d7a9549d368374923b4d435b`；
     AppImage 85,596,664 / `e23f0a3ae4c7f41e632f705e111d9290`；deb 6,925,904 / `b572b6c6006c3dfe5577266ce749b4ca`）。
 
@@ -300,11 +301,10 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     **2026-10-12 进展**：许可红线那一条已经落成 `npm run license:check` + `npm run hooks:install` 装的 pre-push 钩子
     （见第 2 节规矩 3），这是本项目第一个机器检查；其余各项仍靠手动，同样的钩子还能继续加。
 24. **官网的待办清单在 `site/README.md` 末尾**（已修/有意不做的都标着），动官网之前先看它，别重新找。
-25. **深色主题下，代码块的头部工具条还是白底**（2026-10-12 录官网演示片时从成片里看到的，
-    第 13 秒那一帧最清楚：整页已经变 `#0d1117`，写着 `mermaid` 的那条语言栏仍是纯白）。
-    我们自己那两条是 `.milkdown-code-block { background: var(--pre-bg) }`（两套主题都给了值）和
-    `.tools { 无背景 }`，所以白底**不是这两条画的**，得先定位到真正的绘制者（怀疑是 Milkdown 组件自带的样式）。
-    站点侧没遮 —— 这是应用观感问题，别用录屏角度把它绕过去。
+25. ~~**深色主题下，代码块的头部工具条还是白底**~~ **已修（2026-12-21）**：真正绘制者是 App.css 里
+    `#write .milkdown-code-block { background-color: #f8f8f8 }` 和 `#write .milkdown-code-block .cm-editor`
+    这两条硬编码浅色底，盖过了主题的 `var(--pre-bg)`；现已改成主题变量并去掉 CodeMirror 的浅色默认高亮
+    （新增 `src/editor/highlightStyle.ts`，源码模式也共用，颜色走 `--code-*` 变量）。
 26. ~~**编辑器获焦后，正文外面会围一圈黑色 focus ring**~~ **已修（2026-10-12）**：浏览器 UA 样式给
     `.ProseMirror[contenteditable]` 画 `outline: 1px auto` 黑框。**注意这里 `:focus:not(:focus-visible)` 不管用**——
     contenteditable 鼠标点击也匹配 `:focus-visible`（实测确认，旧记录里的建议是错的）；

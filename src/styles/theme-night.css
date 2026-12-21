@@ -6,42 +6,60 @@
  */
 
 :root {
-  /* 基础色 */
-  --bg-color: #0d1117;
-  --text-color: #e6edf3;
-  --control-text-color: #8b949e;
-  --blur-text-color: #484f58;
-  --meta-content-color: #8b949e;
-  --md-char-color: #484f58;
-  --heading-char-color: #545d68;
+  color-scheme: dark;
+
+  /* 基础色：低反差炭灰，久看不刺眼 */
+  --bg-color: #11151b;
+  --text-color: #e7ebf1;
+  --control-text-color: #98a2af;
+  --blur-text-color: #4d5765;
+  --meta-content-color: #8d97a5;
+  --md-char-color: #505b6a;
+  --heading-char-color: #5c6777;
 
   /* 强调与交互 */
-  --primary-color: #58a6ff;
-  --focus-ring-color: #58a6ff;
-  --select-text-bg-color: #264f78;
-  --select-text-font-color: #f0f6fc;
-  --search-select-bg-color: #9e6a03;
-  --search-select-text-color: #f0f6fc;
+  --primary-color: #7cb2f8;
+  --focus-ring-color: #86b9fa;
+  --select-text-bg-color: #2b4a6f;
+  --select-text-font-color: #f4f7fb;
+  --search-select-bg-color: #7d5f1e;
+  --search-select-text-color: #f8fafc;
 
   /* 边框与悬停 */
-  --window-border: #30363d;
-  --panel-border-color: #30363d;
-  --item-hover-bg-color: #21262d;
-  --item-hover-text-color: #f0f6fc;
-  --rawblock-edit-panel-bd: #30363d;
+  --window-border: #262d38;
+  --panel-border-color: #262d38;
+  --item-hover-bg-color: #1b222c;
+  --item-hover-text-color: #f1f4f9;
+  --rawblock-edit-panel-bd: #262d38;
 
   /* 侧栏与文件树 */
-  --side-bar-bg-color: #161b22;
-  --side-bar-menu-active-tint: #58a6ff;
-  --active-file-bg-color: #21262d;
-  --active-file-text-color: #f0f6fc;
+  --side-bar-bg-color: #141920;
+  --side-bar-menu-active-tint: #7cb2f8;
+  --active-file-bg-color: #222c3a;
+  --active-file-text-color: #f1f4f9;
+
+  /* 外壳柔和层次 */
+  --surface-elevated: #171c24;
+  --popover-shadow: 0 18px 48px -18px rgba(0, 0, 0, 0.72), 0 2px 8px rgba(0, 0, 0, 0.36);
+  --window-shadow: 0 30px 90px -30px rgba(0, 0, 0, 0.8), 0 2px 12px rgba(0, 0, 0, 0.42);
+  --status-bar-bg-color: #12171e;
 
   /* 字体与代码 */
   --monospace: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
   --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei',
     sans-serif;
-  --pre-bg: #161b22;
-  --code-fg: #e6edf3;
+  --pre-bg: #171d26;
+  --code-fg: #e7ebf1;
+  --code-keyword: #c792ea;
+  --code-string: #a5d6a7;
+  --code-number: #f6b26b;
+  --code-comment: #7f8b99;
+  --code-function: #82aaff;
+  --code-type: #7fd1e6;
+  --code-property: #9fc2f7;
+  --code-tag: #f28b9b;
+  --code-punctuation: #9aa3af;
+  --code-invalid: #f87171;
 }
 
 /* ── 内容层微调 ── */
@@ -60,6 +78,7 @@ h1,
 h2 {
   padding-bottom: 0.3em;
   border-bottom: 1px solid var(--window-border);
+  letter-spacing: -0.012em;
 }
 
 h1,
@@ -72,20 +91,22 @@ h6 {
 }
 
 #write code {
-  padding: 0.2em 0.4em;
+  padding: 0.18em 0.42em;
   font-size: 0.85em;
   background: var(--pre-bg);
-  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--window-border) 70%, transparent);
+  border-radius: 5px;
 }
 
 .milkdown-code-block {
   background: var(--pre-bg);
-  border-radius: 6px;
+  border-radius: 10px;
 }
 
 blockquote {
-  border-left-width: 0.25em;
-  border-left-color: var(--window-border);
+  border-left-width: 3px;
+  border-left-color: color-mix(in srgb, var(--primary-color) 32%, var(--window-border));
+  border-radius: 2px;
   color: var(--control-text-color);
 }
 
@@ -99,9 +120,16 @@ thead {
   background: var(--pre-bg);
 }
 
+th {
+  font-weight: 600;
+  color: var(--text-color);
+}
+
 mark {
-  background: #bb8009;
-  color: #f0f6fc;
+  background: #8a671f;
+  color: #f8fafc;
+  border-radius: 3px;
+  padding: 0 2px;
 }
 
 /* 深色下高亮/搜索的字色别刺眼 */

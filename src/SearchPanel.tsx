@@ -52,24 +52,24 @@ export function SearchPanel({
       id="md-searchpanel"
       className={`form-inline${replaceMode ? ' searchpanel-replace-mode' : ''}`}
     >
-      <div id="searchpanel-search-group" style={{ display: 'flex', flexWrap: 'nowrap' }}>
-        <div style={{ textAlign: 'right' }}>
+      <div id="searchpanel-search-group">
+        <div className="search-panel-labels">
           <div className="ty-search-panel-row">
             <span className="input-group-addon search-type-selection btn" id="md-search-type-label">
               <label>
-                <span>查找</span>&nbsp;
+                <span>查找</span>
               </label>
             </span>
           </div>
           <div className="ty-search-panel-row ty-replace-panel-row">
             <span className="input-group-addon search-type-selection btn" id="md-replace-type-label">
               <label>
-                <span>替换</span>&nbsp;
+                <span>替换</span>
               </label>
             </span>
           </div>
         </div>
-        <div style={{ flex: 1 }}>
+        <div className="search-panel-fields">
           <div className="ty-search-panel-row">
             <input
               ref={inputRef}

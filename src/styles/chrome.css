@@ -21,7 +21,7 @@
   font-size: 14px;
   text-align: left;
   background-color: var(--side-bar-bg-color);
-  border-right: 1px solid var(--window-border);
+  border-right: 1px solid color-mix(in srgb, var(--window-border) 82%, transparent);
   z-index: 1;
   padding: 0;
   margin: 0;
@@ -44,8 +44,23 @@
   line-height: 2.4;
   cursor: pointer;
   margin-top: 12px;
-  opacity: 0.8;
+  opacity: 0.72;
   color: var(--control-text-color);
+  transition: color 0.18s ease, opacity 0.18s ease;
+}
+
+.info-panel-tab:hover {
+  color: var(--text-color);
+  opacity: 0.95;
+}
+
+.info-panel-tab-border {
+  width: 28px;
+  height: 0;
+  margin: 0 auto;
+  border-radius: 99px;
+  background-color: transparent;
+  transition: background-color 0.2s ease;
 }
 
 .info-panel-tab-title {
@@ -65,8 +80,8 @@
 .active-tab-files #info-panel-tab-file .info-panel-tab-border,
 .active-tab-outline #info-panel-tab-outline .info-panel-tab-border,
 .active-tab-search #info-panel-tab-search .info-panel-tab-border {
-  height: 4px;
-  background-color: currentColor;
+  height: 3px;
+  background-color: var(--primary-color, #2f6bc4);
 }
 
 /* 侧栏内容区（文件树/大纲/搜索都在里面滚动） */
@@ -81,7 +96,7 @@
 /* 侧栏底部 footer（新建文件 / 打开文件夹）：
    文件树风格下才显示（同 Typora 的 use-file-tree-style） */
 .sidebar-footer {
-  border-top: 1px solid var(--window-border);
+  border-top: 1px solid color-mix(in srgb, var(--window-border) 82%, transparent);
   flex: 0 0 30px;
   width: 100%;
   height: 30px;
@@ -122,6 +137,8 @@
   white-space: nowrap;
   padding-right: 32px;
   line-height: 22px;
+  border-radius: 7px;
+  transition: background-color 0.16s ease, color 0.16s ease;
 }
 
 .file-node-content:hover {
@@ -180,12 +197,18 @@
   position: absolute;
   min-width: 160px;
   background: var(--bg-color);
-  border: 1px solid var(--window-border);
-  border-radius: 4px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-  padding: 4px 0;
+  border: 1px solid color-mix(in srgb, var(--window-border) 88%, transparent);
+  border-radius: 11px;
+  box-shadow: var(--popover-shadow, 0 16px 44px -18px rgba(31, 41, 55, 0.24), 0 2px 8px rgba(31, 41, 55, 0.06));
+  padding: 6px;
   margin: 0;
   z-index: 30;
+  animation: menu-in 0.16s ease both;
+}
+
+@keyframes menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.985); }
+  to { opacity: 1; transform: none; }
 }
 
 .dropdown-menu li {
@@ -195,10 +218,12 @@
 
 .dropdown-menu li > a {
   display: block;
-  padding: 5px 14px;
+  padding: 7px 11px;
+  border-radius: 7px;
   color: var(--text-color);
   text-decoration: none;
   cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .dropdown-menu li > a:hover,
@@ -209,13 +234,14 @@
 }
 
 .dropdown-menu li.divider {
-  border-top: 1px solid var(--window-border);
-  margin: 4px 0;
+  border-top: 1px solid color-mix(in srgb, var(--window-border) 82%, transparent);
+  margin: 4px 6px;
 }
 
 .dropdown-menu .menuitem-group-label {
-  padding: 4px 14px 2px;
-  font-size: 12px;
+  padding: 5px 11px 3px;
+  font-size: 11.5px;
+  letter-spacing: 0.03em;
   color: var(--control-text-color);
 }
 
@@ -245,14 +271,16 @@
   z-index: 4;
   height: 30px;
   box-sizing: border-box;
-  background: var(--bg-color);
-  border-top: 1px solid var(--window-border);
+  background: var(--status-bar-bg-color, var(--bg-color));
+  border-top: 1px solid color-mix(in srgb, var(--window-border) 82%, transparent);
+  color: var(--control-text-color);
   transition: 0.2s;
 }
 
 .footer-item {
   line-height: 30px;
   cursor: pointer;
+  transition: color 0.16s ease, background-color 0.16s ease;
 }
 
 .footer-item-left {
@@ -280,6 +308,7 @@
   min-width: 30px;
   height: 30px;
   opacity: 0.75;
+  transition: opacity 0.16s ease, color 0.16s ease;
 }
 #outline-btn:hover {
   opacity: 1;
@@ -313,23 +342,27 @@
 /* ── 侧栏搜索（文件夹全文搜索）── */
 .form-control {
   width: 100%;
-  padding: 4px 8px;
+  padding: 6px 10px;
   font-size: 13px;
   color: var(--text-color);
   background: var(--bg-color);
-  border: 1px solid var(--window-border);
-  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--window-border) 88%, transparent);
+  border-radius: 8px;
   box-sizing: border-box;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .form-control:focus {
   border-color: var(--primary-color);
   outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 16%, transparent);
 }
 
 .ty-search-item {
   cursor: pointer;
-  padding: 4px 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  transition: background-color 0.14s ease;
 }
 
 .ty-search-item:hover {
@@ -372,7 +405,8 @@
 
 .typora-sidebar-resizer:hover .typora-sidebar-resizer-bar {
   background: var(--primary-color);
-  opacity: 0.5;
+  opacity: 0.42;
+  border-radius: 99px;
 }
 
 .typora-sidebar-resizer-bar {

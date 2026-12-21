@@ -162,8 +162,10 @@ p {
 
 /* ── 行内元素 ── */
 a {
-  color: var(--primary-color, #0366d6);
+  color: var(--primary-color, #2f6bc4);
   cursor: pointer;
+  text-decoration-color: color-mix(in srgb, currentColor 38%, transparent);
+  text-underline-offset: 2px;
 }
 
 a.url {
@@ -196,8 +198,10 @@ kbd {
 }
 
 mark {
-  background: #ff0;
-  color: #000;
+  padding: 0 2px;
+  border-radius: 3px;
+  background: #f5df9b;
+  color: #252a32;
 }
 
 /* 上下标：浏览器默认样式够用，这里只保证不继承行高导致行距跳动 */
@@ -265,8 +269,9 @@ li figure:last-child {
 /* ── 引用 ── */
 blockquote {
   margin: 1rem 0;
-  padding: 0 1em;
-  border-left: 4px solid var(--window-border);
+  padding: 0 1.05em;
+  border-left: 3px solid color-mix(in srgb, var(--primary-color, #2f6bc4) 28%, var(--window-border));
+  border-radius: 2px;
   color: var(--control-text-color);
 }
 
@@ -294,8 +299,12 @@ table td {
 
 th,
 td {
-  padding: 6px 13px;
-  border: 1px solid var(--window-border);
+  padding: 8px 13px;
+  border: 1px solid color-mix(in srgb, var(--window-border) 78%, transparent);
+}
+
+tbody tr:hover {
+  background: color-mix(in srgb, var(--item-hover-bg-color) 55%, transparent);
 }
 
 thead,
@@ -343,7 +352,7 @@ figure > table {
 /* ── 分割线 ── */
 hr {
   border: none;
-  border-top: 1px solid var(--window-border);
+  border-top: 1px solid color-mix(in srgb, var(--window-border) 88%, transparent);
   margin: 1.5rem 0;
 }
 

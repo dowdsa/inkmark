@@ -43,7 +43,7 @@ import {
   codeBlockConfig,
 } from '@milkdown/kit/component/code-block'
 // 代码块内嵌的 CodeMirror 既不自带语言也不带高亮样式，两个都得显式给
-import { defaultHighlightStyle, indentUnit, syntaxHighlighting } from '@codemirror/language'
+import { indentUnit, syntaxHighlighting } from '@codemirror/language'
 import { closeBrackets } from '@codemirror/autocomplete'
 import { lineNumbers } from '@codemirror/view'
 import { languages } from '@codemirror/language-data'
@@ -57,6 +57,7 @@ import { convertFileSrc } from '@tauri-apps/api/core'
 import { findOffset, wordAt } from '../caret'
 import { resolveImagePath } from '../paths'
 import { taskCheckboxPlugin } from './taskCheckbox'
+import { inkmarkHighlightStyle } from './highlightStyle'
 import { findMatchesInText, type SearchOpts } from '../search'
 import {
   highlightInputRule,
@@ -802,7 +803,7 @@ function EditorInner({
           languages: [...languages],
           extensions: [
             ...prev.extensions,
-            syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+            syntaxHighlighting(inkmarkHighlightStyle, { fallback: true }),
             // 括号自动配对（Typora 的「匹配括号和引号」对代码块生效）
             closeBrackets(),
             indentUnit.of(' '.repeat(codeIndentRef.current)),

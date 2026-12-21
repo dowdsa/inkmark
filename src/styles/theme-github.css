@@ -8,42 +8,60 @@
  */
 
 :root {
-  /* 基础色 */
-  --bg-color: #ffffff;
-  --text-color: #24292e;
-  --control-text-color: #6a737d;
-  --blur-text-color: #c8c8c8;
-  --meta-content-color: #6a737d;
-  --md-char-color: #b8bcc2;
-  --heading-char-color: #d0d4d9;
+  color-scheme: light;
+
+  /* 基础色：纸感中性色，比纯白/纯黑更柔和 */
+  --bg-color: #fcfcfd;
+  --text-color: #252a32;
+  --control-text-color: #68707d;
+  --blur-text-color: #c6cbd3;
+  --meta-content-color: #747c89;
+  --md-char-color: #b7bdc7;
+  --heading-char-color: #cfd4dc;
 
   /* 强调与交互 */
-  --primary-color: #0366d6;
-  --focus-ring-color: #0366d6;
-  --select-text-bg-color: #b5d6fc;
-  --select-text-font-color: auto;
-  --search-select-bg-color: #ffd54f;
-  --search-select-text-color: #24292e;
+  --primary-color: #2f6bc4;
+  --focus-ring-color: #3d7bdb;
+  --select-text-bg-color: #d6e4fa;
+  --select-text-font-color: #1f2937;
+  --search-select-bg-color: #f5df9b;
+  --search-select-text-color: #252a32;
 
   /* 边框与悬停 */
-  --window-border: #dfe2e5;
-  --panel-border-color: #dfe2e5;
-  --item-hover-bg-color: #f0f1f3;
-  --item-hover-text-color: #24292e;
-  --rawblock-edit-panel-bd: #dfe2e5;
+  --window-border: #e3e7ee;
+  --panel-border-color: #e3e7ee;
+  --item-hover-bg-color: #f0f3f8;
+  --item-hover-text-color: #252a32;
+  --rawblock-edit-panel-bd: #e3e7ee;
 
   /* 侧栏与文件树 */
-  --side-bar-bg-color: #f6f8fa;
-  --side-bar-menu-active-tint: #0366d6;
-  --active-file-bg-color: #e7eaef;
-  --active-file-text-color: #24292e;
+  --side-bar-bg-color: #f6f7fa;
+  --side-bar-menu-active-tint: #2f6bc4;
+  --active-file-bg-color: #eaf0f9;
+  --active-file-text-color: #252a32;
+
+  /* 外壳柔和层次 */
+  --surface-elevated: #ffffff;
+  --popover-shadow: 0 16px 44px -18px rgba(31, 41, 55, 0.24), 0 2px 8px rgba(31, 41, 55, 0.06);
+  --window-shadow: 0 28px 80px -30px rgba(31, 41, 55, 0.3), 0 2px 10px rgba(31, 41, 55, 0.08);
+  --status-bar-bg-color: #fafbfd;
 
   /* 字体与代码 */
   --monospace: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
   --font-ui: 'Helvetica Neue', Helvetica, Arial, 'Segoe UI Emoji', 'SF Pro', 'PingFang SC',
     'Microsoft YaHei', sans-serif;
-  --pre-bg: #f6f8fa;
-  --code-fg: #24292e;
+  --pre-bg: #f4f6fa;
+  --code-fg: #252a32;
+  --code-keyword: #8a3fb5;
+  --code-string: #2f7d4f;
+  --code-number: #b45a1b;
+  --code-comment: #7c8594;
+  --code-function: #2f6bc4;
+  --code-type: #1d7a8a;
+  --code-property: #446c9e;
+  --code-tag: #b03a48;
+  --code-punctuation: #6b7280;
+  --code-invalid: #c0392b;
 }
 
 /* ── 内容层微调 ── */
@@ -62,6 +80,7 @@ h1,
 h2 {
   padding-bottom: 0.3em;
   border-bottom: 1px solid var(--window-border);
+  letter-spacing: -0.012em;
 }
 
 h1 {
@@ -81,21 +100,23 @@ h6 {
 
 /* 行内代码：浅底 + 轻微描边（同 GitHub 观感） */
 #write code {
-  padding: 0.2em 0.4em;
+  padding: 0.18em 0.42em;
   font-size: 0.85em;
   background: var(--pre-bg);
-  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--window-border) 70%, transparent);
+  border-radius: 5px;
 }
 
 /* 代码块容器底色（Milkdown 的代码块组件） */
 .milkdown-code-block {
   background: var(--pre-bg);
-  border-radius: 6px;
+  border-radius: 10px;
 }
 
 blockquote {
-  border-left-width: 0.25em;
-  border-left-color: var(--window-border);
+  border-left-width: 3px;
+  border-left-color: color-mix(in srgb, var(--primary-color) 28%, var(--window-border));
+  border-radius: 2px;
   color: var(--control-text-color);
 }
 
@@ -108,4 +129,9 @@ hr {
 /* 表格斑马纹（浅色主题下更易读） */
 thead {
   background: var(--pre-bg);
+}
+
+th {
+  font-weight: 600;
+  color: var(--text-color);
 }
