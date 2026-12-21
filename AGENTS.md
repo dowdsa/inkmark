@@ -261,7 +261,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     `site/index.html` 的 `og:image` / `canonical` / `og:url` 也已是该域名的绝对地址；剩余动作只是把 `site/dist/` 部署上去。
     每次出包仍须同步 `site/src/config.ts` 的 `RELEASE` 与 Windows 三架构 variants 的 `size/md5`，以及 `site/public/latest.json` 的版本
     （2026-12-21 重出后按 `site/public/download/` 核对：x64 5,726,340 字节 / md5 `41544318c3065c8f4f774e7294ef8ee5`；
-    arm64 5,479,519 / `cbff712efac4b108d175b21753247125`；x86 5,505,891 / `1c1bf77eba460bbb7e5a1f3ae3aeb057`；
+    arm64 5,479,519 / `cbff712efac4b108d175b21753247125`；x86 5,505,352 / `3bb1d715f865855e6c9babdc89c307bb`；
     mac arm64 6,187,492 / `d6a32426a80cddbafe4a11c934d77049`；mac x64 6,390,765 / `354b3185d7a9549d368374923b4d435b`；
     AppImage 85,596,664 / `e23f0a3ae4c7f41e632f705e111d9290`；deb 6,925,904 / `b572b6c6006c3dfe5577266ce749b4ca`）。
 

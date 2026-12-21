@@ -146,22 +146,24 @@
   background: var(--item-hover-bg-color);
 }
 
-/* 文件树节点里的 svg（箭头/图标）：默认藏起，悬停或激活时亮 */
-.file-node-open-state {
-  visibility: hidden;
-  width: 10px;
-  display: inline-block;
-}
-
+/* 文件树图标：文件夹用闭合/打开两种形态表示展开状态，不再额外画三角箭头 */
 .file-node-icon {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 20px;
   margin-right: 4px;
+  flex: none;
+  vertical-align: top;
 }
 
-.file-node-content:hover .file-node-open-state,
-.file-library-node.active .file-node-open-state,
-.file-library-node.active > .file-node-content {
-  visibility: visible;
+.file-node-icon svg {
+  display: block;
+}
+
+.file-node-icon.open-folder {
+  color: var(--primary-color);
 }
 
 /* 激活的文件（当前打开） */

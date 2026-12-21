@@ -139,18 +139,18 @@ function TreeNode({
         }}
         {...btn(() => (node.is_dir ? onToggleDir(node.path) : onOpenFile(node.path)), 'treeitem')}
       >
-        <span className="file-node-open-state">
-          {node.is_dir && (
-            <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" style={{ transform: open ? 'rotate(90deg)' : undefined }}>
-              <path d="M6 3l5 5-5 5" />
-            </svg>
-          )}
-        </span>
-        <i className="file-node-icon">
+        <i className={`file-node-icon${node.is_dir && open ? ' open-folder' : ''}`}>
           {node.is_dir ? (
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2">
-              <path d="M1 3.5h5l1.5 2H15v8H1V3.5z" />
-            </svg>
+            open ? (
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M1.8 4.2a1 1 0 0 1 1-1h3.1l1.5 1.8h6.8a1 1 0 0 1 1 1v1.1H3.6a1 1 0 0 0-.96.72L1.8 12.6V4.2z" />
+                <path d="M3.6 7.1h10.6a1 1 0 0 1 .96 1.28l-1.2 4.1a1 1 0 0 1-.96.72H2.8a1 1 0 0 1-.96-1.26l1.4-4.1a.9.9 0 0 1 .86-.74z" />
+              </svg>
+            ) : (
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M1.8 4.2a1 1 0 0 1 1-1h3.1l1.5 1.8h6.8a1 1 0 0 1 1 1v6.3a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1V4.2z" />
+              </svg>
+            )
           ) : (
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2">
               <path d="M3 1h6l4 4v10H3V1zm6 0v4h4" />
