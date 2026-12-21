@@ -459,7 +459,7 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' }) 
             </span>
           </h1>
           <p className="lede hi" style={{ animationDelay: '0.32s' }}>
-            对标 Typora。为中文输入、大文档与本地写作优化：734KB 文档打字不卡，安装包约 5MB。
+            对标 Typora。为中文输入、大文档与本地写作优化：746KB 文档打字不卡，安装包约 5MB。
           </p>
           <div className="cta-row hi" style={{ animationDelay: '0.42s' }}>
             <a className="btn btn-primary" id="download-windows" href="#download">
@@ -520,7 +520,7 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' }) 
           <div className="perf-panel rv">
             <div className="perf-copy">
               <h2 className="sec-title">快不是口号，是量出来的</h2>
-              <p className="sec-sub">734KB Markdown 文档（75 万字符）· 同机同探针 · 连打 30 个字符取平均</p>
+              <p className="sec-sub">746KB Markdown 文档（75 万字符）· 同机同探针 · 连打 30 个字符取平均</p>
               <div className="perf-grid">
                 <div>
                   <Counter target={220} suffix=" ms" />

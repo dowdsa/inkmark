@@ -12,6 +12,7 @@ if (process.platform !== 'linux') {
 
 const ROOT = path.join(__dirname, '..')
 const tauri = path.join(ROOT, 'node_modules', '.bin', 'tauri')
+const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
 const wanted = (process.argv[2] || 'deb,appimage').split(',')
 const bundles = []
 if (wanted.includes('deb')) bundles.push('deb', path.join(ROOT, 'src-tauri/target/release/bundle/deb'))
@@ -26,7 +27,7 @@ for (let i = 0; i < bundles.length; i += 2) {
   const dir = bundles[i + 1]
   if (!fs.existsSync(dir)) continue
   for (const file of fs.readdirSync(dir)) {
-    if (!/\.(deb|AppImage)$/.test(file)) continue
+    if (!/\.(deb|AppImage)$/.test(file) || !file.includes(`_${version}_`)) continue
     for (const dest of ['/mnt/g', path.join(ROOT, 'site/public/download')]) {
       if (!fs.existsSync(dest)) continue
       const target = path.join(dest, file)

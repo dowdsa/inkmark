@@ -9,7 +9,7 @@ export const FEATURES: { icon: ReactNode; title: string; text: string }[] = [
       </>
     ),
     title: '大文档不卡',
-    text: '734KB 文档连续打字 ~220ms/键（同机对照 Typora ~650ms）。每键的 O(n) 全量扫描全部拆掉。',
+    text: '746KB 文档连续打字 ~220ms/键（同机对照 Typora ~650ms）。每键的 O(n) 全量扫描全部拆掉。',
   },
   {
     icon: (

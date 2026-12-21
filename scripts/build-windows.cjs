@@ -8,6 +8,7 @@ const path = require('path')
 
 const ROOT = path.join(__dirname, '..')
 const tauri = path.join(ROOT, 'node_modules', '.bin', 'tauri')
+const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
 const TARGETS = [
   { arch: 'x64', target: 'x86_64-pc-windows-msvc', clang: false },
   { arch: 'arm64', target: 'aarch64-pc-windows-msvc', clang: true },
@@ -29,9 +30,11 @@ for (const item of TARGETS) {
   if (r.status !== 0) process.exit(r.status ?? 1)
 
   const outDir = path.join(ROOT, 'src-tauri', 'target', item.target, 'release', 'bundle', 'nsis')
-  const exe = fs.readdirSync(outDir).find((f) => f.endsWith('.exe'))
+  const exe = fs
+    .readdirSync(outDir)
+    .find((f) => f.endsWith('.exe') && f.includes(`_${version}_`))
   if (!exe) {
-    console.error(`没找到安装包：${outDir}`)
+    console.error(`没找到 ${version} 安装包：${outDir}`)
     process.exit(1)
   }
   for (const dest of ['/mnt/g', path.join(ROOT, 'site', 'public', 'download')]) {

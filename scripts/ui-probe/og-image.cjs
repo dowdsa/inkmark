@@ -30,6 +30,8 @@ function loadPlaywright() {
   throw new Error('没找到 playwright。装一个：npm i -D playwright（浏览器已经在 ~/.cache/ms-playwright）')
 }
 
+const ROOT = path.resolve(__dirname, '..', '..')
+const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
 const W = 1200
 const H = 630
 
@@ -79,7 +81,7 @@ const OG_HTML = `<!doctype html>
     <div>
       <div class="top">
         <div class="brand">inkmark</div>
-        <div class="version">v0.1.1</div>
+        <div class="version">v${version}</div>
       </div>
       <div class="rule"></div>
       <div class="title">快得离谱的<br /><span class="soft">Markdown 编辑器</span></div>
@@ -89,9 +91,9 @@ const OG_HTML = `<!doctype html>
       <div class="stats">
         <div class="stat"><strong>220 ms</strong><span>每键延迟</span></div>
         <div class="stat"><strong>17×</strong><span>大文档提速</span></div>
-        <div class="stat"><strong>&lt; 5 MB</strong><span>安装包</span></div>
+        <div class="stat"><strong>~ 5 MB</strong><span>安装包</span></div>
       </div>
-      <div class="repo">gitee.com/lian-haoxiong/inkmark</div>
+      <div class="repo">inkmark.lhaox.com</div>
     </div>
   </div>
 </body>
@@ -99,8 +101,7 @@ const OG_HTML = `<!doctype html>
 
 ;(async () => {
   const { chromium } = loadPlaywright()
-  const root = path.resolve(__dirname, '..', '..')
-  const outPath = path.join(root, 'site', 'public', 'assets', 'og.png')
+  const outPath = path.join(ROOT, 'site', 'public', 'assets', 'og.png')
 
   const browser = await chromium.launch()
   try {

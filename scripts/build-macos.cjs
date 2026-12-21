@@ -13,6 +13,7 @@ if (process.platform !== 'darwin') {
 
 const ROOT = path.join(__dirname, '..')
 const tauri = path.join(ROOT, 'node_modules', '.bin', 'tauri')
+const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
 const wanted = (process.argv[2] || 'arm64,x64').split(',')
 const TARGETS = [
   { arch: 'arm64', target: 'aarch64-apple-darwin' },
@@ -32,7 +33,7 @@ for (const item of TARGETS) {
     console.error(`没找到 DMG 目录：${dir}`)
     process.exit(1)
   }
-  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.dmg'))) {
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.dmg') && f.includes(`_${version}_`))) {
     const destDir = path.join(ROOT, 'site', 'public', 'download')
     fs.mkdirSync(destDir, { recursive: true })
     fs.copyFileSync(path.join(dir, file), path.join(destDir, file))
