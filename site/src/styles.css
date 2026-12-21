@@ -64,6 +64,20 @@ button { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--fg); outline-offset: 4px; border-radius: 4px; }
 .wrap { max-width: 1120px; margin: 0 auto; padding: 0 30px; position: relative; z-index: 1; }
 
+/* ── 页面切换过渡（首页 ↔ 更新日志独立页）── */
+@keyframes page-enter {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+.page-body { animation: page-enter 0.5s var(--ease) both; }
+html.page-leaving .page-body {
+  animation: none;
+  opacity: 0;
+  transform: translateY(-8px);
+  transition: opacity 0.24s ease, transform 0.24s ease;
+  pointer-events: none;
+}
+
 /* ── 滚动渐显 ── */
 .rv {
   opacity: 0;
@@ -562,6 +576,8 @@ footer a:hover { color: var(--fg); }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .page-body { animation: none; }
+  html.page-leaving .page-body { opacity: 1; transform: none; transition: none; }
   .rv, .hi, .hero-glow, .scroll-hint span { animation: none !important; transition: none !important; opacity: 1 !important; transform: none !important; filter: none !important; }
   .curve-area, .curve-point { opacity: 1 !important; }
   .curve-line { stroke-dashoffset: 0 !important; animation: none !important; }

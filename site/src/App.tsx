@@ -344,6 +344,41 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' }) 
 
   useScrollEffects()
 
+  // 独立页面之间切换时先淡出再跳转，新页面由 CSS 淡入；前进/后退与 bfcache 恢复时清理状态
+  useEffect(() => {
+    const root = document.documentElement
+    root.classList.remove('page-leaving')
+    let leaving = false
+    const onShow = () => {
+      leaving = false
+      root.classList.remove('page-leaving')
+    }
+    const onClick = (event: globalThis.MouseEvent) => {
+      if (leaving || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      const anchor = event.target instanceof Element ? event.target.closest('a') : null
+      if (!anchor || anchor.hasAttribute('download')) return
+      const href = anchor.getAttribute('href')
+      if (!href || href.startsWith('#')) return
+      const url = new URL(anchor.href, window.location.href)
+      if (url.origin !== window.location.origin) return
+      if (url.pathname === window.location.pathname && url.search === window.location.search) return
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+      event.preventDefault()
+      leaving = true
+      root.classList.add('page-leaving')
+      window.setTimeout(() => {
+        // 交给原生链接导航（上面的同源校验已通过），不再手写 location 跳转
+        anchor.click()
+      }, 260)
+    }
+    window.addEventListener('pageshow', onShow)
+    document.addEventListener('click', onClick)
+    return () => {
+      window.removeEventListener('pageshow', onShow)
+      document.removeEventListener('click', onClick)
+    }
+  }, [])
+
   useEffect(() => () => window.clearTimeout(copyTimer.current), [])
 
   const toggleTheme = () => {
@@ -396,11 +431,11 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' }) 
       </header>
 
       {page === 'changelog' ? (
-        <main>
+        <main className="page-body">
           <ChangelogSection />
         </main>
       ) : (
-        <>
+        <main className="page-body">
       <section className="hero" id="top">
         <div className="hero-glow hero-glow-a" />
         <div className="hero-glow hero-glow-b" />
@@ -640,7 +675,7 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' }) 
         </div>
       </section>
 
-        </>
+        </main>
       )}
 
       <footer>
