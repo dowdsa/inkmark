@@ -3,7 +3,7 @@
 ===/<repository>/===
 .gitattributes[CG3T]: F:统一 LF 行尾，各平台检出字节一致（AOCI 基线按原始字节） | R:- | A:- | S:AOCI 基线比对原始字节，缺它 Windows 的 autocrlf 会把整棵树标脏
 .gitignore[CG5T]: F:忽略 node_modules/dist/target、.aoci 运行时、.pi/mcp.json、tsbuildinfo 等产物 | R:code:src-tauri/.gitignore | A:- | S:.aoci 正式资产不能进忽略表；site/public/download 下 exe/deb/AppImage/dmg 不提交；site/.ssr/ 为预渲染临时目录
-AGENTS.md[CG8L]: F:项目记忆：约定/文件地图/命令/坑/已知未做 + AOCI 索引使用说明 | R:code:docs/ROADMAP.md,code:docs/REGRESSION.md,code:docs/TECH_STACK.md,code:docs/TYPORA_PARITY.md,code:docs/BUILD.md,code:.github/workflows/build-macos.yml | A:- | S:改行为要同步 docs；界面以 TYPORA_PARITY 为权威；aoci 区块勿手改；IO/网络命令必须 async；侧栏 tab 高 54px 且可点；footer 只在文件 tab 且已打开文件夹时显示；build:win 三架构 / build:linux deb+AppImage / build:mac 需 macOS 或 GitHub Actions；官网域名 inkmark.lhaox.com 且不展示截图/视频；本地图片经 resolveImagePath+convertFileSrc 走 assetProtocol；切 tab 不换基、快照含所有标签与 pending 图片；重出包同步 config.ts 与 AGENTS 的 MD5/大小
+AGENTS.md[CG8L]: F:项目记忆：约定/文件地图/命令/坑/已知未做 + AOCI 索引使用说明 | R:code:docs/ROADMAP.md,code:docs/REGRESSION.md,code:docs/TECH_STACK.md,code:docs/TYPORA_PARITY.md,code:docs/BUILD.md,code:.github/workflows/build-macos.yml | A:- | S:改行为要同步 docs；界面以 TYPORA_PARITY 为权威；aoci 区块勿手改；IO/网络命令必须 async；侧栏 tab 高 54px 且可点；footer 只在文件 tab 且已打开文件夹时显示；build:win 三架构 / build:linux deb+AppImage / build:mac 需 macOS 或 GitHub Actions；官网域名 inkmark.lhaox.com 且不展示截图/视频，含更新日志栏目（changelog.ts）；本地图片经 resolveImagePath+convertFileSrc 走 assetProtocol；切 tab 不换基、快照含所有标签与 pending 图片；重出包同步 config.ts 与 AGENTS 的 MD5/大小
 README.md[CG5T]: F:项目简介：功能清单、性能数据、技术栈、开发/测试命令、官网与文档索引、许可 | R:code:docs/ROADMAP.md,code:docs/TECH_STACK.md | A:- | S:闭源公开提供保留所有权利；官网 inkmark.lhaox.com（黑白静态站，site:build 预渲染+JSON-LD+robots/sitemap/llms，无截图/视频）；build:win 出三架构，build:linux 出 deb/AppImage，build:mac 需 macOS 或 GitHub Actions
 index.html[EV3T]: F:Vite 应用入口 HTML：挂 #root 并加载 /src/main.tsx | R:code:src/main.tsx | A:- | S:-
 package.json[FV8T]: F:主应用清单：依赖（Milkdown/CodeMirror/KaTeX/mermaid）、脚本（dev/build/probe/test/site/win/linux/mac）与版本号 | R:code:src-tauri/Cargo.toml,code:src-tauri/tauri.conf.json,code:scripts/build-windows.cjs,code:scripts/build-linux.cjs,code:scripts/build-macos.cjs | A:- | S:版本号 5 处同步由 site:check 检查；已移除 shots/movie/record:demo 与直接 esbuild 依赖；site:build 含 SSR 预渲染与 JSON-LD；build:win/linux/mac 各自投递/受平台限制
@@ -74,7 +74,7 @@ build-windows.cjs[OV7T]: F:Windows 三架构安装包构建：依次编译 x64/A
 install-hooks.cjs[XQ3T]: F:把 scripts/git-hooks/ 钩子装进仓库 hooks 目录（git worktree 也认） | R:code:scripts/git-hooks/pre-push | A:- | S:已有且内容不同的钩子不覆盖，--force 覆盖
 license-check.cjs[XQ7M]: F:许可红线机器检查：依赖许可四档 + 可达性分析（进安装包/仅开发期）+ 专有资源路径/版权文本 | R:code:package-lock.json,code:package.json | A:- | S:判不出许可的运行时依赖也算违规；EXCEPTIONS 须显式登记；只扫 package-lock.json（已移除 site/movie 扫描与 Remotion 豁免）；只查 git ls-files 已跟踪文件
 prerender-site.cjs[OV7T]: F:官网构建时预渲染：把 SSR 渲染的正文与 JSON-LD 注入 site/dist/index.html 并清理临时目录 | R:code:site/src/entry-server.tsx,code:site/src/seo.ts,code:package.json | A:- | S:依赖 site/.ssr/entry-server.js；找不到 <div id="root"></div> 直接失败；只在 site:build 中调用
-site-check.cjs[XQ6S]: F:官网一致性检查：五处版本号、所有下载 variants 的 MD5/大小、SEO/GEO 文件与预渲染管线；--deploy 加查部署项 | R:code:site/src/config.ts,code:site/public/latest.json,code:package.json | A:- | S:--deploy 才查 og:image/latest.json/UPDATE_URL/dist 正文+JSON-LD；必需 variant id 为 x64/arm64/x86/mac-arm64/mac-x64/appimage/deb；按字符串 url/md5/size 校验真实文件；summary 用 if/else 生成
+site-check.cjs[XQ6S]: F:官网一致性检查：五处版本号、所有下载 variants 的 MD5/大小、SEO/GEO 文件与预渲染管线；--deploy 加查部署项 | R:code:site/src/config.ts,code:site/public/latest.json,code:package.json | A:- | S:--deploy 才查 og:image/latest.json/UPDATE_URL/dist 正文+JSON-LD+id=changelog 栏目；必需 variant id 为 x64/arm64/x86/mac-arm64/mac-x64/appimage/deb；按字符串 url/md5/size 校验真实文件；summary 用 if/else 生成
 
 ===/<repository>/scripts/ui-probe/===
 README.md[CG4T]: F:探针说明：用法、环境前提、四个必踩的桩坑 | R:code:scripts/ui-probe/harness.cjs,code:scripts/ui-probe/checks.cjs | A:- | S:-
@@ -85,7 +85,7 @@ og-image.cjs[XV4S]: F:生成官网分享图 og:image（1200×630 PNG）到 site/
 perf.cjs[TQ7T]: F:打字性能基线：把 746KB 文档喂进编辑器，连打 N 字符测平均每键耗时（site/movie 数据出处） | R:code:scripts/ui-probe/harness.cjs,code:site/movie/src/data.ts | A:- | S:图表开关默认开会先渲 186 个图、要预先关掉；改前改后同机对比
 
 ===/<repository>/site/===
-README.md[CG5S]: F:官网 React+Vite 部署说明：黑白柔和页面（无截图/录屏/仓库入口）、三平台下载栏目、SEO/GEO、目录结构与部署 | R:code:site/src/App.tsx,code:site/src/config.ts,code:scripts/prerender-site.cjs | A:- | S:site:dev 走 5173，site:build 预渲染+JSON-LD 输出 site/dist；域名 inkmark.lhaox.com；无 Mac 用 .github/workflows/build-macos.yml；public/assets 仅留 favicon 与 og.png；已删除 site/movie 与 shots/record-demo
+README.md[CG5S]: F:官网 React+Vite 部署说明：黑白柔和页面（无截图/录屏/仓库入口）、三平台下载栏目、更新日志、SEO/GEO、目录结构与部署 | R:code:site/src/App.tsx,code:site/src/config.ts,code:site/src/changelog.ts,code:scripts/prerender-site.cjs | A:- | S:site:dev 走 5173，site:build 预渲染+JSON-LD 输出 dist；域名 inkmark.lhaox.com；无 Mac 用 build-macos.yml；assets 仅留 favicon/og.png；已删 site/movie 与 shots/record-demo；更新日志在 changelog.ts（新版放最上面）
 index.html[OU8T]: F:官网 Vite 入口 HTML：标题/描述/og:image/canonical/应用图标 favicon 与 #root 挂载点 | R:code:site/src/App.tsx,code:site/src/styles.css | A:- | S:og:image/canonical/og:url 已指向 https://inkmark.lhaox.com；页面由 React 在浏览器渲染（非服务端）；favicon 用 public/assets/favicon.*（与安装包应用图标同源）
 tsconfig.json[FV4T]: F:官网 TypeScript 配置：DOM/ES2020、react-jsx、bundler、strict、vite/client 类型 | R:code:site/src/main.tsx | A:- | S:包含 src 与 vite.site.config.ts；vite/client 提供 CSS 导入声明
 
@@ -111,7 +111,8 @@ robots.txt[SG4T]: F:搜索引擎抓取规则：允许全站并声明 sitemap 与
 sitemap.xml[SG4T]: F:官网站点地图：声明首页 https://inkmark.lhaox.com/ | R:code:site/public/robots.txt | A:- | S:只列首页；域名与 canonical 一致
 
 ===/<repository>/site/src/===
-App.tsx[AU7L]: F:官网 React 页面：墨点画布首屏、bento 功能卡、实测性能面板、三平台下载、FAQ/安装/页脚与主题切换 | R:code:site/src/config.ts,code:site/src/data.tsx,code:site/src/perfData.ts,code:site/src/faq.ts,code:site/src/styles.css | A:App,FeatureCard,Counter,InkField,PerfCurve,PlatformIcon | S:RELEASE/PLATFORMS 全部从 config 读取；platform.variants 渲染架构下载行；FAQ 语义化 details；不渲染仓库/反馈链接也不展示截图或视频；性能数据来自 perfData.ts
+App.tsx[AU7L]: F:官网 React 页面：墨点首屏、bento 功能卡、实测性能面板、三平台下载、更新日志、FAQ/安装/页脚与主题切换 | R:code:site/src/config.ts,code:site/src/data.tsx,code:site/src/perfData.ts,code:site/src/changelog.ts,code:site/src/faq.ts,code:site/src/styles.css | A:App,FeatureCard,Counter,InkField,PerfCurve,PlatformIcon | S:RELEASE/PLATFORMS 全部从 config 读取；platform.variants 渲染架构下载行；FAQ 语义化 details；不渲染仓库/反馈链接也不展示截图或视频；性能数据来自 perfData.ts；导航含 #changelog，更新日志从 CHANGELOG 渲染
+changelog.ts[DU4T]: F:官网更新日志数据：版本、日期、当前标记与新增/改进/修复分组 | R:code:site/src/App.tsx | A:CHANGELOG,ChangelogRelease | S:新版本放最上面；改动后跑 npm run site:build 预渲染
 config.ts[FC7T]: F:官网发布配置：RELEASE（Windows x64 主包）与 PLATFORMS 三平台下载项及 variants：Windows x64/ARM64/x86、macOS arm64/x64 DMG、Linux AppImage/deb | R:code:site/public/latest.json,code:site/public/download/README.txt | A:RELEASE,PLATFORMS,PlatformId,PlatformRelease,PlatformVariant | S:部署时只改这里；各 variant 的真实包 md5/size 由 site:check 校验；macOS 配置含未签名提示；available: false 时禁止下载不放空链；2026-12-21 重出三平台包已更新七变体 MD5/大小
 data.tsx[DU5T]: F:官网内容数据：6 个功能卡片（icon/title/text）与 18 条全部功能清单 | R:code:site/src/App.tsx | A:FEATURES,ALL_FEATURES | S:-
 entry-server.tsx[EU5T]: F:官网 SSR 入口：renderToString 渲染 App 正文与 JSON-LD 字符串 | R:code:site/src/App.tsx,code:site/src/seo.ts | A:render,renderJsonLd | S:只在构建期由 vite SSR 与 prerender-site.cjs 调用；JSON-LD 中的 < 需转义
@@ -119,7 +120,7 @@ faq.ts[SU5T]: F:官网常见问题数据（6 条 Q/A）：三平台支持、Typo
 main.tsx[EU5T]: F:官网 React 入口：引入全局样式；生产预渲染后 hydrateRoot，开发或空容器用 createRoot | R:code:site/src/App.tsx,code:site/src/styles.css | A:- | S:缺少 #root 直接抛错；用 container.hasChildNodes() 判断是否 hydrate；StrictMode 包裹
 perfData.ts[DU4T]: F:官网性能实测数据（3922→3433→785→220 ms/键） | R:code:scripts/ui-probe/perf.cjs,code:site/src/App.tsx | A:DATA | S:数据来自实测而非估算；复跑用 perf.cjs 30
 seo.ts[OG5T]: F:官网 SEO/GEO 结构化数据：生成 WebSite / SoftwareApplication / FAQPage 的 JSON-LD | R:code:site/src/config.ts,code:site/src/faq.ts | A:buildJsonLd | S:域名固定 https://inkmark.lhaox.com；operatingSystem 含 Windows/macOS/Linux；softwareRequirements 由 PLATFORMS 所有 available variants 汇总；由 prerender 注入 head
-styles.css[CU7L]: F:官网柔和黑白样式：纸白/墨黑双主题、柔和阴影大圆角、bento 网格、深色性能面板与曲线、三平台下载卡片、各平台 variants 下载行、FAQ 折叠样式、响应式 | R:code:site/src/App.tsx | A:- | S:主题由 html[data-theme='dark'] 切换；无彩色强调仅灰度层次；variant-list 顶部对齐不使用 margin-top:auto；FAQ summary 自定义 +/- 指示
+styles.css[CU7L]: F:官网柔和黑白样式：纸白/墨黑双主题、柔和阴影大圆角、bento 网格、深色性能面板与曲线、三平台下载卡片、更新日志时间线、FAQ 折叠与响应式 | R:code:site/src/App.tsx | A:- | S:主题由 html[data-theme='dark'] 切换；无彩色强调仅灰度层次；variant-list 顶部对齐不使用 margin-top:auto；FAQ summary 自定义 +/- 指示；更新日志窄屏单列；小屏导航链接 nowrap 并收紧间距防换行
 
 ===/<repository>/.github/workflows/===
 build-macos.yml[OV7T]: F:GitHub Actions macOS 构建 workflow：workflow_dispatch，macos-latest 矩阵构建 arm64/x64 DMG 并上传 artifact | R:code:package.json,code:scripts/build-macos.cjs | A:- | S:两个矩阵任务分别跑 npm run build:mac:arm64 / build:mac:x64；上传 src-tauri/target/<target>/release/bundle/dmg/*.dmg；私有仓库需 macOS 10x 额度
