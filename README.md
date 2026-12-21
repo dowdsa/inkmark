@@ -60,7 +60,7 @@ cd server && go test ./... # 官网反馈后端单测（Go 1.23+，MySQL/Redis�
 
 ## 官网
 
-`site/` 是官网源码（**React 19 + TypeScript + Vite** 构建的静态站，黑白简约风格）：功能、性能数据、下载与安装说明；构建时预渲染正文并输出 JSON-LD、robots/sitemap/llms.txt，便于搜索引擎与 AI 抓取。官网导航「反馈」进入独立页面 `/feedback.html` 提交 Bug / 整改建议，写入独立后端 `server/`（Go + MySQL + Redis，详见 `server/README.md`）。
+`site/` 是官网源码（**React 19 + TypeScript + Vite** 构建的静态站，黑白简约风格）：功能、性能数据、下载与安装说明；构建时预渲染正文并输出 JSON-LD、robots/sitemap/llms.txt，便于搜索引擎与 AI 抓取。官网导航「反馈」进入独立页面 `/feedback.html` 提交 Bug / 整改建议，官网自身也统计页面浏览量与安装包下载点击；这些数据写入独立后端 `server/`（Go + MySQL + Redis，管理后台 `/admin/` 首页展示概览统计，详见 `server/README.md`）。
 部署与「下载地址怎么配」见 `site/README.md`（官网已改为黑白简约，不再展示截图/视频）：
 
 ```bash

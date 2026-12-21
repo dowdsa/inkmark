@@ -46,6 +46,7 @@ type FeedbackRequest struct {
 
 type API struct {
 	store          FeedbackStore
+	analytics      AnalyticsStore
 	limiter        RateLimiter
 	loginLimiter   RateLimiter
 	users          AdminUserStore
@@ -63,8 +64,11 @@ func (a *API) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /admin/", handleAdminPage)
 	mux.HandleFunc("POST /api/feedback", a.handleCreateFeedback)
+	mux.HandleFunc("POST /api/track/pageview", a.handleTrackPageview)
+	mux.HandleFunc("POST /api/track/download", a.handleTrackDownload)
 	mux.HandleFunc("POST /api/admin/login", a.handleAdminLogin)
 	mux.HandleFunc("POST /api/admin/logout", a.handleAdminLogout)
+	mux.HandleFunc("GET /api/admin/stats", a.handleAdminStats)
 	mux.HandleFunc("GET /api/admin/feedbacks", a.handleAdminList)
 	mux.HandleFunc("PATCH /api/admin/feedbacks/{id}", a.handleAdminUpdateStatus)
 	return a.withMiddleware(mux)
@@ -166,6 +170,130 @@ func bearerToken(r *http.Request) string {
 		return ""
 	}
 	return strings.TrimSpace(strings.TrimPrefix(header, prefix))
+}
+
+func (a *API) handleTrackPageview(w http.ResponseWriter, r *http.Request) {
+	if a.analytics == nil {
+		writeError(w, http.StatusServiceUnavailable, "统计服务暂不可用")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 2<<10)
+	var req struct {
+		Path string `json:"path"`
+	}
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求格式不正确")
+		return
+	}
+	path, ok := normalizeViewPath(req.Path)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "页面路径不正确")
+		return
+	}
+	day := time.Now().UTC().Format("2006-01-02")
+	if err := a.analytics.AddPageView(r.Context(), day, path); err != nil {
+		log.Printf("add pageview failed: %v", err)
+		writeError(w, http.StatusInternalServerError, "统计写入失败")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) handleTrackDownload(w http.ResponseWriter, r *http.Request) {
+	if a.analytics == nil {
+		writeError(w, http.StatusServiceUnavailable, "统计服务暂不可用")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 2<<10)
+	var req struct {
+		Platform string `json:"platform"`
+		Variant  string `json:"variant"`
+	}
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求格式不正确")
+		return
+	}
+	platform := strings.TrimSpace(strings.ToLower(req.Platform))
+	variant := strings.TrimSpace(req.Variant)
+	if !validPlatforms[platform] || !validVariant(variant) {
+		writeError(w, http.StatusBadRequest, "下载信息不正确")
+		return
+	}
+	day := time.Now().UTC().Format("2006-01-02")
+	if err := a.analytics.AddDownload(r.Context(), day, platform, variant); err != nil {
+		log.Printf("add download failed: %v", err)
+		writeError(w, http.StatusInternalServerError, "统计写入失败")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) handleAdminStats(w http.ResponseWriter, r *http.Request) {
+	if !a.adminAuthorized(w, r) {
+		return
+	}
+	if a.analytics == nil {
+		writeError(w, http.StatusServiceUnavailable, "统计服务暂不可用")
+		return
+	}
+	days := 7
+	if raw := r.URL.Query().Get("days"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > 30 {
+			writeError(w, http.StatusBadRequest, "days 需在 1–30 之间")
+			return
+		}
+		days = n
+	}
+	today := time.Now().UTC()
+	stats, err := a.analytics.GetAnalyticsStats(r.Context(), today, days)
+	if err != nil {
+		log.Printf("get analytics stats failed: %v", err)
+		writeError(w, http.StatusInternalServerError, "读取统计失败，请稍后再试")
+		return
+	}
+	stats.Pageviews.Days = fillDayStats(stats.Pageviews.Days, today, days)
+	stats.Downloads.Days = fillDayStats(stats.Downloads.Days, today, days)
+	if stats.Downloads.Platforms == nil {
+		stats.Downloads.Platforms = make([]PlatformStat, 0)
+	}
+	writeJSON(w, http.StatusOK, stats)
+}
+
+func normalizeViewPath(raw string) (string, bool) {
+	switch strings.TrimSpace(raw) {
+	case "/", "/index.html":
+		return "/", true
+	case "/changelog.html":
+		return "/changelog.html", true
+	case "/feedback.html":
+		return "/feedback.html", true
+	default:
+		return "", false
+	}
+}
+
+var validPlatforms = map[string]bool{
+	"windows": true,
+	"macos":   true,
+	"linux":   true,
+}
+
+func validVariant(variant string) bool {
+	if len(variant) == 0 || len(variant) > 64 {
+		return false
+	}
+	for _, r := range variant {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 func (a *API) adminAuthorized(w http.ResponseWriter, r *http.Request) bool {

@@ -73,12 +73,13 @@ site/                       官网（React 19 + TS + Vite 黑白柔和静态站�
                             + 部署说明与待办清单（site/README.md）
 scripts/ui-probe/perf.cjs   打字延迟实测（npm run dev 后 node scripts/ui-probe/perf.cjs 30）
 server/                     官网反馈后端（Go 1.23 + MySQL + Redis，独立服务）：main.go/api.go/store.go/ratelimit.go +
-                            admin.go（Go 托管 React 管理后台 /admin/，embed admin-dist）+
-                            admin/ 管理后台源码（React+Vite，账号密码登录；admin-dist 为构建产物）+
+                            admin.go（Go 托管 React 管理后台 /admin/，embed admin-dist）+ analytics.go（浏览/下载统计）+
+                            admin/ 管理后台源码（React+Vite，账号密码登录，首页概览统计；admin-dist 为构建产物）+
                             migrations/001_feedback.sql + Dockerfile + .env.example + README.md（POST /api/feedback 收反馈，
                             存 MySQL，Redis 按 IP 哈希限流；/api/admin/feedbacks 带 Bearer Token 查/改状态）
 site/feedback.html          官网问题反馈独立页入口（/feedback.html）
 site/src/FeedbackPage.tsx   官网问题反馈页：POST FEEDBACK_API（默认 /api/feedback）
+site/src/analytics.ts       官网埋点：页面浏览与下载点击上报（/api/track/pageview、/api/track/download）
 scripts/ui-probe/og-image.cjs 生成官网分享图 site/public/assets/og.png（黑白纯文字卡片，不是截页面）
 scripts/site-check.cjs      官网发布数据一致性检查（npm run site:check；-- --deploy 加查部署前必改的三处 + 预渲染/JSON-LD）
 scripts/prerender-site.cjs  官网构建时预渲染：把 entry-server 渲染的正文与 JSON-LD 注入 site/dist/index.html

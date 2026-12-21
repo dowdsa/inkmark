@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS downloads (
+  day DATE NOT NULL,
+  platform VARCHAR(32) NOT NULL,
+  variant VARCHAR(64) NOT NULL,
+  count BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, platform, variant)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci

@@ -38,6 +38,27 @@ interface LoginResponse {
   expiresAt: string
 }
 
+interface DayStat {
+  date: string
+  count: number
+}
+
+interface PlatformStat {
+  platform: string
+  count: number
+}
+
+interface AnalyticsStats {
+  pageviews: { total: number; today: number; days: DayStat[] }
+  downloads: { total: number; today: number; days: DayStat[]; platforms: PlatformStat[] }
+}
+
+const PLATFORM_LABELS: Record<string, string> = {
+  windows: 'Windows',
+  macos: 'macOS',
+  linux: 'Linux',
+}
+
 const STATUS_LABELS: Record<Status, string> = {
   new: '待处理',
   triaged: '处理中',
@@ -127,6 +148,23 @@ function ThemeIcon() {
   )
 }
 
+function DayBars({ days }: { days: DayStat[] }) {
+  const max = Math.max(1, ...days.map((day) => day.count))
+  return (
+    <div className="admin-bars">
+      {days.map((day) => (
+        <div className="admin-bar-row" key={day.date}>
+          <span>{day.date.slice(5)}</span>
+          <div className="admin-bar-track">
+            <div className="admin-bar-fill" style={{ width: `${Math.round((day.count / max) * 100)}%` }} />
+          </div>
+          <b>{day.count}</b>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export default function App() {
   const [theme, setTheme] = useState<Theme>(readTheme)
   const [token, setToken] = useState(() => readSession(TOKEN_KEY))
@@ -137,6 +175,11 @@ export default function App() {
   const [loginError, setLoginError] = useState('')
   const [notice, setNotice] = useState('')
 
+  const [section, setSection] = useState<'home' | 'feedback'>('home')
+  const [stats, setStats] = useState<AnalyticsStats | null>(null)
+  const [statsLoading, setStatsLoading] = useState(false)
+  const [statsError, setStatsError] = useState('')
+  const [statsReloadKey, setStatsReloadKey] = useState(0)
   const [items, setItems] = useState<FeedbackItem[]>([])
   const [total, setTotal] = useState(0)
   const [status, setStatus] = useState<'' | Status>('')
@@ -181,6 +224,33 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, status, offset, reloadKey])
 
+  useEffect(() => {
+    if (!token || section !== 'home') return
+    let cancelled = false
+    setStatsLoading(true)
+    setStatsError('')
+    apiRequest<AnalyticsStats>(token, '/api/admin/stats')
+      .then((data) => {
+        if (!cancelled) setStats(data)
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return
+        if (err instanceof ApiError && err.status === 401) {
+          clearSession('登录已过期，请重新登录')
+          return
+        }
+        setStatsError(err instanceof Error ? err.message : '加载统计失败，请稍后重试')
+      })
+      .finally(() => {
+        if (!cancelled) setStatsLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+    // clearSession 只操作本地状态，不需要作为依赖
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, section, statsReloadKey])
+
   const toggleTheme = () => {
     const next: Theme = theme === 'dark' ? 'light' : 'dark'
     try {
@@ -208,6 +278,9 @@ export default function App() {
     setOffset(0)
     setError('')
     setNotice(message)
+    setSection('home')
+    setStats(null)
+    setStatsError('')
   }
 
   const handleLogout = async () => {
@@ -246,6 +319,7 @@ export default function App() {
       setUsername(data.username)
       setUsernameInput('')
       setPasswordInput('')
+      setSection('home')
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 401) {
         setLoginError('用户名或密码不正确')
@@ -292,6 +366,20 @@ export default function App() {
           <nav>
             {token && (
               <>
+                <button
+                  type="button"
+                  className={`admin-top-btn${section === 'home' ? ' active' : ''}`}
+                  onClick={() => setSection('home')}
+                >
+                  首页
+                </button>
+                <button
+                  type="button"
+                  className={`admin-top-btn${section === 'feedback' ? ' active' : ''}`}
+                  onClick={() => setSection('feedback')}
+                >
+                  问题反馈
+                </button>
                 {username && <span className="admin-user">{username}</span>}
                 <button type="button" className="admin-top-btn" onClick={() => void handleLogout()}>
                   退出登录
@@ -349,6 +437,82 @@ export default function App() {
                 账号由后端 ADMIN_USERNAME / ADMIN_PASSWORD 初始化；登录会话仅保存在当前浏览器标签页（sessionStorage），关闭标签页后需重新登录。
               </p>
             </div>
+          </div>
+        ) : section === 'home' ? (
+          <div className="wrap">
+            <div className="admin-head">
+              <div>
+                <h1>概览</h1>
+                <p>官网浏览量与安装包下载统计</p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost admin-refresh"
+                onClick={() => setStatsReloadKey((value) => value + 1)}
+                disabled={statsLoading}
+              >
+                {statsLoading ? '刷新中…' : '刷新'}
+              </button>
+            </div>
+            {statsError && (
+              <p className="admin-error" role="alert">
+                {statsError}
+              </p>
+            )}
+            {statsLoading && !stats ? (
+              <div className="admin-empty">加载中…</div>
+            ) : stats ? (
+              <>
+                <div className="admin-stat-grid">
+                  <div className="admin-stat-card">
+                    <span>官网总浏览量</span>
+                    <strong>{stats.pageviews.total.toLocaleString('zh-CN')}</strong>
+                    <small>今日 {stats.pageviews.today.toLocaleString('zh-CN')}</small>
+                  </div>
+                  <div className="admin-stat-card">
+                    <span>今日浏览量</span>
+                    <strong>{stats.pageviews.today.toLocaleString('zh-CN')}</strong>
+                    <small>近 7 天趋势见下方</small>
+                  </div>
+                  <div className="admin-stat-card">
+                    <span>应用总下载量</span>
+                    <strong>{stats.downloads.total.toLocaleString('zh-CN')}</strong>
+                    <small>今日 {stats.downloads.today.toLocaleString('zh-CN')}</small>
+                  </div>
+                  <div className="admin-stat-card">
+                    <span>今日下载量</span>
+                    <strong>{stats.downloads.today.toLocaleString('zh-CN')}</strong>
+                    <small>按安装包下载点击统计</small>
+                  </div>
+                </div>
+                <section className="admin-chart-card">
+                  <div className="admin-chart-head">
+                    <h2>官网浏览量</h2>
+                    <span>近 7 天</span>
+                  </div>
+                  <DayBars days={stats.pageviews.days} />
+                </section>
+                <section className="admin-chart-card">
+                  <div className="admin-chart-head">
+                    <h2>应用下载量</h2>
+                    <span>近 7 天</span>
+                  </div>
+                  <DayBars days={stats.downloads.days} />
+                  <ul className="admin-platform-list">
+                    {stats.downloads.platforms.length > 0 ? (
+                      stats.downloads.platforms.map((item) => (
+                        <li key={item.platform}>
+                          <span>{PLATFORM_LABELS[item.platform] ?? item.platform}</span>
+                          <b>{item.count.toLocaleString('zh-CN')}</b>
+                        </li>
+                      ))
+                    ) : (
+                      <li>暂无下载记录</li>
+                    )}
+                  </ul>
+                </section>
+              </>
+            ) : null}
           </div>
         ) : (
           <div className="wrap">

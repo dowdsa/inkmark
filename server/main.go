@@ -225,6 +225,7 @@ func main() {
 	}
 	api := &API{
 		store:          store,
+		analytics:      store,
 		limiter:        NewRedisLimiter(rdb, cfg.RateLimit, cfg.RateWindow),
 		loginLimiter:   NewRedisLimiterWithPrefix(rdb, cfg.AdminLoginLimit, cfg.AdminLoginWindow, "inkmark:admin-login:rate:"),
 		users:          store,

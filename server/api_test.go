@@ -84,6 +84,26 @@ func (f *fakeAdminUsers) UpsertAdmin(_ context.Context, username, passwordHash s
 	return nil
 }
 
+type fakeAnalytics struct {
+	pageviews []string
+	downloads []string
+	stats     AnalyticsStats
+}
+
+func (f *fakeAnalytics) AddPageView(_ context.Context, day, path string) error {
+	f.pageviews = append(f.pageviews, day+"|"+path)
+	return nil
+}
+
+func (f *fakeAnalytics) AddDownload(_ context.Context, day, platform, variant string) error {
+	f.downloads = append(f.downloads, day+"|"+platform+"|"+variant)
+	return nil
+}
+
+func (f *fakeAnalytics) GetAnalyticsStats(_ context.Context, _ time.Time, _ int) (AnalyticsStats, error) {
+	return f.stats, nil
+}
+
 type fakeSessions struct {
 	tokens  map[string]string
 	deleted []string
@@ -121,6 +141,7 @@ func newTestAPI(store FeedbackStore, limiter RateLimiter, token string) *API {
 	}
 	return &API{
 		store:          store,
+		analytics:      &fakeAnalytics{},
 		limiter:        limiter,
 		loginLimiter:   &fakeLimiter{allowed: true},
 		users:          &fakeAdminUsers{},
@@ -382,6 +403,75 @@ func TestCORSAndHealth(t *testing.T) {
 	healthErr = errors.New("db down")
 	if rec := doRequest(api, http.MethodGet, "/healthz", "", "", ""); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("unhealthy status = %d", rec.Code)
+	}
+}
+
+func TestTrackAnalytics(t *testing.T) {
+	api := newTestAPI(&fakeStore{}, &fakeLimiter{allowed: true}, "")
+	analytics := api.analytics.(*fakeAnalytics)
+
+	rec := doRequest(api, http.MethodPost, "/api/track/pageview", `{"path":"/feedback.html"}`, "https://inkmark.lhaox.com", "")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("pageview status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if len(analytics.pageviews) != 1 || !strings.HasSuffix(analytics.pageviews[0], "|/feedback.html") {
+		t.Fatalf("pageviews = %v", analytics.pageviews)
+	}
+	if rec := doRequest(api, http.MethodPost, "/api/track/pageview", `{"path":"/admin/"}`, "", ""); rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid page path status = %d", rec.Code)
+	}
+	if rec := doRequest(api, http.MethodPost, "/api/track/pageview", `{"path":"/index.html"}`, "", ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("index path status = %d", rec.Code)
+	}
+	if !strings.HasSuffix(analytics.pageviews[1], "|/") {
+		t.Fatalf("index path should normalize to /, got %v", analytics.pageviews)
+	}
+
+	rec = doRequest(api, http.MethodPost, "/api/track/download", `{"platform":"windows","variant":"x64"}`, "", "")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("download status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if len(analytics.downloads) != 1 || !strings.HasSuffix(analytics.downloads[0], "|windows|x64") {
+		t.Fatalf("downloads = %v", analytics.downloads)
+	}
+	if rec := doRequest(api, http.MethodPost, "/api/track/download", `{"platform":"ios","variant":"x64"}`, "", ""); rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid platform status = %d", rec.Code)
+	}
+	if rec := doRequest(api, http.MethodPost, "/api/track/download", `{"platform":"linux","variant":"../evil"}`, "", ""); rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid variant status = %d", rec.Code)
+	}
+}
+
+func TestAdminStats(t *testing.T) {
+	api := newTestAPI(&fakeStore{}, &fakeLimiter{allowed: true}, "secret-token")
+	analytics := api.analytics.(*fakeAnalytics)
+	today := time.Now().UTC().Format("2006-01-02")
+	analytics.stats = AnalyticsStats{
+		Pageviews: PageviewStats{Total: 12, Today: 3, Days: []DayStat{{Date: today, Count: 3}}},
+		Downloads: DownloadStats{Total: 4, Today: 1, Days: []DayStat{{Date: today, Count: 1}}, Platforms: []PlatformStat{{"windows", 3}, {"linux", 1}}},
+	}
+	if rec := doRequest(api, http.MethodGet, "/api/admin/stats", "", "", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("no auth status = %d", rec.Code)
+	}
+	rec := doRequest(api, http.MethodGet, "/api/admin/stats", "", "", "Bearer secret-token")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stats status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var stats AnalyticsStats
+	if err := json.Unmarshal(rec.Body.Bytes(), &stats); err != nil {
+		t.Fatal(err)
+	}
+	if stats.Pageviews.Total != 12 || stats.Downloads.Total != 4 || stats.Pageviews.Today != 3 {
+		t.Fatalf("unexpected stats: %+v", stats)
+	}
+	if len(stats.Pageviews.Days) != 7 || len(stats.Downloads.Days) != 7 {
+		t.Fatalf("daily series should be filled to 7 days: %d / %d", len(stats.Pageviews.Days), len(stats.Downloads.Days))
+	}
+	if stats.Pageviews.Days[6].Date != today || stats.Pageviews.Days[6].Count != 3 {
+		t.Fatalf("last day = %+v", stats.Pageviews.Days[6])
+	}
+	if rec := doRequest(api, http.MethodGet, "/api/admin/stats?days=99", "", "", "Bearer secret-token"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad days status = %d", rec.Code)
 	}
 }
 

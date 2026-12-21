@@ -48,6 +48,8 @@ cd site/dist && python3 -m http.server 8080   # 预览生产构建
 
 反馈内容存 MySQL `feedbacks` 表，Redis 只存按 IP 哈希的限流计数；弹窗里的「网站」字段是隐藏蜜罐，后端收到非空值不入库。官网部署本身仍是纯静态，新增的是可选反馈后端。
 
+官网页面加载时自动上报一次浏览量（`POST /api/track/pageview`），点击安装包下载链接时上报下载量（`POST /api/track/download`），只做按天聚合计数、不存 IP 或用户标识；管理后台首页「概览」展示这些统计（`GET /api/admin/stats`），由 Go 后端的 MySQL `page_views` / `downloads` 表提供。
+
 ## SEO / GEO
 
 `npm run site:build` 会做完整的三步构建：

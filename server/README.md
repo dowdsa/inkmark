@@ -78,6 +78,18 @@ Redis 不可用时提交会放行（fail-open）并记日志，避免因为限�
 
 同时检查 MySQL 与 Redis；正常 `200 {"ok":true}`，异常 `503`。
 
+### `POST /api/track/pageview`
+
+官网页面浏览统计，JSON `{"path":"/"}`，仅接受 `/`、`/changelog.html`、`/feedback.html`（`/index.html` 归一化为 `/`）；成功 `204`。按天累加写入 MySQL `page_views` 表，不记录 IP 或用户标识。
+
+### `POST /api/track/download`
+
+安装包下载点击统计，JSON `{"platform":"windows","variant":"x64"}`；platform 限 `windows`/`macos`/`linux`，variant 限字母数字与 `-_.`；成功 `204`。按天写入 MySQL `downloads` 表，官网页面的下载链接点击时由前端发送。
+
+### `GET /api/admin/stats?days=7`
+
+需要管理会话 Token。返回官网浏览量与应用下载量的总计、今日、按天趋势（默认 7 天，`days` 1–30）和下载平台分布，管理后台首页「概览」展示这些数据。
+
 ### `GET /api/admin/feedbacks?status=new&limit=50&offset=0`
 
 需要登录接口返回的 `Authorization: Bearer <会话 Token>`。`status` 可选 `new` / `triaged` / `resolved` / `closed`，`limit` 1–200。返回 `{"items":[...],"total":N,"limit":50,"offset":0}`，按 id 倒序。
@@ -110,7 +122,8 @@ Go 后端同时托管 React 管理后台（源码在 `server/admin/`，构建产
 - 登录：用户名/密码（由环境变量 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 在启动时创建或更新 `admin_users`，密码以 bcrypt 哈希保存）；登录成功后返回随机会话 Token，存 Redis 并只保存在当前标签页的 `sessionStorage`
 - 登录接口：`POST /api/admin/login`（JSON `{"username":"admin","password":"..."}`），返回 `token/username/expiresAt`；默认每 IP 15 分钟最多尝试 10 次
 - 退出接口：`POST /api/admin/logout`（Bearer 会话 Token），从 Redis 删除会话
-- 功能：按状态筛选（全部/待处理/处理中/已解决/已关闭）、分页查看反馈、修改处理状态、退出登录、切换浅/深色
+- 首页「概览」：展示官网总浏览量/今日浏览量、应用总下载量/今日下载量、近 7 天趋势与下载平台分布
+- 问题反馈页：按状态筛选（全部/待处理/处理中/已解决/已关闭）、分页查看反馈、修改处理状态、退出登录、切换浅/深色
 - 修改管理页源码后执行 `npm run admin:build` 重新生成 `server/admin-dist/`（已提交到仓库，Go 可直接 embed 编译）；再重新 `go build` 服务即可
 - 管理接口 `/api/admin/*` 使用登录返回的 Bearer 会话 Token，不再使用静态 ADMIN_TOKEN
 

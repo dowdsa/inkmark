@@ -8,6 +8,7 @@ import type { PlatformId } from './config'
 import { DATA as PERF_DATA } from './perfData'
 import { CHANGELOG } from './changelog'
 import FeedbackPage from './FeedbackPage'
+import { trackDownload, trackPageview } from './analytics'
 
 const THEME_KEY = 'inkmark-site-theme'
 type SiteTheme = 'dark' | 'light'
@@ -344,6 +345,19 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' | '
     document.documentElement.dataset.theme = theme
   }, [theme])
 
+  useEffect(() => {
+    trackPageview(window.location.pathname)
+    const onClick = (event: globalThis.MouseEvent) => {
+      const anchor = event.target instanceof Element ? event.target.closest('a[download]') : null
+      if (!anchor) return
+      const platform = anchor.getAttribute('data-download-platform')
+      const variant = anchor.getAttribute('data-download-variant')
+      if (platform && variant) trackDownload(platform, variant)
+    }
+    document.addEventListener('click', onClick, true)
+    return () => document.removeEventListener('click', onClick, true)
+  }, [])
+
   useScrollEffects()
 
   // 独立页面之间切换时先淡出再跳转，新页面由 CSS 淡入；前进/后退与 bfcache 恢复时清理状态
@@ -604,6 +618,8 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' | '
                             className="variant-btn"
                             href={variant.url}
                             download={variant.fileName}
+                            data-download-platform={platform.id}
+                            data-download-variant={variant.id}
                             title={variant.md5 ? `MD5 ${variant.md5}` : undefined}
                           >
                             下载
@@ -618,7 +634,13 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' | '
                   </div>
                 ) : platform.available && platform.url && platform.fileName ? (
                   <>
-                    <a className="btn btn-primary platform-btn" href={platform.url} download={platform.fileName}>
+                    <a
+                      className="btn btn-primary platform-btn"
+                      href={platform.url}
+                      download={platform.fileName}
+                      data-download-platform={platform.id}
+                      data-download-variant="default"
+                    >
                       下载 {platform.name} 安装包
                     </a>
                     <p className="platform-meta">
