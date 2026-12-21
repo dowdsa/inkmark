@@ -74,7 +74,7 @@ site/                       官网（React 19 + TS + Vite 黑白柔和静态站�
 scripts/ui-probe/perf.cjs   打字延迟实测（npm run dev 后 node scripts/ui-probe/perf.cjs 30）
 server/                     官网反馈后端（Go 1.23 + MySQL + Redis，独立服务）：main.go/api.go/store.go/ratelimit.go +
                             admin.go（Go 托管 React 管理后台 /admin/，embed admin-dist）+
-                            admin/ 管理后台源码（React+Vite，admin-dist 为构建产物）+
+                            admin/ 管理后台源码（React+Vite，账号密码登录；admin-dist 为构建产物）+
                             migrations/001_feedback.sql + Dockerfile + .env.example + README.md（POST /api/feedback 收反馈，
                             存 MySQL，Redis 按 IP 哈希限流；/api/admin/feedbacks 带 Bearer Token 查/改状态）
 site/feedback.html          官网问题反馈独立页入口（/feedback.html）

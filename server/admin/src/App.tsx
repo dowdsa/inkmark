@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { SubmitEvent } from 'react'
 
 const TOKEN_KEY = 'inkmark-admin-token'
+const USER_KEY = 'inkmark-admin-user'
 const THEME_KEY = 'inkmark-site-theme'
 const PAGE_SIZE = 20
 
@@ -28,6 +29,13 @@ interface FeedbackList {
   total: number
   limit: number
   offset: number
+}
+
+interface LoginResponse {
+  ok: boolean
+  token: string
+  username: string
+  expiresAt: string
 }
 
 const STATUS_LABELS: Record<Status, string> = {
@@ -66,7 +74,7 @@ async function apiRequest<T>(token: string, path: string, init?: RequestInit): P
     ...init,
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init?.headers ?? {}),
     },
   })
@@ -122,7 +130,9 @@ function ThemeIcon() {
 export default function App() {
   const [theme, setTheme] = useState<Theme>(readTheme)
   const [token, setToken] = useState(() => readSession(TOKEN_KEY))
-  const [tokenInput, setTokenInput] = useState('')
+  const [username, setUsername] = useState(() => readSession(USER_KEY))
+  const [usernameInput, setUsernameInput] = useState('')
+  const [passwordInput, setPasswordInput] = useState('')
   const [loggingIn, setLoggingIn] = useState(false)
   const [loginError, setLoginError] = useState('')
   const [notice, setNotice] = useState('')
@@ -156,7 +166,7 @@ export default function App() {
       .catch((err: unknown) => {
         if (cancelled) return
         if (err instanceof ApiError && err.status === 401) {
-          clearSession('登录已失效，请重新登录')
+          clearSession('登录已过期，请重新登录')
           return
         }
         setError(err instanceof Error ? err.message : '加载失败，请稍后重试')
@@ -184,11 +194,14 @@ export default function App() {
   const clearSession = (message = '') => {
     try {
       sessionStorage.removeItem(TOKEN_KEY)
+      sessionStorage.removeItem(USER_KEY)
     } catch {
       /* ignore */
     }
     setToken('')
-    setTokenInput('')
+    setUsername('')
+    setUsernameInput('')
+    setPasswordInput('')
     setItems([])
     setTotal(0)
     setStatus('')
@@ -197,28 +210,45 @@ export default function App() {
     setNotice(message)
   }
 
+  const handleLogout = async () => {
+    if (token) {
+      try {
+        await apiRequest(token, '/api/admin/logout', { method: 'POST' })
+      } catch {
+        /* 本地会话清理优先 */
+      }
+    }
+    clearSession()
+  }
+
   const handleLogin = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const candidate = tokenInput.trim()
-    if (!candidate) {
-      setLoginError('请输入管理 Token')
+    const account = usernameInput.trim()
+    if (!account || !passwordInput) {
+      setLoginError('请输入用户名和密码')
       return
     }
     setLoggingIn(true)
     setLoginError('')
     setNotice('')
     try {
-      await apiRequest<FeedbackList>(candidate, '/api/admin/feedbacks?limit=1')
+      const data = await apiRequest<LoginResponse>('', '/api/admin/login', {
+        method: 'POST',
+        body: JSON.stringify({ username: account, password: passwordInput }),
+      })
       try {
-        sessionStorage.setItem(TOKEN_KEY, candidate)
+        sessionStorage.setItem(TOKEN_KEY, data.token)
+        sessionStorage.setItem(USER_KEY, data.username)
       } catch {
         /* 隐私模式无法持久化，本次会话仍可用 */
       }
-      setToken(candidate)
-      setTokenInput('')
+      setToken(data.token)
+      setUsername(data.username)
+      setUsernameInput('')
+      setPasswordInput('')
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 401) {
-        setLoginError('Token 不正确，请重试')
+        setLoginError('用户名或密码不正确')
       } else {
         setLoginError(err instanceof Error ? err.message : '登录失败，请稍后重试')
       }
@@ -239,7 +269,7 @@ export default function App() {
       setReloadKey((value) => value + 1)
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 401) {
-        clearSession('登录已失效，请重新登录')
+        clearSession('登录已过期，请重新登录')
         return
       }
       setError(err instanceof Error ? err.message : '更新失败，请稍后重试')
@@ -261,9 +291,12 @@ export default function App() {
           </a>
           <nav>
             {token && (
-              <button type="button" className="admin-top-btn" onClick={() => clearSession()}>
-                退出登录
-              </button>
+              <>
+                {username && <span className="admin-user">{username}</span>}
+                <button type="button" className="admin-top-btn" onClick={() => void handleLogout()}>
+                  退出登录
+                </button>
+              </>
             )}
             <button className="icon-btn" id="theme-btn" title="切换黑白主题" aria-label="切换黑白主题" onClick={toggleTheme}>
               <ThemeIcon />
@@ -278,18 +311,29 @@ export default function App() {
             <div className="admin-login-card">
               <span className="admin-eyebrow">ADMIN CONSOLE</span>
               <h1>管理后台</h1>
-              <p className="admin-login-sub">输入后端配置的 ADMIN_TOKEN 登录，查看并处理官网反馈。</p>
+              <p className="admin-login-sub">使用管理后台账号密码登录，查看并处理官网反馈。</p>
               <form className="admin-login-form" onSubmit={handleLogin}>
                 <div className="admin-field">
-                  <label htmlFor="admin-token">管理 Token</label>
+                  <label htmlFor="admin-username">用户名</label>
                   <input
-                    id="admin-token"
-                    type="password"
-                    value={tokenInput}
-                    onChange={(event) => setTokenInput(event.target.value)}
-                    autoComplete="current-password"
+                    id="admin-username"
+                    type="text"
+                    value={usernameInput}
+                    onChange={(event) => setUsernameInput(event.target.value)}
+                    autoComplete="username"
                     autoFocus
-                    placeholder="粘贴 ADMIN_TOKEN"
+                    placeholder="用户名"
+                  />
+                </div>
+                <div className="admin-field">
+                  <label htmlFor="admin-password">密码</label>
+                  <input
+                    id="admin-password"
+                    type="password"
+                    value={passwordInput}
+                    onChange={(event) => setPasswordInput(event.target.value)}
+                    autoComplete="current-password"
+                    placeholder="密码"
                   />
                 </div>
                 {(loginError || notice) && (
@@ -301,7 +345,9 @@ export default function App() {
                   {loggingIn ? '登录中…' : '登录'}
                 </button>
               </form>
-              <p className="admin-login-note">Token 仅保存在当前浏览器标签页会话中（sessionStorage），关闭标签页后需重新登录。</p>
+              <p className="admin-login-note">
+                账号由后端 ADMIN_USERNAME / ADMIN_PASSWORD 初始化；登录会话仅保存在当前浏览器标签页（sessionStorage），关闭标签页后需重新登录。
+              </p>
             </div>
           </div>
         ) : (

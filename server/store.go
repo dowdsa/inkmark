@@ -38,6 +38,17 @@ type FeedbackStore interface {
 	UpdateStatus(ctx context.Context, id int64, status string) (bool, error)
 }
 
+type AdminUser struct {
+	ID           int64
+	Username     string
+	PasswordHash string
+}
+
+type AdminUserStore interface {
+	FindAdmin(ctx context.Context, username string) (AdminUser, error)
+	UpsertAdmin(ctx context.Context, username, passwordHash string) error
+}
+
 type MySQLStore struct {
 	db *sql.DB
 }
@@ -110,6 +121,29 @@ func (s *MySQLStore) UpdateStatus(ctx context.Context, id int64, status string) 
 		return false, err
 	}
 	return true, nil
+}
+
+func (s *MySQLStore) FindAdmin(ctx context.Context, username string) (AdminUser, error) {
+	var user AdminUser
+	err := s.db.QueryRowContext(ctx, `SELECT id, username, password_hash FROM admin_users WHERE username = ?`, username).
+		Scan(&user.ID, &user.Username, &user.PasswordHash)
+	return user, err
+}
+
+func (s *MySQLStore) UpsertAdmin(ctx context.Context, username, passwordHash string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE admin_users SET password_hash = ? WHERE username = ?`, passwordHash, username)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected > 0 {
+		return nil
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO admin_users (username, password_hash) VALUES (?, ?)`, username, passwordHash)
+	return err
 }
 
 func normalizePageURL(raw string) string {

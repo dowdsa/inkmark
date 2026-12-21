@@ -2,17 +2,20 @@ package main
 
 import (
 	"context"
-	"crypto/subtle"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 const maxFeedbackBodyBytes = 32 << 10
@@ -44,7 +47,9 @@ type FeedbackRequest struct {
 type API struct {
 	store          FeedbackStore
 	limiter        RateLimiter
-	adminToken     string
+	loginLimiter   RateLimiter
+	users          AdminUserStore
+	sessions       AdminSessionStore
 	allowedOrigins map[string]bool
 	trustProxy     bool
 	health         func(ctx context.Context) error
@@ -58,6 +63,8 @@ func (a *API) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /admin/", handleAdminPage)
 	mux.HandleFunc("POST /api/feedback", a.handleCreateFeedback)
+	mux.HandleFunc("POST /api/admin/login", a.handleAdminLogin)
+	mux.HandleFunc("POST /api/admin/logout", a.handleAdminLogout)
 	mux.HandleFunc("GET /api/admin/feedbacks", a.handleAdminList)
 	mux.HandleFunc("PATCH /api/admin/feedbacks/{id}", a.handleAdminUpdateStatus)
 	return a.withMiddleware(mux)
@@ -67,7 +74,8 @@ func (a *API) withMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		origin := r.Header.Get("Origin")
-		if origin != "" && a.allowedOrigins[origin] {
+		allowedOrigin := origin != "" && (a.allowedOrigins[origin] || sameOrigin(r, origin))
+		if allowedOrigin {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Add("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Methods", "POST, GET, PATCH, OPTIONS")
@@ -78,7 +86,7 @@ func (a *API) withMiddleware(next http.Handler) http.Handler {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		if origin != "" && !a.allowedOrigins[origin] && (r.Method == http.MethodPost || r.Method == http.MethodPatch) {
+		if origin != "" && !allowedOrigin && (r.Method == http.MethodPost || r.Method == http.MethodPatch) {
 			writeError(w, http.StatusForbidden, "来源不被允许")
 			return
 		}
@@ -143,25 +151,117 @@ func (a *API) handleCreateFeedback(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "id": id})
 }
 
-func (a *API) adminAuthorized(w http.ResponseWriter, r *http.Request) bool {
-	if a.adminToken == "" {
-		writeError(w, http.StatusServiceUnavailable, "管理接口未启用")
+func sameOrigin(r *http.Request, origin string) bool {
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Host == "" {
 		return false
 	}
+	return strings.EqualFold(parsed.Host, r.Host)
+}
+
+func bearerToken(r *http.Request) string {
 	header := r.Header.Get("Authorization")
 	const prefix = "Bearer "
 	if !strings.HasPrefix(header, prefix) {
+		return ""
+	}
+	return strings.TrimSpace(strings.TrimPrefix(header, prefix))
+}
+
+func (a *API) adminAuthorized(w http.ResponseWriter, r *http.Request) bool {
+	token := bearerToken(r)
+	if token == "" {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		writeError(w, http.StatusUnauthorized, "未授权")
 		return false
 	}
-	token := strings.TrimSpace(strings.TrimPrefix(header, prefix))
-	if subtle.ConstantTimeCompare([]byte(token), []byte(a.adminToken)) != 1 {
+	_, ok, err := a.sessions.Validate(r.Context(), token)
+	if err != nil {
+		log.Printf("validate admin session failed: %v", err)
+		writeError(w, http.StatusServiceUnavailable, "服务暂不可用")
+		return false
+	}
+	if !ok {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		writeError(w, http.StatusUnauthorized, "未授权")
 		return false
 	}
 	return true
+}
+
+func (a *API) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+	var req struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求格式不正确")
+		return
+	}
+	username := strings.TrimSpace(req.Username)
+	if username == "" || req.Password == "" || utf8.RuneCountInString(username) > 64 || len([]byte(req.Password)) > 72 {
+		writeError(w, http.StatusBadRequest, "请输入有效的用户名和密码")
+		return
+	}
+
+	if a.loginLimiter != nil {
+		allowed, retryAfter, err := a.loginLimiter.Allow(r.Context(), "admin-login:"+clientIP(r, a.trustProxy))
+		if err != nil {
+			log.Printf("admin login limiter unavailable: %v", err)
+		} else if !allowed {
+			seconds := int(retryAfter.Seconds())
+			if seconds < 1 {
+				seconds = 1
+			}
+			w.Header().Set("Retry-After", strconv.Itoa(seconds))
+			writeError(w, http.StatusTooManyRequests, fmt.Sprintf("尝试过于频繁，请 %d 分钟后再试", (seconds+59)/60))
+			return
+		}
+	}
+
+	user, err := a.users.FindAdmin(r.Context(), username)
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			log.Printf("find admin failed: %v", err)
+			writeError(w, http.StatusInternalServerError, "登录失败，请稍后再试")
+			return
+		}
+		writeError(w, http.StatusUnauthorized, "用户名或密码不正确")
+		return
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)); err != nil {
+		writeError(w, http.StatusUnauthorized, "用户名或密码不正确")
+		return
+	}
+	token, expiresAt, err := a.sessions.Create(r.Context(), user.Username)
+	if err != nil {
+		log.Printf("create admin session failed: %v", err)
+		writeError(w, http.StatusInternalServerError, "登录失败，请稍后再试")
+		return
+	}
+	log.Printf("admin login ok user=%s", user.Username)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"token":     token,
+		"username":  user.Username,
+		"expiresAt": expiresAt.UTC().Format(time.RFC3339),
+	})
+}
+
+func (a *API) handleAdminLogout(w http.ResponseWriter, r *http.Request) {
+	if !a.adminAuthorized(w, r) {
+		return
+	}
+	token := bearerToken(r)
+	if err := a.sessions.Delete(r.Context(), token); err != nil {
+		log.Printf("delete admin session failed: %v", err)
+		writeError(w, http.StatusServiceUnavailable, "服务暂不可用")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (a *API) handleAdminList(w http.ResponseWriter, r *http.Request) {

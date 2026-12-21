@@ -18,22 +18,27 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/redis/go-redis/v9"
+	"golang.org/x/crypto/bcrypt"
 )
 
 //go:embed migrations/*.sql
 var migrationFS embed.FS
 
 type Config struct {
-	Addr           string
-	MySQLDSN       string
-	RedisAddr      string
-	RedisPassword  string
-	RedisDB        int
-	AdminToken     string
-	AllowedOrigins []string
-	RateLimit      int
-	RateWindow     time.Duration
-	TrustProxy     bool
+	Addr             string
+	MySQLDSN         string
+	RedisAddr        string
+	RedisPassword    string
+	RedisDB          int
+	AdminUsername    string
+	AdminPassword    string
+	AdminSessionTTL  time.Duration
+	AdminLoginLimit  int
+	AdminLoginWindow time.Duration
+	AllowedOrigins   []string
+	RateLimit        int
+	RateWindow       time.Duration
+	TrustProxy       bool
 }
 
 func loadConfig() (Config, error) {
@@ -42,7 +47,8 @@ func loadConfig() (Config, error) {
 		MySQLDSN:      strings.TrimSpace(os.Getenv("MYSQL_DSN")),
 		RedisAddr:     envOr("REDIS_ADDR", "127.0.0.1:6379"),
 		RedisPassword: os.Getenv("REDIS_PASSWORD"),
-		AdminToken:    strings.TrimSpace(os.Getenv("ADMIN_TOKEN")),
+		AdminUsername: envOr("ADMIN_USERNAME", "admin"),
+		AdminPassword: os.Getenv("ADMIN_PASSWORD"),
 	}
 	if cfg.MySQLDSN == "" {
 		return cfg, errors.New("缺少环境变量 MYSQL_DSN")
@@ -63,6 +69,21 @@ func loadConfig() (Config, error) {
 		return cfg, err
 	}
 	cfg.RateWindow = time.Duration(window) * time.Second
+	sessionHours, err := envInt("ADMIN_SESSION_HOURS", 24)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.AdminSessionTTL = time.Duration(sessionHours) * time.Hour
+	loginLimit, err := envInt("ADMIN_LOGIN_LIMIT", 10)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.AdminLoginLimit = loginLimit
+	loginWindow, err := envInt("ADMIN_LOGIN_WINDOW_SECONDS", 900)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.AdminLoginWindow = time.Duration(loginWindow) * time.Second
 	redisDB, err := envIntAllowZero("REDIS_DB", 0)
 	if err != nil {
 		return cfg, err
@@ -181,14 +202,33 @@ func main() {
 		log.Fatalf("连接 Redis 失败: %v", err)
 	}
 
+	store := &MySQLStore{db: db}
+	if cfg.AdminPassword != "" {
+		hash, err := bcrypt.GenerateFromPassword([]byte(cfg.AdminPassword), bcrypt.DefaultCost)
+		if err != nil {
+			log.Fatalf("初始化管理员密码失败（ADMIN_PASSWORD 最长 72 字节）: %v", err)
+		}
+		seedCtx, cancelSeed := context.WithTimeout(ctx, 10*time.Second)
+		err = store.UpsertAdmin(seedCtx, cfg.AdminUsername, string(hash))
+		cancelSeed()
+		if err != nil {
+			log.Fatalf("初始化管理员账号失败: %v", err)
+		}
+		log.Printf("admin account ready: %s", cfg.AdminUsername)
+	} else {
+		log.Printf("ADMIN_PASSWORD 未设置：跳过管理员账号初始化")
+	}
+
 	origins := make(map[string]bool, len(cfg.AllowedOrigins))
 	for _, origin := range cfg.AllowedOrigins {
 		origins[origin] = true
 	}
 	api := &API{
-		store:          &MySQLStore{db: db},
+		store:          store,
 		limiter:        NewRedisLimiter(rdb, cfg.RateLimit, cfg.RateWindow),
-		adminToken:     cfg.AdminToken,
+		loginLimiter:   NewRedisLimiterWithPrefix(rdb, cfg.AdminLoginLimit, cfg.AdminLoginWindow, "inkmark:admin-login:rate:"),
+		users:          store,
+		sessions:       NewRedisSessionStore(rdb, cfg.AdminSessionTTL),
 		allowedOrigins: origins,
 		trustProxy:     cfg.TrustProxy,
 		health: func(ctx context.Context) error {

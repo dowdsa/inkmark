@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 type fakeStore struct {
@@ -56,11 +59,72 @@ func (f *fakeLimiter) Allow(_ context.Context, key string) (bool, time.Duration,
 	return f.allowed, f.retryAfter, f.err
 }
 
+type fakeAdminUsers struct {
+	users    map[string]AdminUser
+	upserted map[string]string
+}
+
+func (f *fakeAdminUsers) FindAdmin(_ context.Context, username string) (AdminUser, error) {
+	user, ok := f.users[username]
+	if !ok {
+		return AdminUser{}, sql.ErrNoRows
+	}
+	return user, nil
+}
+
+func (f *fakeAdminUsers) UpsertAdmin(_ context.Context, username, passwordHash string) error {
+	if f.users == nil {
+		f.users = map[string]AdminUser{}
+	}
+	f.users[username] = AdminUser{Username: username, PasswordHash: passwordHash}
+	if f.upserted == nil {
+		f.upserted = map[string]string{}
+	}
+	f.upserted[username] = passwordHash
+	return nil
+}
+
+type fakeSessions struct {
+	tokens  map[string]string
+	deleted []string
+	fail    bool
+}
+
+func newFakeSessions() *fakeSessions {
+	return &fakeSessions{tokens: map[string]string{}}
+}
+
+func (f *fakeSessions) Create(_ context.Context, username string) (string, time.Time, error) {
+	if f.fail {
+		return "", time.Time{}, errors.New("redis down")
+	}
+	token := "session-for-" + username
+	f.tokens[token] = username
+	return token, time.Now().UTC().Add(24 * time.Hour), nil
+}
+
+func (f *fakeSessions) Validate(_ context.Context, token string) (string, bool, error) {
+	username, ok := f.tokens[token]
+	return username, ok, nil
+}
+
+func (f *fakeSessions) Delete(_ context.Context, token string) error {
+	f.deleted = append(f.deleted, token)
+	delete(f.tokens, token)
+	return nil
+}
+
 func newTestAPI(store FeedbackStore, limiter RateLimiter, token string) *API {
+	sessions := newFakeSessions()
+	if token != "" {
+		sessions.tokens[token] = "admin"
+	}
 	return &API{
 		store:          store,
 		limiter:        limiter,
-		adminToken:     token,
+		loginLimiter:   &fakeLimiter{allowed: true},
+		users:          &fakeAdminUsers{},
+		sessions:       sessions,
 		allowedOrigins: map[string]bool{"https://inkmark.lhaox.com": true},
 	}
 }
@@ -209,9 +273,68 @@ func TestAdminListAuthAndQuery(t *testing.T) {
 		t.Fatalf("bad status status = %d", rec.Code)
 	}
 
-	disabled := newTestAPI(store, &fakeLimiter{allowed: true}, "")
-	if rec := doRequest(disabled, http.MethodGet, "/api/admin/feedbacks", "", "", "Bearer anything"); rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("disabled admin status = %d", rec.Code)
+	noSession := newTestAPI(store, &fakeLimiter{allowed: true}, "")
+	if rec := doRequest(noSession, http.MethodGet, "/api/admin/feedbacks", "", "", "Bearer anything"); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unknown session status = %d", rec.Code)
+	}
+}
+
+func TestAdminLoginLogout(t *testing.T) {
+	hash, err := bcrypt.GenerateFromPassword([]byte("correct-password"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &fakeStore{items: []Feedback{{ID: 1, Title: "t", Content: "c", Status: "new"}}, total: 1}
+	api := newTestAPI(store, &fakeLimiter{allowed: true}, "")
+	api.users = &fakeAdminUsers{users: map[string]AdminUser{
+		"admin": {ID: 1, Username: "admin", PasswordHash: string(hash)},
+	}}
+
+	rec := doRequest(api, http.MethodPost, "/api/admin/login", `{"username":"admin","password":"wrong"}`, "", "")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong password status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	rec = doRequest(api, http.MethodPost, "/api/admin/login", `{"username":"nobody","password":"correct-password"}`, "", "")
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unknown user status = %d", rec.Code)
+	}
+	rec = doRequest(api, http.MethodPost, "/api/admin/login", `{"username":"admin","password":"correct-password"}`, "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var login struct {
+		OK        bool   `json:"ok"`
+		Token     string `json:"token"`
+		Username  string `json:"username"`
+		ExpiresAt string `json:"expiresAt"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &login); err != nil {
+		t.Fatal(err)
+	}
+	if !login.OK || login.Token == "" || login.Username != "admin" || login.ExpiresAt == "" {
+		t.Fatalf("unexpected login response: %+v", login)
+	}
+
+	if rec := doRequest(api, http.MethodGet, "/api/admin/feedbacks", "", "", "Bearer "+login.Token); rec.Code != http.StatusOK {
+		t.Fatalf("list with session status = %d", rec.Code)
+	}
+	if rec := doRequest(api, http.MethodPost, "/api/admin/logout", "", "", "Bearer "+login.Token); rec.Code != http.StatusOK {
+		t.Fatalf("logout status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if rec := doRequest(api, http.MethodGet, "/api/admin/feedbacks", "", "", "Bearer "+login.Token); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("list after logout status = %d", rec.Code)
+	}
+}
+
+func TestAdminLoginRateLimited(t *testing.T) {
+	api := newTestAPI(&fakeStore{}, &fakeLimiter{allowed: true}, "")
+	api.loginLimiter = &fakeLimiter{allowed: false, retryAfter: 120 * time.Second}
+	rec := doRequest(api, http.MethodPost, "/api/admin/login", `{"username":"admin","password":"whatever"}`, "", "")
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Retry-After"); got != "120" {
+		t.Fatalf("Retry-After = %q", got)
 	}
 }
 
@@ -249,6 +372,9 @@ func TestCORSAndHealth(t *testing.T) {
 	}
 	if rec := doRequest(api, http.MethodPost, "/api/feedback", `{}`, "https://evil.example", ""); rec.Code != http.StatusForbidden {
 		t.Fatalf("disallowed origin status = %d", rec.Code)
+	}
+	if rec := doRequest(api, http.MethodPost, "/api/feedback", `{}`, "http://example.com", ""); rec.Code == http.StatusForbidden {
+		t.Fatalf("same-origin request should not be rejected as disallowed origin")
 	}
 	if rec := doRequest(api, http.MethodGet, "/healthz", "", "", ""); rec.Code != http.StatusOK {
 		t.Fatalf("health status = %d", rec.Code)

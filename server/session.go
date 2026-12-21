@@ -1,0 +1,66 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+)
+
+type AdminSessionStore interface {
+	Create(ctx context.Context, username string) (token string, expiresAt time.Time, err error)
+	Validate(ctx context.Context, token string) (username string, ok bool, err error)
+	Delete(ctx context.Context, token string) error
+}
+
+type RedisSessionStore struct {
+	client *redis.Client
+	ttl    time.Duration
+}
+
+func NewRedisSessionStore(client *redis.Client, ttl time.Duration) *RedisSessionStore {
+	return &RedisSessionStore{client: client, ttl: ttl}
+}
+
+func adminSessionKey(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return "inkmark:admin:session:" + hex.EncodeToString(sum[:])
+}
+
+func (s *RedisSessionStore) Create(ctx context.Context, username string) (string, time.Time, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", time.Time{}, err
+	}
+	token := base64.RawURLEncoding.EncodeToString(raw)
+	if err := s.client.Set(ctx, adminSessionKey(token), username, s.ttl).Err(); err != nil {
+		return "", time.Time{}, err
+	}
+	return token, time.Now().UTC().Add(s.ttl), nil
+}
+
+func (s *RedisSessionStore) Validate(ctx context.Context, token string) (string, bool, error) {
+	if token == "" {
+		return "", false, nil
+	}
+	username, err := s.client.Get(ctx, adminSessionKey(token)).Result()
+	if errors.Is(err, redis.Nil) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return username, true, nil
+}
+
+func (s *RedisSessionStore) Delete(ctx context.Context, token string) error {
+	if token == "" {
+		return nil
+	}
+	return s.client.Del(ctx, adminSessionKey(token)).Err()
+}

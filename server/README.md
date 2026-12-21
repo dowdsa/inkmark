@@ -17,7 +17,8 @@ SQL
 cd server
 cp .env.example .env   # 程序不自动读 .env；用 set -a && . ./.env && set +a 导入，或直接 export
 export MYSQL_DSN='feedback:change-me@tcp(127.0.0.1:3306)/inkmark_feedback?parseTime=true&charset=utf8mb4&loc=UTC'
-export ADMIN_TOKEN='换成一串足够长的随机字符串'
+export ADMIN_USERNAME='admin'
+export ADMIN_PASSWORD='换成足够强的管理后台密码'
 go run .
 ```
 
@@ -39,7 +40,11 @@ docker run -d --name inkmark-feedback --env-file server/.env -p 127.0.0.1:8080:8
 | `REDIS_ADDR` | 否 | `127.0.0.1:6379` | Redis 地址 |
 | `REDIS_PASSWORD` | 否 | 空 | Redis 密码 |
 | `REDIS_DB` | 否 | `0` | Redis DB |
-| `ADMIN_TOKEN` | 否 | 空 | 管理接口 Bearer Token；留空则禁用管理接口 |
+| `ADMIN_USERNAME` | 否 | `admin` | 管理后台登录用户名 |
+| `ADMIN_PASSWORD` | 否 | 空 | 管理后台密码（bcrypt 哈希写入 `admin_users`；留空跳过初始化，最长 72 字节） |
+| `ADMIN_SESSION_HOURS` | 否 | `24` | 管理后台登录会话有效期（小时） |
+| `ADMIN_LOGIN_LIMIT` | 否 | `10` | 每 IP 在登录窗口内最多尝试次数 |
+| `ADMIN_LOGIN_WINDOW_SECONDS` | 否 | `900` | 登录限流窗口（秒） |
 | `ALLOWED_ORIGINS` | 否 | `https://inkmark.lhaox.com,http://localhost:5173,http://127.0.0.1:5173` | 允许跨域的来源，逗号分隔 |
 | `RATE_LIMIT` | 否 | `5` | 每 IP 每个窗口最多提交条数 |
 | `RATE_WINDOW_SECONDS` | 否 | `3600` | 频率限制窗口（秒） |
@@ -75,30 +80,39 @@ Redis 不可用时提交会放行（fail-open）并记日志，避免因为限�
 
 ### `GET /api/admin/feedbacks?status=new&limit=50&offset=0`
 
-需要 `Authorization: Bearer <ADMIN_TOKEN>`。`status` 可选 `new` / `triaged` / `resolved` / `closed`，`limit` 1–200。返回 `{"items":[...],"total":N,"limit":50,"offset":0}`，按 id 倒序。
+需要登录接口返回的 `Authorization: Bearer <会话 Token>`。`status` 可选 `new` / `triaged` / `resolved` / `closed`，`limit` 1–200。返回 `{"items":[...],"total":N,"limit":50,"offset":0}`，按 id 倒序。
 
 ```bash
-curl -sS -H "Authorization: Bearer $ADMIN_TOKEN" \
+TOKEN=$(curl -sS -X POST http://127.0.0.1:8080/api/admin/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"你的密码"}' | python3 -c 'import sys,json; print(json.load(sys.stdin)["token"])')
+curl -sS -H "Authorization: Bearer $TOKEN" \
   "http://127.0.0.1:8080/api/admin/feedbacks?status=new&limit=20"
 ```
 
 ### `PATCH /api/admin/feedbacks/{id}`
 
 ```bash
-curl -sS -X PATCH -H "Authorization: Bearer $ADMIN_TOKEN" \
+curl -sS -X PATCH -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -d '{"status":"triaged"}' \
   "http://127.0.0.1:8080/api/admin/feedbacks/1"
 ```
+
+### `POST /api/admin/logout`
+
+带 `Authorization: Bearer <会话 Token>`，删除 Redis 中的当前会话。
 
 ## 管理后台
 
 Go 后端同时托管 React 管理后台（源码在 `server/admin/`，构建产物 `server/admin-dist/` 通过 `//go:embed` 打进二进制）：
 
 - 地址：`http://<后端地址>:8080/admin/`（上线后为 `https://inkmark.lhaox.com/admin/`）
-- 登录：输入环境变量 `ADMIN_TOKEN` 配置的 Token；Token 只保存在当前标签页的 `sessionStorage`，关闭标签页需重新登录
+- 登录：用户名/密码（由环境变量 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 在启动时创建或更新 `admin_users`，密码以 bcrypt 哈希保存）；登录成功后返回随机会话 Token，存 Redis 并只保存在当前标签页的 `sessionStorage`
+- 登录接口：`POST /api/admin/login`（JSON `{"username":"admin","password":"..."}`），返回 `token/username/expiresAt`；默认每 IP 15 分钟最多尝试 10 次
+- 退出接口：`POST /api/admin/logout`（Bearer 会话 Token），从 Redis 删除会话
 - 功能：按状态筛选（全部/待处理/处理中/已解决/已关闭）、分页查看反馈、修改处理状态、退出登录、切换浅/深色
 - 修改管理页源码后执行 `npm run admin:build` 重新生成 `server/admin-dist/`（已提交到仓库，Go 可直接 embed 编译）；再重新 `go build` 服务即可
-- 管理页调用同一套 `/api/admin/*` 接口，`ADMIN_TOKEN` 留空时登录会提示管理接口未启用
+- 管理接口 `/api/admin/*` 使用登录返回的 Bearer 会话 Token，不再使用静态 ADMIN_TOKEN
 
 ## 部署
 

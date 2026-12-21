@@ -17,15 +17,20 @@ type RedisLimiter struct {
 	client *redis.Client
 	limit  int64
 	window time.Duration
+	prefix string
 }
 
 func NewRedisLimiter(client *redis.Client, limit int, window time.Duration) *RedisLimiter {
-	return &RedisLimiter{client: client, limit: int64(limit), window: window}
+	return NewRedisLimiterWithPrefix(client, limit, window, "inkmark:feedback:rate:")
+}
+
+func NewRedisLimiterWithPrefix(client *redis.Client, limit int, window time.Duration, prefix string) *RedisLimiter {
+	return &RedisLimiter{client: client, limit: int64(limit), window: window, prefix: prefix}
 }
 
 func (l *RedisLimiter) Allow(ctx context.Context, key string) (bool, time.Duration, error) {
 	sum := sha256.Sum256([]byte(key))
-	redisKey := "inkmark:feedback:rate:" + hex.EncodeToString(sum[:])
+	redisKey := l.prefix + hex.EncodeToString(sum[:])
 
 	count, err := l.client.Incr(ctx, redisKey).Result()
 	if err != nil {
