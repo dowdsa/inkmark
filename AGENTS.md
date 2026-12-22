@@ -83,7 +83,7 @@ site/src/analytics.ts       官网埋点：页面浏览与下载点击上报（/
 scripts/ui-probe/og-image.cjs 生成官网分享图 site/public/assets/og.png（黑白纯文字卡片，不是截页面）
 scripts/site-check.cjs      官网发布数据一致性检查（npm run site:check；-- --deploy 加查部署前必改的三处 + 预渲染/JSON-LD）
 scripts/prerender-site.cjs  官网构建时预渲染：把 entry-server 渲染的正文与 JSON-LD 注入 site/dist/index.html
-.github/workflows/build-macos.yml  macOS arm64/x64 DMG 的 GitHub Actions 构建（macos-latest，workflow_dispatch，artifact 上传）
+.github/workflows/build-macos.yml  macOS arm64/x64 DMG 的 GitHub Actions 构建（macos-15-intel，workflow_dispatch，artifact 上传）
 scripts/license-check.cjs   许可红线机器检查（依赖许可四档 + 可达性分「进安装包/仅开发期」+ 专有资源路径/版权文本）
 scripts/install-hooks.cjs   把 git 钩子装进 .git/hooks（npm run hooks:install；已存在且不同则不覆盖，--force 才覆盖）
 scripts/git-hooks/pre-push  推送前自动跑 license:check —— .git/hooks 不进版本库，所以钩子本体要提交在这里
@@ -358,7 +358,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 41. **后端安全/校验**：限流改用 Redis Lua 原子 `INCR+EXPIRE`（脚本同时修复旧版无 TTL key）；`TRUST_PROXY=true` 优先 `X-Real-IP`、其次取 `X-Forwarded-For` 最右合法 IP（README Nginx 改为 `$remote_addr` 覆盖）；新增 `TRACK_RATE_LIMIT`（默认 120/窗口）给浏览/下载统计限流，`variant` 改为内置安装包白名单；`pageUrl` 去掉按字节截断，改为按 rune 校验 ≤512（不再 500）；MySQL 连接强制 `time_zone='+00:00'`，统计日切分用 `STATS_TIMEZONE`（默认 Asia/Shanghai）；管理员登录对未知用户也跑一次 bcrypt 防时序枚举；`ADMIN_PASSWORD` 真正变化时 `DeleteAll` 撤销旧 Redis 会话。
 42. **桌面保存可靠性**：合并 `doSave`/`saveAs` 为 `saveToPath`，写盘成功后才更新路径/基线；待落盘图片先写并确认成功，失败不算保存成功且保留 pending，实际重名路径通过 `remapPendingImagePaths` 改写；冲突弹窗/保存确认期间暂停自动保存；Pandoc 导入到已打开脏文件直接拒绝覆盖；HTML 导出内嵌本地/待落盘图片 data URL，Pandoc 导出带 `--resource-path` 并把待落盘图片落到导出目录旁。
 43. **多标签/文件/快照**：所有标签操作经 `tabQueueRef` 串行化，`stashCurrent` 在 await 前捕获 live 状态；`Ctrl+W` 与菜单一致关当前标签；文件夹重命名/移动通过 `replacePathPrefix` 同步后代标签/stash/当前路径（Rust 编码缓存同步后代 key）；快照改为 3 秒空闲 + 连续编辑最多 8 秒节流写、写前 flush 最新正文；Rust `write_file` 解析符号链接并保留原权限，`write_snapshot_file` 改临时文件+rename，`export_pandoc` 写 stdin 失败也 `wait_with_output` 回收子进程。
-44. **输入法与界面细节**：QuickOpen/重命名/查找/链接/全局快捷键检测 `isComposing`（含 `keyCode===229`），输入法确认候选不再误触发动作；大纲 `parseHeadings` 拆到 `src/outline.ts` 并支持 setext 标题、0–3 前导空格与更严格围栏；`MarkdownEditor.getMarkdown` 序列化失败不再降级成旧 `contentRef`，由调用方报错；`samePath`/`isSameOrInside` 在 Windows 风格路径下不区分大小写。
+44. **输入法与界面细节**：QuickOpen/重命名/查找/链接/全局快捷键检测 `isComposing`（含 `keyCode===229`），输入法确认候选不再误触发动作；大纲 `parseHeadings` 拆到 `src/headings.ts` 并支持 setext 标题、0–3 前导空格与更严格围栏；`MarkdownEditor.getMarkdown` 序列化失败不再降级成旧 `contentRef`，由调用方报错；`samePath`/`isSameOrInside` 在 Windows 风格路径下不区分大小写。
 45. **部署与测试**：server README 补齐 `CREATE` 授权提示、`TRACK_RATE_LIMIT`/`STATS_TIMEZONE`、Nginx `/admin/` 反代与覆盖 XFF；Docker 镜像改为非 root；新增 Redis 限流/会话测试、MySQL 集成测试（环境变量门控）、`pageUrl` 多字节与 IP 伪造测试，以及 Node 的 outline/IME/图片路径单测；探针新增另存为失败路径不变、脏导入拒绝覆盖、待落盘图片失败不写盘与 HTML 图片内嵌断言（111 条）。
 
 **2026-12-22 管理后台界面优化**

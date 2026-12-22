@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseHeadings } from '../src/outline.ts'
+import { parseHeadings } from '../src/headings.ts'
 
 test('parseHeadings 支持 ATX、前导空格、setext 与围栏跳过', () => {
   const md = [

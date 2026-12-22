@@ -30,7 +30,8 @@ npm run build:linux:appimage   # 只构建 AppImage
 ## macOS 安装包（需 macOS 主机或 GitHub Actions macOS runner）
 
 Tauri 的 macOS 打包需要 Apple SDK、`hdiutil`、`codesign`，**不能从 Linux 交叉编译**。
-本机没有 macOS 设备时，用 `.github/workflows/build-macos.yml` 的 GitHub Actions `macos-latest` runner 构建
+本机没有 macOS 设备时，用 `.github/workflows/build-macos.yml` 的 GitHub Actions `macos-15-intel` runner 构建
+（`macos-15` 现在指向 arm64 runner，容量紧张时排队 15 分钟会被取消；x64 的 `macos-15-intel` 交叉编译两个架构）
 （私有仓库私有可用；手动触发 `workflow_dispatch`，产物作为 Actions artifact 上传）：
 
 ```bash

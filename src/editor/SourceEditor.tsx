@@ -15,7 +15,7 @@ import {
   replaceNext,
   setSearchQuery,
 } from '@codemirror/search'
-import { parseHeadings } from '../outline.ts'
+import { parseHeadings } from '../headings.ts'
 import { findMatchesInText, type SearchOpts } from '../search.ts'
 
 export interface SourceEditorHandle {

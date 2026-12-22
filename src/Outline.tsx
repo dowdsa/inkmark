@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { parseHeadings, type Heading } from './outline.ts'
+import { parseHeadings, type Heading } from './headings.ts'
 
-export type { Heading } from './outline.ts'
+export type { Heading } from './headings.ts'
 
 interface OutlineProps {
   content: string
