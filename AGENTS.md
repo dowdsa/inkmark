@@ -272,10 +272,10 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 19. **官网域名为 `https://inkmark.lhaox.com`**：`src/App.tsx` 的 `UPDATE_URL` 与 `site/public/latest.json` 的 `url` 已指向该域名，
     `site/index.html` 的 `og:image` / `canonical` / `og:url` 也已是该域名的绝对地址；剩余动作只是把 `site/dist/` 部署上去。
     每次出包仍须同步 `site/src/config.ts` 的 `RELEASE` 与各平台 variants 的 `size/md5`，以及 `site/public/latest.json` 的版本
-    （2026-12-21 0.1.2 出包后按 `site/public/download/` 核对：x64 5,730,445 字节 / md5 `8a2690ee54b1dcb1c02e6dc447e015ed`；
-    arm64 5,484,515 / `9911e7bf0fc8d5dbe6a1bda1ce6bf536`；x86 5,507,114 / `c7ee268bbc7fdbaf514ab5d8d5af55ff`；
-    mac arm64 6,191,641 / `d4d0453dd6bc4aa1b81b480a47134b65`；mac x64 6,390,530 / `40929661be20fdadf9efd6375975b1dc`；
-    AppImage 85,604,856 / `35300c37560e82bc7da6da863a3d55bd`；deb 6,931,030 / `1b6c5e26495222432f6e05a0cbb508d9`）。
+    （2026-12-22 0.1.3 出包后按 `site/public/download/` 核对：x64 5,734,256 字节 / md5 `fcbfbd911e37ccbedbcc8840eb4585a8`；
+    arm64 5,486,923 / `f13951f1b01c1ea286f11d77e60b4c16`；x86 5,510,445 / `1e847fd207fba0b22a0b95194a9b42b0`；
+    mac arm64 6,193,273 / `4aec0c177beda4cfd11cd06876fa1a9e`；mac x64 6,395,614 / `6d5f759adbc10f8095764777749a6ae7`；
+    AppImage 85,604,856 / `32cf6daf23b35fcc809f16e7424635e6`；deb 6,934,560 / `d47ae9a09904f47cf8506e5b72e54968`）。
 
 **B（续）2026-10-12 注释清扫时发现并修掉的**
 20. ~~**专注模式（F8）没有压暗效果**~~ **已修（2026-10-12）**：那组 `.on-focus-mode .md-end-block:not(.md-focus)…{color:var(--blur-text-color)}`
@@ -351,7 +351,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 
 39. **字数统计面板**：点右下角「N 词」展开，点击空白处或按 Esc 自动收起（判断 `wordCountRef`/`panelRef`，避免点按钮自己先被 document mousedown 关掉）；右下角字数按钮旁新增换行符切换按钮（Unix 换行符 LF / Windows 换行符 CRLF，文案同 Typora Menu.json），不在字数弹窗里；两个按钮间距 10px，悬浮提示用 `data-tip` 自定义向上弹出（不依赖原生 title 的下方气泡）。内部编辑器始终用 LF，读入时 `detectLineEnding` 记住原文件行尾并 `normalizeLineEndings`，保存/另存时 `applyLineEnding` 转换后写盘；切换行尾算脏（`savedLineEnding` 不同），多标签 stash 与崩溃快照都记录 `lineEnding`/`savedLineEnding`。
 
-40. **检查更新**：当前 `site/public/latest.json` 是 `0.1.2`，与桌面端版本一致，所以手动检查只会提示「已是最新版本（0.1.2）」，这是正常结果而非功能失效；真出新版时把清单版本/notes/url 改高即可弹更新弹窗。`checkUpdate` 现在不再把请求失败或格式错误静默吞成「已是最新」：Rust 报错/形状不对会走 errorbar；请求带时间戳绕过缓存；`showError` 对 Error 取 message 去掉 `Error: ` 前缀。
+40. **检查更新**：当前 `site/public/latest.json` 是 `0.1.3`，与桌面端版本一致，所以手动检查只会提示「已是最新版本（0.1.3）」，这是正常结果而非功能失效；真出新版时把清单版本/notes/url 改高即可弹更新弹窗。`checkUpdate` 现在不再把请求失败或格式错误静默吞成「已是最新」：Rust 报错/形状不对会走 errorbar；请求带时间戳绕过缓存；`showError` 对 Error 取 message 去掉 `Error: ` 前缀。
 
 **2026-12-21 全仓审计修复**
 
@@ -368,6 +368,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 47. **概览页改「上二下一」平铺布局**：后台整体换成独立色板（在 `.admin-frame` 作用域内改写官网变量，不动官网；最初为纸墨色，后续改为果摊撞色见第 48 条）；去掉原来最大的「应用总下载量」主视觉大卡；上排左 2/3 为应用下载量曲线图（按系统分色，图例在卡片头部），右 1/3 为官网浏览量曲线图；下排平铺三张指标卡：今日下载量、今日浏览量、待处理反馈（点进去直接跳到反馈页并筛成「待处理」，为此多取一次 `status=new&limit=1`）。曲线用单调三次样条（极值处切线归零、控制点限制在段内纵向区间以防冲过基线），不画数据圆点；纵轴取 2 段整数步长（最大值向上取到偶数刻度）避免刻度线在半格、标签却四舍五入成整数；viewBox 宽度用 ResizeObserver 跟随卡片实际像素宽，1/3 宽图表文字不被缩小；动效全用 CSS（进场、曲线描绘、数字滚动），都配了 `prefers-reduced-motion` 终态。**注意两条**：① 今日是未结束的当天，所以不做「较昨日涨跌」这类会误导的对比；② finesse 检测器对 `admin.css` 报的 `dual-sticky-top0` 是误报（桌面侧栏与移动顶栏是同一选择器的互斥断点，实测各宽度都只有一个 sticky）。`.finesse/log.json` 已加进 `.gitignore`，CSS 首行留了 finesse 戳。
 48. **界面改为「果摊撞色」鲜艳风格（finesse · 重设计配色）**：奶油底 `#f7efe2` + 顶部淡黄/薄荷径向氛围渐变；三张指标卡固定语义色：今日下载量=芒果黄 `#ffc233`、今日浏览量=薄荷绿 `#7fe3c4`、待处理反馈=珊瑚粉 `#ff9db5`，全部配深色字（对比度 8.5–10.3），暗色主题下同样保留亮色卡；两张图表卡分别铺浅黄 `#fff2d1` / 浅绿 `#e5f7f0`，暗色主题下换为深黄褐/深墨绿；图表系列色：Windows 钴蓝、macOS 覆盆子、Linux 橙、浏览量为祖母绿；导航选中、版本胶囊、登录按钮、筛选与状态选中均用亮黄 `#ffb703` + 深字；反馈卡徽章按类型（bug/suggestion/other）与状态（new/triaged/resolved/closed）分色。布局、数据接口与交互不变；已验 320–1920px、浅/深色、骨架与反馈页，对比度均过关。
 49. **配色回收为「果摊淡彩」（finesse quieter）**：保留果摊色相但降低彩度与面积——三张指标卡由整块高饱和改为浅芒果黄 `#ffe6ad` / 浅薄荷绿 `#d6f2e8` / 浅珊瑚粉 `#ffe0e7` 深字（暗色主题改为深色淡彩卡 `#3b2f16`/`#16332b`/`#3a1e27` 配浅字）；图表卡底色收成近白暖/近白绿 `#fff8ea` / `#f1faf6`（暗色 `#262217` / `#172620`）；导航选中、版本胶囊、筛选/状态选中从满色亮黄改为浅黄底深字（暗色 `#4a3a17` + `#ffe6ad`）；曲线略细（2.2px）且色值降饱和（Windows `#2563eb`、macOS `#c2255c`、Linux `#d9480f`、浏览 `#0f8b7d`）；登录按钮保留柔和芒果黄 `#f0b429` 并减弱阴影；页面氛围渐隐、骨架上色跟着淡彩；布局、数据、交互与圆点/整数刻度等均未变。
+50. **0.1.3 发布**：七平台安装包已出并接入官网（Windows x64/ARM64/x86、macOS arm64/x64、Linux AppImage/deb），MD5/大小见第 19 条，`site/public/download/` 只保留当前版。macOS workflow 改用 `macos-15-intel`（`macos-15` 现指向 arm64 runner，容量紧张时排队 15 分钟会被取消；x64 runner 交叉编译两个 target）。**macOS 大小写坑**：`src/outline.ts` 与 `src/Outline.tsx` 只差大小写，Linux 区分大小写能过，macOS 大小写不敏感文件系统直接 TS 编译报 TS1149，已把解析器改名 `src/headings.ts`；以后新增文件名别只靠大小写区分。
 
 ## 7. 已知未做（别当 bug）
 

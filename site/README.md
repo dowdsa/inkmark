@@ -79,7 +79,7 @@ cd site/dist && python3 -m http.server 8080   # 预览生产构建
 ```ts
 export const RELEASE = {
   version: '0.1.3',
-  size: '5.46 MiB',
+  size: '5.47 MiB',
   md5: '<安装包的 MD5>',
   url: './download/inkmark_0.1.3_x64-setup.exe',   // ← 或换成网盘/Release 直链
   name: 'inkmark_0.1.3_x64-setup.exe',
@@ -92,7 +92,7 @@ export const RELEASE = {
 variants: [
   { id: 'x64',   label: 'x64（64 位 · 推荐）', url: RELEASE.url, fileName: RELEASE.name, size: RELEASE.size, md5: RELEASE.md5, version: RELEASE.version, available: true },
   { id: 'arm64', label: 'ARM64',              url: './download/inkmark_0.1.3_arm64-setup.exe', fileName: '...', size: '5.23 MiB', md5: '...', version: '0.1.3', available: true },
-  { id: 'x86',   label: 'x86（32 位）',        url: './download/inkmark_0.1.3_x86-setup.exe',   fileName: '...', size: '5.25 MiB', md5: '...', version: '0.1.3', available: true },
+  { id: 'x86',   label: 'x86（32 位）',        url: './download/inkmark_0.1.3_x86-setup.exe',   fileName: '...', size: '5.26 MiB', md5: '...', version: '0.1.3', available: true },
 ]
 ```
 
