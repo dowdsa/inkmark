@@ -310,7 +310,10 @@ function LineChart({ days, series, label }: { days: DayStat[]; series: ChartLine
   const bottom = 42
   const plotW = width - left - right
   const plotH = height - top - bottom
-  const max = Math.max(1, ...series.flatMap((item) => item.days.map((day) => day.count)))
+  const rawMax = Math.max(1, ...series.flatMap((item) => item.days.map((day) => day.count)))
+  // 纵轴只能画整数：取 2 段整数步长，避免刻度线在半格、标签却四舍五入成整数
+  const tickStep = Math.max(1, Math.ceil(rawMax / 2))
+  const max = tickStep * 2
   const step = days.length > 1 ? plotW / (days.length - 1) : 0
   const dateIndex = new Map(days.map((day, index) => [day.date, index]))
   const xFor = (index: number) => left + index * step
@@ -333,7 +336,7 @@ function LineChart({ days, series, label }: { days: DayStat[]; series: ChartLine
   const ticks = [0, 0.5, 1].map((ratio) => ({
     ratio,
     y: top + plotH - ratio * plotH,
-    label: Math.round(max * ratio),
+    label: Math.round(ratio * 2) * tickStep,
   }))
   return (
     <div className="admin-line-chart-wrap" ref={wrapRef} role="img" aria-label={label}>
