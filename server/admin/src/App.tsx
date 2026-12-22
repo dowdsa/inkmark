@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode, SubmitEvent } from 'react'
 
 const TOKEN_KEY = 'inkmark-admin-token'
@@ -151,7 +151,34 @@ function formatTime(value: string): string {
   return date.toLocaleString('zh-CN', { hour12: false })
 }
 
-type AdminIconName = 'home' | 'feedback' | 'logout' | 'refresh'
+/** 数字滚动：首次从 0 起，之后从旧值过渡到新值；减少动态时直接给终值 */
+function useCountUp(target: number, duration = 900): number {
+  const [value, setValue] = useState(0)
+  const shown = useRef(0)
+  useEffect(() => {
+    const from = shown.current
+    if (from === target) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      shown.current = target
+      setValue(target)
+      return
+    }
+    let frame = 0
+    const start = performance.now()
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - start) / duration)
+      const next = Math.round(from + (target - from) * (1 - (1 - progress) ** 3))
+      shown.current = next
+      setValue(next)
+      if (progress < 1) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [target, duration])
+  return value
+}
+
+type AdminIconName = 'home' | 'feedback' | 'logout' | 'refresh' | 'download' | 'eye' | 'inbox'
 
 const ADMIN_ICONS: Record<AdminIconName, ReactNode> = {
   home: (
@@ -175,6 +202,24 @@ const ADMIN_ICONS: Record<AdminIconName, ReactNode> = {
     <>
       <path d="M20 6v5h-5" />
       <path d="M18.5 15a7 7 0 1 1-.8-7.8L20 10" />
+    </>
+  ),
+  download: (
+    <>
+      <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5" />
+      <path d="M5 19h14" />
+    </>
+  ),
+  eye: (
+    <>
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+      <circle cx="12" cy="12" r="2.6" />
+    </>
+  ),
+  inbox: (
+    <>
+      <path d="M3 13.5 5.5 5h13L21 13.5V19H3z" />
+      <path d="M3 13.5h5l1 2.5h6l1-2.5h5" />
     </>
   ),
 }
@@ -273,7 +318,7 @@ function LineChart({ days, series, label }: { days: DayStat[]; series: ChartLine
         {lines.length === 1 && <path className={`admin-line-area ${lines[0].colorClass}`} d={lines[0].area} />}
         {lines.map((line) => (
           <g key={line.key}>
-            <path className={`admin-line-path ${line.colorClass}`} d={line.path} />
+            <path className={`admin-line-path ${line.colorClass}`} d={line.path} pathLength={1} />
             {line.points.map((point, index) => (
               <circle
                 key={point.date}
@@ -297,11 +342,32 @@ function LineChart({ days, series, label }: { days: DayStat[]; series: ChartLine
   )
 }
 
+/** 主视觉里的近 7 天走势：无坐标轴的迷你折线，高度由真实数据换算 */
+function Sparkline({ days, label }: { days: DayStat[]; label: string }) {
+  if (days.length < 2) return null
+  const width = 320
+  const height = 68
+  const max = Math.max(1, ...days.map((day) => day.count))
+  const step = width / (days.length - 1)
+  const points = days.map((day, index) => ({
+    x: index * step,
+    y: height - 4 - (day.count / max) * (height - 10),
+  }))
+  const line = points.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ')
+  return (
+    <svg className="admin-spark" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={label}>
+      <path className="admin-spark-area" d={`${line} L${width},${height} L0,${height} Z`} />
+      <path className="admin-spark-line" d={line} />
+    </svg>
+  )
+}
+
 function LoadingSkeleton({ variant }: { variant: 'stats' | 'feedback' }) {
   const stats = variant === 'stats'
   return (
     <div className={`admin-loading-${variant}`} role="status" aria-label={stats ? '正在加载统计' : '正在加载反馈'}>
-      {Array.from({ length: stats ? 4 : 3 }, (_, index) => (
+      {stats && <div className="admin-skeleton admin-skeleton-hero" />}
+      {Array.from({ length: stats ? 3 : 3 }, (_, index) => (
         <div className={`admin-skeleton ${stats ? 'admin-skeleton-stat' : 'admin-skeleton-feedback'}`} key={index}>
           <span className="admin-skeleton-line short" />
           <span className="admin-skeleton-line strong" />
@@ -333,6 +399,7 @@ export default function App() {
   const [statsLoading, setStatsLoading] = useState(false)
   const [statsError, setStatsError] = useState('')
   const [statsReloadKey, setStatsReloadKey] = useState(0)
+  const [pendingTotal, setPendingTotal] = useState<number | null>(null)
   const [items, setItems] = useState<FeedbackItem[]>([])
   const [total, setTotal] = useState(0)
   const [status, setStatus] = useState<'' | Status>('')
@@ -397,6 +464,14 @@ export default function App() {
       .finally(() => {
         if (!cancelled) setStatsLoading(false)
       })
+    // 待处理反馈是后台要动手的活，单独取一个总数放在概览页
+    apiRequest<FeedbackList>(token, '/api/admin/feedbacks?status=new&limit=1')
+      .then((data) => {
+        if (!cancelled) setPendingTotal(data.total)
+      })
+      .catch(() => {
+        if (!cancelled) setPendingTotal(null)
+      })
     return () => {
       cancelled = true
     }
@@ -434,6 +509,7 @@ export default function App() {
     setSection('home')
     setStats(null)
     setStatsError('')
+    setPendingTotal(null)
   }
 
   const handleLogout = async () => {
@@ -507,6 +583,13 @@ export default function App() {
 
   const page = Math.floor(offset / PAGE_SIZE) + 1
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+
+  const heroDownloads = useCountUp(stats?.downloads.total ?? 0)
+  const todayDownloads = useCountUp(stats?.downloads.today ?? 0)
+  const todayViews = useCountUp(stats?.pageviews.today ?? 0)
+  const weekDownloads = (stats?.downloads.days ?? []).reduce((sum, day) => sum + day.count, 0)
+  const platformRows = stats?.downloads.platforms ?? []
+  const platformSum = platformRows.reduce((sum, item) => sum + item.count, 0)
 
   return (
     <div className={`admin-frame${token ? ' logged-in' : ''}`}>
@@ -627,44 +710,88 @@ export default function App() {
             {statsLoading && !stats ? (
               <LoadingSkeleton variant="stats" />
             ) : stats ? (
-              <>
-                <div className="admin-stat-grid">
-                  <div className="admin-stat-card">
-                    <span>官网总浏览量</span>
-                    <strong>{stats.pageviews.total.toLocaleString('zh-CN')}</strong>
-                    <small>今日 {stats.pageviews.today.toLocaleString('zh-CN')}</small>
+              <div className="admin-dash">
+                <section className="admin-hero admin-reveal">
+                  <div className="admin-hero-top">
+                    <span className="admin-hero-label">应用总下载量</span>
+                    <span className="admin-hero-chip">近 7 天 {weekDownloads.toLocaleString('zh-CN')}</span>
                   </div>
-                  <div className="admin-stat-card">
-                    <span>今日浏览量</span>
-                    <strong>{stats.pageviews.today.toLocaleString('zh-CN')}</strong>
-                    <small>近 7 天折线趋势见下方</small>
-                  </div>
-                  <div className="admin-stat-card">
-                    <span>应用总下载量</span>
-                    <strong>{stats.downloads.total.toLocaleString('zh-CN')}</strong>
-                    <small>今日 {stats.downloads.today.toLocaleString('zh-CN')}</small>
-                  </div>
-                  <div className="admin-stat-card">
-                    <span>今日下载量</span>
-                    <strong>{stats.downloads.today.toLocaleString('zh-CN')}</strong>
+                  <strong className="admin-hero-value">{heroDownloads.toLocaleString('zh-CN')}</strong>
+                  <p className="admin-hero-sub">官网下载栏目累计点击次数</p>
+                  <Sparkline days={stats.downloads.days} label="近 7 天应用下载量走势" />
+                  <ul className="admin-hero-split">
+                    {platformRows.length > 0 ? (
+                      platformRows.map((item) => (
+                        <li key={item.platform}>
+                          <span className="name">
+                            <span className={`admin-legend-dot ${platformColorClass(item.platform)}`} />
+                            {PLATFORM_LABELS[item.platform] ?? item.platform}
+                          </span>
+                          <span className="track">
+                            <i style={{ width: `${platformSum > 0 ? (item.count / platformSum) * 100 : 0}%` }} />
+                          </span>
+                          <b>{item.count.toLocaleString('zh-CN')}</b>
+                        </li>
+                      ))
+                    ) : (
+                      <li className="empty">暂无下载记录</li>
+                    )}
+                  </ul>
+                </section>
+
+                <div className="admin-side">
+                  <div className="admin-tile admin-reveal" data-delay="1">
+                    <div className="admin-tile-top">
+                      <span className="admin-tile-icon">
+                        <AdminIcon name="download" />
+                      </span>
+                    </div>
+                    <span className="admin-tile-label">今日下载量</span>
+                    <strong>{todayDownloads.toLocaleString('zh-CN')}</strong>
                     <small>按安装包下载点击统计</small>
                   </div>
-                </div>
-                <section className="admin-chart-card">
-                  <div className="admin-chart-head">
-                    <h2>官网浏览量</h2>
-                    <span>近 7 天</span>
+                  <div className="admin-tile admin-reveal" data-delay="2">
+                    <div className="admin-tile-top">
+                      <span className="admin-tile-icon">
+                        <AdminIcon name="eye" />
+                      </span>
+                    </div>
+                    <span className="admin-tile-label">今日浏览量</span>
+                    <strong>{todayViews.toLocaleString('zh-CN')}</strong>
+                    <small>累计 {stats.pageviews.total.toLocaleString('zh-CN')} 次</small>
                   </div>
-                  <LineChart
-                    days={stats.pageviews.days}
-                    label="近 7 天官网浏览量折线图"
-                    series={[{ key: 'views', label: '官网浏览量', colorClass: 'views', days: stats.pageviews.days }]}
-                  />
-                </section>
-                <section className="admin-chart-card">
+                  <button
+                    type="button"
+                    className="admin-tile admin-tile-action admin-reveal"
+                    data-delay="3"
+                    onClick={() => {
+                      setStatus('new')
+                      setOffset(0)
+                      setSection('feedback')
+                    }}
+                  >
+                    <div className="admin-tile-top">
+                      <span className="admin-tile-icon">
+                        <AdminIcon name="inbox" />
+                      </span>
+                    </div>
+                    <span className="admin-tile-label">待处理反馈</span>
+                    <strong>{pendingTotal === null ? '—' : pendingTotal.toLocaleString('zh-CN')}</strong>
+                    <small>点击查看并处理</small>
+                  </button>
+                </div>
+
+                <section className="admin-chart-card admin-reveal" data-delay="1">
                   <div className="admin-chart-head">
                     <h2>应用下载量</h2>
-                    <span>近 7 天</span>
+                    <ul className="admin-chart-legend">
+                      {(stats.downloads.series ?? []).map((item) => (
+                        <li key={item.platform}>
+                          <span className={`admin-legend-dot ${platformColorClass(item.platform)}`} />
+                          {PLATFORM_LABELS[item.platform] ?? item.platform}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                   <LineChart
                     days={stats.downloads.days}
@@ -676,21 +803,19 @@ export default function App() {
                       days: item.days,
                     }))}
                   />
-                  <ul className="admin-platform-list">
-                    {stats.downloads.platforms.length > 0 ? (
-                      stats.downloads.platforms.map((item) => (
-                        <li key={item.platform}>
-                          <span className={`admin-legend-dot ${platformColorClass(item.platform)}`} />
-                          <span>{PLATFORM_LABELS[item.platform] ?? item.platform}</span>
-                          <b>{item.count.toLocaleString('zh-CN')}</b>
-                        </li>
-                      ))
-                    ) : (
-                      <li>暂无下载记录</li>
-                    )}
-                  </ul>
                 </section>
-              </>
+                <section className="admin-chart-card admin-reveal" data-delay="2">
+                  <div className="admin-chart-head">
+                    <h2>官网浏览量</h2>
+                    <span>近 7 天</span>
+                  </div>
+                  <LineChart
+                    days={stats.pageviews.days}
+                    label="近 7 天官网浏览量折线图"
+                    series={[{ key: 'views', label: '官网浏览量', colorClass: 'views', days: stats.pageviews.days }]}
+                  />
+                </section>
+              </div>
             ) : null}
           </div>
         ) : (
