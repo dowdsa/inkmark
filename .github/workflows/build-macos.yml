@@ -6,7 +6,8 @@ on:
 jobs:
   build:
     name: macOS ${{ matrix.arch }}
-    runs-on: macos-15
+    # macos-15 现在指向 arm64 runner，容量紧张时排队 15 分钟会被取消；用 x64 的 macos-15-intel 交叉编译两个架构
+    runs-on: macos-15-intel
     strategy:
       fail-fast: false
       matrix:
