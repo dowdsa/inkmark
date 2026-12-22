@@ -22,15 +22,21 @@ type AdminSessionStore interface {
 type RedisSessionStore struct {
 	client *redis.Client
 	ttl    time.Duration
+	prefix string
 }
 
 func NewRedisSessionStore(client *redis.Client, ttl time.Duration) *RedisSessionStore {
-	return &RedisSessionStore{client: client, ttl: ttl}
+	return NewRedisSessionStoreWithPrefix(client, ttl, "inkmark:admin:session:")
 }
 
-func adminSessionKey(token string) string {
+// 测试用自己的前缀，避免 DeleteAll 扫到并清掉线上管理员会话
+func NewRedisSessionStoreWithPrefix(client *redis.Client, ttl time.Duration, prefix string) *RedisSessionStore {
+	return &RedisSessionStore{client: client, ttl: ttl, prefix: prefix}
+}
+
+func (s *RedisSessionStore) sessionKey(token string) string {
 	sum := sha256.Sum256([]byte(token))
-	return "inkmark:admin:session:" + hex.EncodeToString(sum[:])
+	return s.prefix + hex.EncodeToString(sum[:])
 }
 
 func (s *RedisSessionStore) Create(ctx context.Context, username string) (string, time.Time, error) {
@@ -43,7 +49,7 @@ func (s *RedisSessionStore) Create(ctx context.Context, username string) (string
 		return "", time.Time{}, errors.New("生成会话 Token 失败")
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw)
-	if err := s.client.Set(ctx, adminSessionKey(token), username, s.ttl).Err(); err != nil {
+	if err := s.client.Set(ctx, s.sessionKey(token), username, s.ttl).Err(); err != nil {
 		return "", time.Time{}, err
 	}
 	return token, time.Now().UTC().Add(s.ttl), nil
@@ -53,7 +59,7 @@ func (s *RedisSessionStore) Validate(ctx context.Context, token string) (string,
 	if token == "" {
 		return "", false, nil
 	}
-	username, err := s.client.Get(ctx, adminSessionKey(token)).Result()
+	username, err := s.client.Get(ctx, s.sessionKey(token)).Result()
 	if errors.Is(err, redis.Nil) {
 		return "", false, nil
 	}
@@ -67,13 +73,13 @@ func (s *RedisSessionStore) Delete(ctx context.Context, token string) error {
 	if token == "" {
 		return nil
 	}
-	return s.client.Del(ctx, adminSessionKey(token)).Err()
+	return s.client.Del(ctx, s.sessionKey(token)).Err()
 }
 
 func (s *RedisSessionStore) DeleteAll(ctx context.Context) error {
 	var cursor uint64
 	for {
-		keys, next, err := s.client.Scan(ctx, cursor, "inkmark:admin:session:*", 100).Result()
+		keys, next, err := s.client.Scan(ctx, cursor, s.prefix+"*", 100).Result()
 		if err != nil {
 			return err
 		}

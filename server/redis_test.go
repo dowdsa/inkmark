@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -32,6 +33,12 @@ func openTestRedis(t *testing.T) *redis.Client {
 	return client
 }
 
+// 每个进程、每次运行用独立前缀：并发跑 go test 时不会互相看到对方的计数
+func uniquePrefix(t *testing.T, base string) string {
+	t.Helper()
+	return fmt.Sprintf("inkmark:test:%s:%d-%d:", base, os.Getpid(), time.Now().UnixNano())
+}
+
 func cleanupRedisPrefix(t *testing.T, client *redis.Client, prefix string) {
 	t.Helper()
 	ctx := context.Background()
@@ -53,7 +60,7 @@ func cleanupRedisPrefix(t *testing.T, client *redis.Client, prefix string) {
 
 func TestRedisLimiterAtomicWindow(t *testing.T) {
 	rdb := openTestRedis(t)
-	prefix := "inkmark:test:rl:" + strings.ReplaceAll(t.Name(), "/", "-") + ":"
+	prefix := uniquePrefix(t, "rl")
 	cleanupRedisPrefix(t, rdb, prefix)
 	t.Cleanup(func() { cleanupRedisPrefix(t, rdb, prefix) })
 
@@ -82,7 +89,7 @@ func TestRedisLimiterAtomicWindow(t *testing.T) {
 
 func TestRedisLimiterRepairsKeyWithoutTTL(t *testing.T) {
 	rdb := openTestRedis(t)
-	prefix := "inkmark:test:rl-repair:" + strings.ReplaceAll(t.Name(), "/", "-") + ":"
+	prefix := uniquePrefix(t, "rl-repair")
 	cleanupRedisPrefix(t, rdb, prefix)
 	t.Cleanup(func() { cleanupRedisPrefix(t, rdb, prefix) })
 
@@ -104,12 +111,11 @@ func TestRedisLimiterRepairsKeyWithoutTTL(t *testing.T) {
 
 func TestRedisSessionLifecycleAndDeleteAll(t *testing.T) {
 	rdb := openTestRedis(t)
-	store := NewRedisSessionStore(rdb, time.Hour)
+	prefix := uniquePrefix(t, "session")
+	t.Cleanup(func() { cleanupRedisPrefix(t, rdb, prefix) })
+
+	store := NewRedisSessionStoreWithPrefix(rdb, time.Hour, prefix)
 	ctx := context.Background()
-	t.Cleanup(func() {
-		// 只清理本测试创建的会话键；DeleteAll 在测试内验证。
-		cleanupRedisPrefix(t, rdb, "inkmark:test:session-placeholder:")
-	})
 
 	token, expiresAt, err := store.Create(ctx, "admin")
 	if err != nil || token == "" || expiresAt.Before(time.Now().UTC()) {
