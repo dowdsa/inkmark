@@ -122,10 +122,7 @@ fn move_encoding(old: &str, new: &str) {
             }
             if let Ok(rel) = Path::new(path).strip_prefix(old_path) {
                 if !rel.as_os_str().is_empty() {
-                    moved.push((
-                        new_path.join(rel).to_string_lossy().into_owned(),
-                        *enc,
-                    ));
+                    moved.push((new_path.join(rel).to_string_lossy().into_owned(), *enc));
                     return false;
                 }
             }
@@ -205,10 +202,7 @@ fn resolve_write_target(path: &str) -> PathBuf {
     }
     match fs::read_link(p) {
         Ok(link) if link.is_absolute() => link,
-        Ok(link) => p
-            .parent()
-            .map(|parent| parent.join(&link))
-            .unwrap_or(link),
+        Ok(link) => p.parent().map(|parent| parent.join(&link)).unwrap_or(link),
         Err(_) => p.to_path_buf(),
     }
 }
@@ -221,11 +215,7 @@ fn write_file(path: String, content: String) -> Result<u64, String> {
     let target = resolve_write_target(&path);
     let target_text = target.to_string_lossy().into_owned();
     let seq = TMP_SEQ.fetch_add(1, AtomicOrdering::Relaxed);
-    let tmp = format!(
-        "{target_text}.{}.{}.inkmark-tmp",
-        std::process::id(),
-        seq
-    );
+    let tmp = format!("{target_text}.{}.{}.inkmark-tmp", std::process::id(), seq);
     let bytes = encode_for_path(&path, &content);
     #[cfg(unix)]
     let original_permissions = fs::metadata(&target).ok().map(|meta| meta.permissions());
@@ -609,7 +599,7 @@ fn write_snapshot_file(file: &PathBuf, snap: &Snapshot) -> Result<(), String> {
         std::process::id(),
         seq
     ));
-	    let result = (|| -> Result<(), String> {
+    let result = (|| -> Result<(), String> {
         let mut tmp_file = fs::File::create(&tmp).map_err(|e| format!("写入快照失败: {e}"))?;
         tmp_file
             .write_all(&bytes)
@@ -1033,10 +1023,8 @@ mod tests {
     fn write_file_preserves_symlink_and_permissions() {
         use std::os::unix::fs::{symlink, PermissionsExt};
         let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "inkmark-symlink-{}-{seq}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("inkmark-symlink-{}-{seq}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let target = dir.join("real.md");
         let link = dir.join("link.md");
@@ -1044,11 +1032,7 @@ mod tests {
         fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
         symlink(&target, &link).unwrap();
 
-        write_file(
-            link.to_string_lossy().into_owned(),
-            "new content".into(),
-        )
-        .unwrap();
+        write_file(link.to_string_lossy().into_owned(), "new content".into()).unwrap();
         assert!(fs::symlink_metadata(&link)
             .unwrap()
             .file_type()
@@ -1064,7 +1048,8 @@ mod tests {
     #[test]
     fn encoding_cache_moves_descendants_on_folder_rename() {
         let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("inkmark-enc-dir-{}-{seq}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("inkmark-enc-dir-{}-{seq}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let child = dir.join("sub").join("note.md");
         fs::create_dir_all(child.parent().unwrap()).unwrap();
@@ -1083,7 +1068,11 @@ mod tests {
             new_dir.to_string_lossy().into_owned(),
         )
         .unwrap();
-        let new_child = new_dir.join("sub").join("note.md").to_string_lossy().into_owned();
+        let new_child = new_dir
+            .join("sub")
+            .join("note.md")
+            .to_string_lossy()
+            .into_owned();
         assert!(matches!(encoding_of(&new_child), TextEncoding::Gb18030));
         assert!(matches!(encoding_of(&old_child), TextEncoding::Utf8));
         let _ = fs::remove_dir_all(&new_dir);
@@ -1105,7 +1094,12 @@ mod tests {
         write_snapshot_file(&file, &snap).unwrap();
         assert_eq!(read_snapshot_file(&file).unwrap().content, "v1");
         let parent = file.parent().unwrap();
-        let prefix = format!("{}.{}.{}", file.file_name().unwrap().to_string_lossy(), std::process::id(), "");
+        let prefix = format!(
+            "{}.{}.{}",
+            file.file_name().unwrap().to_string_lossy(),
+            std::process::id(),
+            ""
+        );
         let leftovers: Vec<_> = fs::read_dir(parent)
             .unwrap()
             .flatten()
