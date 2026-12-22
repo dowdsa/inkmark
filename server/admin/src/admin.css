@@ -244,21 +244,13 @@ body:has(.admin-frame) { overflow-x: clip; }
   fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
   stroke-dasharray: 1; stroke-dashoffset: 1; animation: admin-draw 0.9s var(--ease) 0.1s both;
 }
-.admin-line-dot { fill: var(--admin-card); stroke: currentColor; stroke-width: 2; animation: admin-fade 0.4s var(--ease) 0.55s both; }
-.admin-line-dot.latest { fill: currentColor; }
 .admin-line-label { fill: var(--admin-ink-3); font-family: var(--mono); font-size: 10.5px; }
 .admin-line-path.views { stroke: var(--admin-ink-1); }
-.admin-line-dot.views { stroke: var(--admin-ink-1); }
-.admin-line-dot.views.latest { fill: var(--admin-ink-1); }
 .admin-line-area.views { fill: var(--admin-ink-1); fill-opacity: 0.06; }
-.admin-line-path.platform-windows, .admin-line-dot.platform-windows { stroke: var(--chart-windows); }
-.admin-line-dot.platform-windows.latest { fill: var(--chart-windows); }
-.admin-line-path.platform-macos, .admin-line-dot.platform-macos { stroke: var(--chart-macos); }
-.admin-line-dot.platform-macos.latest { fill: var(--chart-macos); }
-.admin-line-path.platform-linux, .admin-line-dot.platform-linux { stroke: var(--chart-linux); }
-.admin-line-dot.platform-linux.latest { fill: var(--chart-linux); }
-.admin-line-path.platform-other, .admin-line-dot.platform-other { stroke: var(--chart-other); }
-.admin-line-dot.platform-other.latest { fill: var(--chart-other); }
+.admin-line-path.platform-windows { stroke: var(--chart-windows); }
+.admin-line-path.platform-macos { stroke: var(--chart-macos); }
+.admin-line-path.platform-linux { stroke: var(--chart-linux); }
+.admin-line-path.platform-other { stroke: var(--chart-other); }
 
 /* 进场与图表动效：CSS only，全部配减少动态的终态 */
 .admin-reveal { animation: admin-rise 0.6s var(--ease) both; }
@@ -449,7 +441,7 @@ body:has(.admin-frame) { overflow-x: clip; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .admin-reveal, .admin-line-area, .admin-line-path, .admin-line-dot,
+  .admin-reveal, .admin-line-area, .admin-line-path,
   .admin-skeleton-line, .admin-skeleton-chart { animation: none; }
   .admin-line-path { stroke-dashoffset: 0; }
   .admin-tile-action:hover { transform: none; }

@@ -259,6 +259,37 @@ interface ChartLine {
   days: DayStat[]
 }
 
+interface ChartPoint {
+  date: string
+  count: number
+  x: number
+  y: number
+}
+
+// 曲线：单调三次样条，极值处切线归零、控制点限制在段内纵向区间，不会冲过零基线
+function smoothPath(points: ChartPoint[]): string {
+  if (points.length === 0) return ''
+  if (points.length === 1) return `M${points[0].x.toFixed(1)},${points[0].y.toFixed(1)}`
+  const slopes = points.slice(1).map((point, index) => (point.y - points[index].y) / ((point.x - points[index].x) || 1))
+  const tangents = points.map((_, index) => {
+    if (index === 0) return slopes[0]
+    if (index === points.length - 1) return slopes[slopes.length - 1]
+    return slopes[index - 1] * slopes[index] <= 0 ? 0 : (slopes[index - 1] + slopes[index]) / 2
+  })
+  let d = `M${points[0].x.toFixed(1)},${points[0].y.toFixed(1)}`
+  for (let index = 1; index < points.length; index++) {
+    const prev = points[index - 1]
+    const cur = points[index]
+    const low = Math.min(prev.y, cur.y)
+    const high = Math.max(prev.y, cur.y)
+    const dx = (cur.x - prev.x) / 3
+    const c1y = Math.min(high, Math.max(low, prev.y + tangents[index - 1] * dx))
+    const c2y = Math.min(high, Math.max(low, cur.y - tangents[index] * dx))
+    d += ` C${(prev.x + dx).toFixed(1)},${c1y.toFixed(1)} ${(cur.x - dx).toFixed(1)},${c2y.toFixed(1)} ${cur.x.toFixed(1)},${cur.y.toFixed(1)}`
+  }
+  return d
+}
+
 function LineChart({ days, series, label }: { days: DayStat[]; series: ChartLine[]; label: string }) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(700)
@@ -284,7 +315,7 @@ function LineChart({ days, series, label }: { days: DayStat[]; series: ChartLine
   const dateIndex = new Map(days.map((day, index) => [day.date, index]))
   const xFor = (index: number) => left + index * step
   const lines = series.map((item) => {
-    const points = item.days.map((day) => {
+    const points: ChartPoint[] = item.days.map((day) => {
       const index = dateIndex.get(day.date) ?? 0
       return {
         ...day,
@@ -292,8 +323,11 @@ function LineChart({ days, series, label }: { days: DayStat[]; series: ChartLine
         y: top + plotH - (day.count / max) * plotH,
       }
     })
-    const path = points.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ')
-    const area = `${path} L${(left + plotW).toFixed(1)},${(top + plotH).toFixed(1)} L${left},${(top + plotH).toFixed(1)} Z`
+    const path = smoothPath(points)
+    const baseline = (top + plotH).toFixed(1)
+    const area = points.length
+      ? `${path} L${points[points.length - 1].x.toFixed(1)},${baseline} L${points[0].x.toFixed(1)},${baseline} Z`
+      : ''
     return { ...item, points, path, area }
   })
   const ticks = [0, 0.5, 1].map((ratio) => ({
@@ -322,18 +356,9 @@ function LineChart({ days, series, label }: { days: DayStat[]; series: ChartLine
         {lines.length === 1 && <path className={`admin-line-area ${lines[0].colorClass}`} d={lines[0].area} />}
         {lines.map((line) => (
           <g key={line.key}>
-            <path className={`admin-line-path ${line.colorClass}`} d={line.path} pathLength={1} />
-            {line.points.map((point, index) => (
-              <circle
-                key={point.date}
-                className={`admin-line-dot ${line.colorClass}${index === line.points.length - 1 ? ' latest' : ''}`}
-                cx={point.x}
-                cy={point.y}
-                r={index === line.points.length - 1 ? 4.5 : 3}
-              >
-                <title>{`${line.label} ${point.date}：${point.count}`}</title>
-              </circle>
-            ))}
+            <path className={`admin-line-path ${line.colorClass}`} d={line.path} pathLength={1}>
+              <title>{line.label}</title>
+            </path>
           </g>
         ))}
         {days.map((day, index) => (
