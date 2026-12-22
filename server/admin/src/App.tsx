@@ -719,7 +719,7 @@ export default function App() {
             ) : stats ? (
               <>
                 <div className="admin-dash">
-                  <section className="admin-chart-card admin-reveal">
+                  <section className="admin-chart-card admin-chart-downloads admin-reveal">
                     <div className="admin-chart-head">
                       <h2>应用下载量</h2>
                       <ul className="admin-chart-legend">
@@ -742,7 +742,7 @@ export default function App() {
                       }))}
                     />
                   </section>
-                  <section className="admin-chart-card admin-reveal" data-delay="1">
+                  <section className="admin-chart-card admin-chart-views admin-reveal" data-delay="1">
                     <div className="admin-chart-head">
                       <h2>官网浏览量</h2>
                       <span>近 7 天</span>
@@ -756,7 +756,7 @@ export default function App() {
                 </div>
 
                 <div className="admin-side">
-                  <div className="admin-tile admin-reveal" data-delay="2">
+                  <div className="admin-tile admin-tile-downloads admin-reveal" data-delay="2">
                     <div className="admin-tile-top">
                       <span className="admin-tile-icon">
                         <AdminIcon name="download" />
@@ -766,7 +766,7 @@ export default function App() {
                     <strong>{todayDownloads.toLocaleString('zh-CN')}</strong>
                     <small>按安装包下载点击统计</small>
                   </div>
-                  <div className="admin-tile admin-reveal" data-delay="3">
+                  <div className="admin-tile admin-tile-views admin-reveal" data-delay="3">
                     <div className="admin-tile-top">
                       <span className="admin-tile-icon">
                         <AdminIcon name="eye" />
@@ -778,7 +778,7 @@ export default function App() {
                   </div>
                   <button
                     type="button"
-                    className="admin-tile admin-tile-action admin-reveal"
+                    className="admin-tile admin-tile-pending admin-tile-action admin-reveal"
                     data-delay="4"
                     onClick={() => {
                       setStatus('new')
@@ -852,7 +852,7 @@ export default function App() {
                   <article className="admin-card" key={item.id}>
                     <div className="admin-card-head">
                       <div className="admin-card-tags">
-                        <span className="admin-badge">{KIND_LABELS[item.kind as Kind] ?? item.kind}</span>
+                        <span className={`admin-badge kind-${item.kind}`}>{KIND_LABELS[item.kind as Kind] ?? item.kind}</span>
                         <span className={`admin-badge status-${item.status}`}>
                           {STATUS_LABELS[item.status as Status] ?? item.status}
                         </span>
