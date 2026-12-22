@@ -78,11 +78,11 @@ cd site/dist && python3 -m http.server 8080   # 预览生产构建
 
 ```ts
 export const RELEASE = {
-  version: '0.1.2',
+  version: '0.1.3',
   size: '5.46 MiB',
   md5: '<安装包的 MD5>',
-  url: './download/inkmark_0.1.2_x64-setup.exe',   // ← 或换成网盘/Release 直链
-  name: 'inkmark_0.1.2_x64-setup.exe',
+  url: './download/inkmark_0.1.3_x64-setup.exe',   // ← 或换成网盘/Release 直链
+  name: 'inkmark_0.1.3_x64-setup.exe',
 }
 ```
 
@@ -91,8 +91,8 @@ export const RELEASE = {
 ```ts
 variants: [
   { id: 'x64',   label: 'x64（64 位 · 推荐）', url: RELEASE.url, fileName: RELEASE.name, size: RELEASE.size, md5: RELEASE.md5, version: RELEASE.version, available: true },
-  { id: 'arm64', label: 'ARM64',              url: './download/inkmark_0.1.2_arm64-setup.exe', fileName: '...', size: '5.23 MiB', md5: '...', version: '0.1.2', available: true },
-  { id: 'x86',   label: 'x86（32 位）',        url: './download/inkmark_0.1.2_x86-setup.exe',   fileName: '...', size: '5.25 MiB', md5: '...', version: '0.1.2', available: true },
+  { id: 'arm64', label: 'ARM64',              url: './download/inkmark_0.1.3_arm64-setup.exe', fileName: '...', size: '5.23 MiB', md5: '...', version: '0.1.3', available: true },
+  { id: 'x86',   label: 'x86（32 位）',        url: './download/inkmark_0.1.3_x86-setup.exe',   fileName: '...', size: '5.25 MiB', md5: '...', version: '0.1.3', available: true },
 ]
 ```
 
@@ -105,17 +105,17 @@ Linux 与 macOS 同样用 `variants` 列出 AppImage/deb 与 Apple Silicon/Intel
   每次出包后同步更新 `version / size / md5 / url` 四处。
 - **挂外部**：`url` 换成完整直链（网盘/对象存储/Releases），就不用把二进制塞进仓库。
 
-出包后拿到 MD5：`md5sum site/public/download/inkmark_0.1.2_*-setup.exe`。
+出包后拿到 MD5：`md5sum site/public/download/inkmark_0.1.3_*-setup.exe`。
 
 ## 检查更新怎么接
 
 应用里的「检查更新」（启动 2 秒后静默一次 + 帮助菜单手动）读的就是 `site/public/latest.json`：
 
 ```json
-{ "version": "0.1.2", "url": "https://inkmark.lhaox.com/#download", "notes": "这一版改了什么" }
+{ "version": "0.1.3", "url": "https://inkmark.lhaox.com/#download", "notes": "这一版改了什么" }
 ```
 
-三个字段：`version` 逐段数值比（`0.1.2 > 0.1.1`，比当前版本不高就不提示）、`url` 是模态框「前往下载」打开的地址、
+三个字段：`version` 逐段数值比（`0.1.3 > 0.1.1`，比当前版本不高就不提示）、`url` 是模态框「前往下载」打开的地址、
 `notes` 可选。**`url` 必须是完整地址**——清单是应用直接读的，相对路径点了没地方去。
 
 官网域名为 `https://inkmark.lhaox.com`：`src/App.tsx` 的 `UPDATE_URL` 已指向 `https://inkmark.lhaox.com/latest.json`，

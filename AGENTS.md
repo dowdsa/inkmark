@@ -9,7 +9,7 @@
 对标 Typora 的自用桌面 Markdown 编辑器（WYSIWYG）。目标：编辑体验与 Typora 一致，中文 IME 与大文档性能超过 Typora。
 个人自用、无云端、无协作。**当前处于「功能补齐完成（含多标签页/快速打开/扩展语法/图表围栏/Pandoc 导入导出/官网/检查更新），待人工验收」状态**（2026-10-11）。
 
-- 版本 0.1.2；窗口 1200×800；identifier `com.lianhaoxiong.inkmark`
+- 版本 0.1.3；窗口 1200×800；identifier `com.lianhaoxiong.inkmark`
 - **项目以闭源形式公开提供，保留所有权利**；仓库里没有 LICENSE 文件
 - 远程：`git@gitee.com:lian-haoxiong/inkmark.git`（main）
 
