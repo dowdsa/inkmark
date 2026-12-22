@@ -2,7 +2,7 @@
 
 > 用法：每次升级 Milkdown / ProseMirror / CodeMirror / Tauri 版本后，按顺序跑一遍，勾掉通过项。
 > 「人工」项必须真人操作（IME、视觉、手感），Agent 代跑不了；「自动」项下面的命令能覆盖。
-> 最近一次更新：2026-12-21（全仓审计修复：保存/多标签/后端安全与测试）
+> 最近一次更新：2026-12-22（管理后台响应式与交互界面优化）
 
 ## 0. 每次都跑的机器检查
 
@@ -12,6 +12,7 @@ npx tsc --noEmit && npm run build   # 类型检查 + 前端构建
 source ~/.cargo/env && (cd src-tauri && cargo xwin check --target x86_64-pc-windows-msvc)   # 交叉编译目标能不能编过（ARM64/x86 加 --cross-compiler clang）
 npm test                             # 解析层单测（node 内置 runner；升级 remark 系依赖后必跑）
 npm run probe                        # 无头 Chromium 行为断言（需先 npm run dev）
+npm run admin:build                  # 管理后台类型检查与构建（改 Go 二进制前还要重新 go build）
 ```
 
 ## 1. 中文 IME（最高优先级，**必须人工**）
@@ -127,6 +128,14 @@ npm run probe                        # 无头 Chromium 行为断言（需先 npm
 - [x] Redis 限流 Lua 原子过期 + 无 TTL key 修复、管理会话撤销（`go test`，需 Redis）
 - [x] MySQL 统计读写集成（`INKMARK_TEST_MYSQL_DSN=... go test`，无库时自动跳过）
 - [x] 输入法组合回车不误触发（`test/ime.test.ts`）、setext/缩进标题与大纲（`test/outline.test.ts`）、Windows 路径大小写与文件夹路径替换（`test/path-separators.test.ts`）、图片路径重映射（`test/image-paths.test.ts`）
+
+## 3.6 官网管理后台（人工 / 浏览器回归）
+
+- [ ] 登录页在桌面和移动端居中，用户名/密码、登录错误、加载禁用和 Tab 顺序正常
+- [ ] 浅/深色下侧栏、统计卡、图表、反馈正文与辅助文字清晰；刷新和反馈状态更新正常
+- [ ] 320 / 390 / 768 / 1024 / 1920px：导航不裁切、正文无横向溢出；移动端统计双列、图表标签可读、筛选保持单行
+- [ ] 统计与反馈首次加载显示骨架屏；状态保存期间所有反馈操作禁用，完成后选中状态正确
+- [ ] 下载折线颜色与平台分布一致且只出现一份图例；退出登录清除会话并回到登录页
 
 ## 4. 大文档性能（人工 + 可选脚本）
 

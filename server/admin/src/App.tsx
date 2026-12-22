@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { SubmitEvent } from 'react'
+import type { ReactNode, SubmitEvent } from 'react'
 
 const TOKEN_KEY = 'inkmark-admin-token'
 const USER_KEY = 'inkmark-admin-user'
@@ -151,6 +151,53 @@ function formatTime(value: string): string {
   return date.toLocaleString('zh-CN', { hour12: false })
 }
 
+type AdminIconName = 'home' | 'feedback' | 'logout' | 'refresh'
+
+const ADMIN_ICONS: Record<AdminIconName, ReactNode> = {
+  home: (
+    <>
+      <path d="m3 11 9-8 9 8" />
+      <path d="M5 10v10h14V10M9 20v-6h6v6" />
+    </>
+  ),
+  feedback: (
+    <>
+      <path d="M20 15a3 3 0 0 1-3 3H8l-5 3V6a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3z" />
+      <path d="M8 8h8M8 12h5" />
+    </>
+  ),
+  logout: (
+    <>
+      <path d="M10 5H5v14h5M14 8l4 4-4 4M8 12h10" />
+    </>
+  ),
+  refresh: (
+    <>
+      <path d="M20 6v5h-5" />
+      <path d="M18.5 15a7 7 0 1 1-.8-7.8L20 10" />
+    </>
+  ),
+}
+
+function AdminIcon({ name }: { name: AdminIconName }) {
+  return (
+    <svg
+      className="admin-icon"
+      viewBox="0 0 24 24"
+      width="17"
+      height="17"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {ADMIN_ICONS[name]}
+    </svg>
+  )
+}
+
 function ThemeIcon() {
   return (
     <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -168,12 +215,19 @@ interface ChartLine {
 }
 
 function LineChart({ days, series, label }: { days: DayStat[]; series: ChartLine[]; label: string }) {
-  const width = 700
-  const height = 190
-  const left = 46
-  const right = 18
+  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 680px)').matches)
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 680px)')
+    const update = () => setCompact(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  const width = compact ? 360 : 700
+  const height = compact ? 210 : 200
+  const left = compact ? 34 : 46
+  const right = compact ? 14 : 18
   const top = 16
-  const bottom = 42
+  const bottom = compact ? 38 : 42
   const plotW = width - left - right
   const plotH = height - top - bottom
   const max = Math.max(1, ...series.flatMap((item) => item.days.map((day) => day.count)))
@@ -227,7 +281,9 @@ function LineChart({ days, series, label }: { days: DayStat[]; series: ChartLine
                 cx={point.x}
                 cy={point.y}
                 r={index === line.points.length - 1 ? 4.5 : 3}
-              />
+              >
+                <title>{`${line.label} ${point.date}：${point.count}`}</title>
+              </circle>
             ))}
           </g>
         ))}
@@ -237,15 +293,26 @@ function LineChart({ days, series, label }: { days: DayStat[]; series: ChartLine
           </text>
         ))}
       </svg>
-      {series.length > 1 && (
-        <ul className="admin-line-legend">
-          {series.map((item) => (
-            <li key={item.key}>
-              <span className={`admin-legend-dot ${item.colorClass}`} />
-              {item.label}
-            </li>
-          ))}
-        </ul>
+    </div>
+  )
+}
+
+function LoadingSkeleton({ variant }: { variant: 'stats' | 'feedback' }) {
+  const stats = variant === 'stats'
+  return (
+    <div className={`admin-loading-${variant}`} role="status" aria-label={stats ? '正在加载统计' : '正在加载反馈'}>
+      {Array.from({ length: stats ? 4 : 3 }, (_, index) => (
+        <div className={`admin-skeleton ${stats ? 'admin-skeleton-stat' : 'admin-skeleton-feedback'}`} key={index}>
+          <span className="admin-skeleton-line short" />
+          <span className="admin-skeleton-line strong" />
+          <span className="admin-skeleton-line" />
+        </div>
+      ))}
+      {stats && (
+        <>
+          <div className="admin-skeleton admin-skeleton-chart" />
+          <div className="admin-skeleton admin-skeleton-chart" />
+        </>
       )}
     </div>
   )
@@ -449,26 +516,36 @@ export default function App() {
             inkmark
             <span className="version-chip">管理后台</span>
           </a>
-          <nav>
+          <nav aria-label="后台导航">
             {token && (
               <>
                 <button
                   type="button"
                   className={`admin-top-btn${section === 'home' ? ' active' : ''}`}
+                  aria-current={section === 'home' ? 'page' : undefined}
                   onClick={() => setSection('home')}
                 >
+                  <AdminIcon name="home" />
                   首页
                 </button>
                 <button
                   type="button"
                   className={`admin-top-btn${section === 'feedback' ? ' active' : ''}`}
+                  aria-current={section === 'feedback' ? 'page' : undefined}
                   onClick={() => setSection('feedback')}
                 >
+                  <AdminIcon name="feedback" />
                   问题反馈
                 </button>
-                {username && <span className="admin-user">{username}</span>}
-                <button type="button" className="admin-top-btn" onClick={() => void handleLogout()}>
-                  退出登录
+                {username && (
+                  <div className="admin-user">
+                    <span>当前账号</span>
+                    <strong title={username}>{username}</strong>
+                  </div>
+                )}
+                <button type="button" className="admin-top-btn admin-logout" aria-label="退出登录" onClick={() => void handleLogout()}>
+                  <AdminIcon name="logout" />
+                  <span className="admin-logout-label">退出登录</span>
                 </button>
               </>
             )}
@@ -483,10 +560,9 @@ export default function App() {
         {!token ? (
           <div className="wrap admin-login-wrap">
             <div className="admin-login-card">
-              <span className="admin-eyebrow">ADMIN CONSOLE</span>
               <h1>管理后台</h1>
               <p className="admin-login-sub">使用管理后台账号密码登录，查看并处理官网反馈。</p>
-              <form className="admin-login-form" onSubmit={handleLogin}>
+              <form className="admin-login-form" aria-busy={loggingIn} onSubmit={handleLogin}>
                 <div className="admin-field">
                   <label htmlFor="admin-username">用户名</label>
                   <input
@@ -496,6 +572,7 @@ export default function App() {
                     onChange={(event) => setUsernameInput(event.target.value)}
                     autoComplete="username"
                     autoFocus
+                    disabled={loggingIn}
                     placeholder="用户名"
                   />
                 </div>
@@ -507,6 +584,7 @@ export default function App() {
                     value={passwordInput}
                     onChange={(event) => setPasswordInput(event.target.value)}
                     autoComplete="current-password"
+                    disabled={loggingIn}
                     placeholder="密码"
                   />
                 </div>
@@ -538,6 +616,7 @@ export default function App() {
                 disabled={statsLoading}
               >
                 {statsLoading ? '刷新中…' : '刷新'}
+                <AdminIcon name="refresh" />
               </button>
             </div>
             {statsError && (
@@ -546,7 +625,7 @@ export default function App() {
               </p>
             )}
             {statsLoading && !stats ? (
-              <div className="admin-empty">加载中…</div>
+              <LoadingSkeleton variant="stats" />
             ) : stats ? (
               <>
                 <div className="admin-stat-grid">
@@ -630,16 +709,16 @@ export default function App() {
                 disabled={loading}
               >
                 {loading ? '刷新中…' : '刷新'}
+                <AdminIcon name="refresh" />
               </button>
             </div>
 
-            <div className="admin-tabs" role="tablist" aria-label="按状态筛选">
+            <div className="admin-tabs" role="group" aria-label="按状态筛选">
               {FILTERS.map((filter) => (
                 <button
                   key={filter.value || 'all'}
                   type="button"
-                  role="tab"
-                  aria-selected={status === filter.value}
+                  aria-pressed={status === filter.value}
                   className={`admin-tab${status === filter.value ? ' active' : ''}`}
                   onClick={() => {
                     setStatus(filter.value)
@@ -658,7 +737,7 @@ export default function App() {
             )}
 
             {loading && items.length === 0 ? (
-              <div className="admin-empty">加载中…</div>
+              <LoadingSkeleton variant="feedback" />
             ) : items.length === 0 ? (
               <div className="admin-empty">暂无反馈</div>
             ) : (
@@ -706,13 +785,14 @@ export default function App() {
                       )}
                     </dl>
                     <div className="admin-card-foot">
-                      <div className="admin-status-actions" aria-label="修改处理状态">
+                      <span className="admin-status-label">{updatingId === item.id ? '正在保存状态…' : '处理状态'}</span>
+                      <div className="admin-status-actions" aria-label="修改处理状态" aria-busy={updatingId === item.id}>
                         {STATUS_ORDER.map((next) => (
                           <button
                             key={next}
                             type="button"
                             className={`admin-status-btn${item.status === next ? ' active' : ''}`}
-                            disabled={item.status === next || updatingId === item.id}
+                            disabled={item.status === next || updatingId !== null}
                             aria-pressed={item.status === next}
                             onClick={() => void updateStatus(item.id, next)}
                           >

@@ -74,7 +74,7 @@ site/                       官网（React 19 + TS + Vite 黑白柔和静态站�
 scripts/ui-probe/perf.cjs   打字延迟实测（npm run dev 后 node scripts/ui-probe/perf.cjs 30）
 server/                     官网反馈后端（Go 1.23 + MySQL + Redis，独立服务）：main.go/api.go/store.go/ratelimit.go +
                             admin.go（Go 托管 React 管理后台 /admin/，embed admin-dist）+ analytics.go（浏览/下载统计）+
-                            admin/ 管理后台源码（React+Vite，账号密码登录，首页概览统计；admin-dist 为构建产物）+
+                            admin/ 管理后台源码（React+Vite，账号密码登录，响应式概览统计/反馈管理与加载骨架；admin-dist 为构建产物）+
                             migrations/001_feedback.sql + Dockerfile + .env.example + README.md（POST /api/feedback 收反馈，
                             存 MySQL，Redis 按 IP 哈希限流；/api/admin/feedbacks 带 Bearer Token 查/改状态）
 site/feedback.html          官网问题反馈独立页入口（/feedback.html）
@@ -360,6 +360,9 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 43. **多标签/文件/快照**：所有标签操作经 `tabQueueRef` 串行化，`stashCurrent` 在 await 前捕获 live 状态；`Ctrl+W` 与菜单一致关当前标签；文件夹重命名/移动通过 `replacePathPrefix` 同步后代标签/stash/当前路径（Rust 编码缓存同步后代 key）；快照改为 3 秒空闲 + 连续编辑最多 8 秒节流写、写前 flush 最新正文；Rust `write_file` 解析符号链接并保留原权限，`write_snapshot_file` 改临时文件+rename，`export_pandoc` 写 stdin 失败也 `wait_with_output` 回收子进程。
 44. **输入法与界面细节**：QuickOpen/重命名/查找/链接/全局快捷键检测 `isComposing`（含 `keyCode===229`），输入法确认候选不再误触发动作；大纲 `parseHeadings` 拆到 `src/outline.ts` 并支持 setext 标题、0–3 前导空格与更严格围栏；`MarkdownEditor.getMarkdown` 序列化失败不再降级成旧 `contentRef`，由调用方报错；`samePath`/`isSameOrInside` 在 Windows 风格路径下不区分大小写。
 45. **部署与测试**：server README 补齐 `CREATE` 授权提示、`TRACK_RATE_LIMIT`/`STATS_TIMEZONE`、Nginx `/admin/` 反代与覆盖 XFF；Docker 镜像改为非 root；新增 Redis 限流/会话测试、MySQL 集成测试（环境变量门控）、`pageUrl` 多字节与 IP 伪造测试，以及 Node 的 outline/IME/图片路径单测；探针新增另存为失败路径不变、脏导入拒绝覆盖、待落盘图片失败不写盘与 HTML 图片内嵌断言（111 条）。
+
+**2026-12-22 管理后台界面优化**
+46. **保留黑白柔和风格的后台整改**：登录页垂直居中，桌面左侧导航补统一 SVG 图标，页头/卡片圆角与阴影收敛；统计与反馈加载改骨架屏，下载折线的颜色图例与平台分布合并去重；移动端统计卡保持双列、图表用紧凑 viewBox 防文字缩没、反馈筛选五等分单行、退出收起为图标；反馈状态保存期间所有操作禁用。已实测 320/390/768/1024/1920px、浅/深色、键盘 Tab 和完整登录/筛选/改状态/退出流程，无溢出或浏览器错误。
 
 ## 7. 已知未做（别当 bug）
 
