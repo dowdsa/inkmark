@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import type { LineEnding } from './lineEndings'
+import { dirname } from './paths'
 
 /**
  * 状态栏（度量参照 Typora 原版 window.html 的 footer.ty-footer + window.css，那份文件在只读参照目录里）：
  * height 28px、font-size 12px、border-top 1px solid #ddd。
- * 左 = 侧边栏开关（#outline-btn，圆形按钮）+ 仅源码模式显示的「退出源代码模式」；
+ * 左 = 侧边栏开关（#outline-btn，圆形按钮）+ 当前文件所在目录（点击打开）+ 仅源码模式显示的「退出源代码模式」；
  * 右 = 「N 词」+ 点击展开的统计面板（分钟／行／词／字符）。文案取自 Panel.json。
  */
 interface StatusbarProps {
   sidebarVisible: boolean
   onToggleSidebar: () => void
+  filePath: string | null
+  onOpenFolder: (dir: string) => void
   sourceMode: boolean
   onExitSource: () => void
   stats: { words: number; chars: number; lines: number }
@@ -27,6 +30,8 @@ function readMinutes(words: number): string {
 export function Statusbar({
   sidebarVisible,
   onToggleSidebar,
+  filePath,
+  onOpenFolder,
   sourceMode,
   onExitSource,
   stats,
@@ -37,6 +42,7 @@ export function Statusbar({
   const [panelOpen, setPanelOpen] = useState(false)
   const wordCountRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLUListElement>(null)
+  const folder = filePath ? dirname(filePath) : null
 
   // 点空白处或按 Esc 收起字数统计面板
   useEffect(() => {
@@ -75,6 +81,28 @@ export function Statusbar({
           </svg>
         </span>
       </div>
+      {folder && (
+        <div
+          className="footer-item footer-item-left"
+          id="footer-folder-location"
+          role="button"
+          tabIndex={0}
+          data-tip={`打开所在目录：${folder}`}
+          aria-label={`打开所在目录 ${folder}`}
+          onClick={() => onOpenFolder(folder)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              onOpenFolder(folder)
+            }
+          }}
+        >
+          <svg className="footer-folder-icon" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" aria-hidden="true">
+            <path d="M1.7 4.2c0-.6.4-1 1-1h3l1.4 1.5h5.2c.6 0 1 .4 1 1v5.6c0 .6-.4 1-1 1H2.7c-.6 0-1-.4-1-1V4.2Z" />
+          </svg>
+          <span className="footer-folder-path">{folder}</span>
+        </div>
+      )}
       {sourceMode && (
         <div
           className="footer-item footer-item-left footer-btn"

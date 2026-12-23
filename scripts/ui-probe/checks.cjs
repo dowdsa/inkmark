@@ -47,9 +47,31 @@ const { openApp, checker } = require('./harness.cjs')
       return !el || getComputedStyle(el).display === 'none'
     }))
 
+    c.ok('未保存文档不显示目录位置', !(await app.has('#footer-folder-location')))
+
     // ② 菜单事件 → 动作（id 清单见 src-tauri/src/menu.rs 的 mod id）
     await app.loadDemo()
     c.ok('打开文档：正文已渲染', (await page.evaluate(() => document.querySelector('#write')?.innerText.length ?? 0)) > 200)
+    c.ok('状态栏目录位置紧挨侧栏按钮并显示当前目录', await page.evaluate(() => {
+      const folder = document.querySelector('#footer-folder-location')
+      const btn = document.querySelector('#outline-btn-wrapper')
+      const fr = folder?.getBoundingClientRect()
+      const br = btn?.getBoundingClientRect()
+      return !!folder && folder.textContent?.trim() === '/tmp' &&
+        folder.getAttribute('data-tip')?.includes('/tmp') && !!fr && !!br &&
+        fr.left - br.right >= 0 && fr.left - br.right <= 8 && Math.abs(fr.top - br.top) < 2
+    }))
+    await page.evaluate(() => { window.__calls.length = 0 })
+    await page.click('#footer-folder-location')
+    await page.waitForTimeout(150)
+    c.ok('点击目录位置 → 调系统打开该目录', await page.evaluate(() =>
+      window.__calls.some((c) => c[0] === 'plugin:opener|open_path' && c[1]?.path === '/tmp')))
+    await page.evaluate(() => { window.__calls.length = 0 })
+    await page.focus('#footer-folder-location')
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(150)
+    c.ok('目录位置支持键盘 Enter 打开', await page.evaluate(() =>
+      window.__calls.some((c) => c[0] === 'plugin:opener|open_path' && c[1]?.path === '/tmp')))
     // ①aa 侧栏 tab 必须真的可见可点（不能被 .sidebar-content 盖住）
     c.ok('侧栏 文件/大纲/查找 tab 可见且可点', await page.evaluate(() => {
       const tabs = ['#info-panel-tab-file', '#info-panel-tab-outline', '#info-panel-tab-search']

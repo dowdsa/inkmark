@@ -64,7 +64,7 @@ sudo apt update && sudo apt install -y \
 - [x] Milkdown 样式打磨：接近 Typora 视觉（行距、标题层级、代码块、表格、引用）（2026-10-09）
 - [x] 源码模式（Ctrl+/）：CodeMirror 6 挂载与双向切换（切换重挂载保内容，光标按“文本片段互相查找”近似迁移；精确偏移映射仍留 M3+）（2026-10-09）
 - [x] 大纲面板：标题提取（跳过代码围栏）+ 点击定位（所见即所得滚到标题、源码模式落光标）+ 折叠（2026-10-09）
-- [x] 状态栏：字数（CJK+英文词）/字符/行数 + 模式指示（2026-10-09）
+- [x] 状态栏：字数（CJK+英文词）/字符/行数 + 模式指示（2026-10-09）；左下角侧栏开关旁显示当前文件所在目录，点击/Enter 在文件管理器打开（2026-12-23）
 - [x] 粘贴图片 → `./assets/` 落盘 + 相对路径插入（@milkdown/plugin-upload；未保存文档先暂存内存，首次保存后统一落盘，2026-10-09）
 - [x] 代码块高亮：CodeMirror 内编辑 + 语法高亮（@codemirror/language-data，143 种语言懒加载）。原计划的 previewOnly 预览面板实测会让代码块输入第一个字符就失去编辑态，已弃用，prism 与预览面板一并移除（2026-10-09）
 - [x] 任务列表勾选框：gfm 只解析出 `data-item-type="task"` / `checked` 属性、不渲染勾选框，改为 widget 装饰器插真 `<input type=checkbox>`（点击走事务，可撤销；key 带 checked 避免撤销后 DOM 变脏）（2026-10-09）
@@ -191,7 +191,7 @@ sudo apt update && sudo apt install -y \
   - 每次升级 Milkdown/ProseMirror 版本后跑一遍 IME 回归清单
   - 保存流程用「kill -9 模拟崩溃」验证 tmp+rename 原子性
 - 勾选式回归清单在 `docs/REGRESSION.md`，改完东西按它跑一遍
-- 机器能跑的：`cd src-tauri && cargo test`（22 个单测）+ `npx tsc --noEmit` + `npm run build` + `npm test`（32 条）+ `npm run probe`（113 条）
+- 机器能跑的：`cd src-tauri && cargo test`（22 个单测）+ `npx tsc --noEmit` + `npm run build` + `npm test`（32 条）+ `npm run probe`（117 条）
 
 ## 4. 风险与应对
 

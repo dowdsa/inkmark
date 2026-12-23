@@ -293,6 +293,15 @@ export default function App() {
   const dirty = content !== doc.savedContent || lineEnding !== savedLineEnding
   stateDirtyRef.current = dirty
   const fileName = doc.path ? basename(doc.path) : '未命名文档'
+  let recoveredLabel = ''
+  if (recovered) {
+    if (recovered.tabs && recovered.tabs.length > 1) {
+      recoveredLabel = `（${recovered.tabs.length} 个标签页）`
+    } else {
+      const recoveredPath = recovered.path ?? recovered.tabs?.[0]?.path ?? ''
+      if (recoveredPath) recoveredLabel = `（${basename(recoveredPath)}）`
+    }
+  }
 
   // 大文档性能：content 每键都变，而字数统计与大纲都是 O(文档长度)。
   // 用 useDeferredValue 把这两项降到低优先级渲染：键盘输入先更新，重算稍后跟上，
@@ -753,11 +762,11 @@ export default function App() {
       if (current == null || current === mtimeRef.current) return
       // 先 flush：去抖窗口里的输入必须算「本地有改动」，否则会被外部内容直接盖掉
       const md = await freshMarkdown()
-      if (!hasUnsavedChanges(md)) {
+      if (hasUnsavedChanges(md)) {
+        setConflict(true)
+      } else {
         // 本地没改动，直接跟进外部内容，不用问
         await loadDoc(path)
-      } else {
-        setConflict(true)
       }
     } catch (e) {
       showError(e)
@@ -1157,7 +1166,7 @@ export default function App() {
         const md = await importPandoc(format, src)
         const target = await saveFileDialog(
           undefined,
-          joinPath(dirname(src), basename(src).replace(/\.[^.]+$/, '') + '.md'),
+          joinPath(dirname(src), `${basename(src).replace(/\.[^.]+$/, '')}.md`),
         )
         if (!target) return
         const existing = tabsRef.current.find((t) => t.path != null && samePath(t.path, target))
@@ -1770,23 +1779,23 @@ export default function App() {
     setRecovered(null)
     if (!snap) return
     try {
-      const sourceTabs: SnapshotTab[] =
-        snap.tabs && snap.tabs.length > 0
-          ? snap.tabs
-          : snap.content != null
-            ? [
-                {
-                  path: snap.path ?? null,
-                  content: snap.content,
-                  savedContent: '',
-                  mtime: null,
-                  caret: null,
-                  images: [],
-                  lineEnding: 'lf',
-                  savedLineEnding: 'lf',
-                },
-              ]
-            : []
+      let sourceTabs: SnapshotTab[] = []
+      if (snap.tabs && snap.tabs.length > 0) {
+        sourceTabs = snap.tabs
+      } else if (snap.content != null) {
+        sourceTabs = [
+          {
+            path: snap.path ?? null,
+            content: snap.content,
+            savedContent: '',
+            mtime: null,
+            caret: null,
+            images: [],
+            lineEnding: 'lf',
+            savedLineEnding: 'lf',
+          },
+        ]
+      }
       if (sourceTabs.length === 0) return
       const restored: SnapshotTab[] = await Promise.all(
         sourceTabs.map(async (t) => {
@@ -2105,7 +2114,18 @@ export default function App() {
       )}
       <div className="typora-content">
         {error && (
-          <div className="errorbar" onClick={() => setError(null)}>
+          <div
+            className="errorbar"
+            role="button"
+            tabIndex={0}
+            onClick={() => setError(null)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                setError(null)
+              }
+            }}
+          >
             {error}（点击关闭）
           </div>
         )}
@@ -2144,6 +2164,8 @@ export default function App() {
       <Statusbar
         sidebarVisible={sidebarVisible}
         onToggleSidebar={() => setSidebarVisible((v) => !v)}
+        filePath={doc.path}
+        onOpenFolder={(dir) => void openPath(dir).catch(showError)}
         sourceMode={mode === 'source'}
         onExitSource={toggleMode}
         stats={stats}
@@ -2152,12 +2174,17 @@ export default function App() {
         onSetLineEnding={setDocLineEnding}
       />
       {dialog && (
-        <div className="modal-overlay" onMouseDown={() => setDialog(null)}>
-          {/* 面板里的按钮要点得动：阻止 mousedown 冒泡到遮罩，否则任何点击都会先把弹窗关掉 */}
-          <div className="modal panel-modal" onMouseDown={(e) => e.stopPropagation()}>
-            <span className="panel-modal-close" title="关闭" onClick={() => setDialog(null)}>
+        <div
+          className="modal-overlay"
+          role="presentation"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setDialog(null)
+          }}
+        >
+          <div className="modal panel-modal" role="dialog" aria-modal="true">
+            <button type="button" className="panel-modal-close" title="关闭" onClick={() => setDialog(null)}>
               ✕
-            </span>
+            </button>
             <div className="panel-modal-body">
               {dialog === 'prefs' && (
               <PrefsPanel
@@ -2189,7 +2216,9 @@ export default function App() {
                   <div className="pref-row-value">
                     <input
                       className="form-control"
-                      autoFocus
+                      ref={(el) => {
+                        if (el && document.activeElement !== el) el.focus()
+                      }}
                       placeholder="https://…"
                       value={linkUrl}
                       onChange={(e) => setLinkUrl(e.target.value)}
@@ -2244,9 +2273,9 @@ export default function App() {
         <div className="update-toast">正在检查更新…</div>
       )}
       {updateStatus === 'latest' && (
-        <div className="update-toast" onClick={() => setUpdateStatus('idle')}>
+        <button type="button" className="update-toast" onClick={() => setUpdateStatus('idle')}>
           已是最新版本（{version}）
-        </div>
+        </button>
       )}
 
       {pendingAction && (
@@ -2254,9 +2283,9 @@ export default function App() {
           <div className="modal">
             <p>是否保存对「{fileName}」的修改？</p>
             <div className="modal-buttons">
-              <button onClick={() => void handleModal(true)}>保存</button>
-              <button onClick={() => void handleModal(false)}>不保存</button>
-              <button className="modal-cancel" onClick={() => setPendingAction(null)}>
+              <button type="button" onClick={() => void handleModal(true)}>保存</button>
+              <button type="button" onClick={() => void handleModal(false)}>不保存</button>
+              <button type="button" className="modal-cancel" onClick={() => setPendingAction(null)}>
                 取消
               </button>
             </div>
@@ -2268,8 +2297,8 @@ export default function App() {
           <div className="modal">
             <p>「{fileName}」已被其他程序修改，要重新加载吗？</p>
             <div className="modal-buttons">
-              <button onClick={() => void reloadFromDisk()}>重新加载</button>
-              <button className="modal-cancel" onClick={() => void keepLocal()}>
+              <button type="button" onClick={() => void reloadFromDisk()}>重新加载</button>
+              <button type="button" className="modal-cancel" onClick={() => void keepLocal()}>
                 保留本地
               </button>
             </div>
@@ -2280,17 +2309,11 @@ export default function App() {
         <div className="modal-overlay">
           <div className="modal">
             <p>
-              检测到上次未保存的内容
-              {recovered.tabs && recovered.tabs.length > 1
-                ? `（${recovered.tabs.length} 个标签页）`
-                : recovered.path || recovered.tabs?.[0]?.path
-                  ? `（${basename(recovered.path ?? recovered.tabs?.[0]?.path ?? '')}）`
-                  : ''}
-              ，要恢复吗？
+              检测到上次未保存的内容{recoveredLabel}，要恢复吗？
             </p>
             <div className="modal-buttons">
-              <button onClick={() => void restoreSnapshot()}>恢复</button>
-              <button className="modal-cancel" onClick={discardSnapshot}>
+              <button type="button" onClick={() => void restoreSnapshot()}>恢复</button>
+              <button type="button" className="modal-cancel" onClick={discardSnapshot}>
                 丢弃
               </button>
             </div>

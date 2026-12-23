@@ -44,6 +44,8 @@ src/App.tsx                 唯一状态中枢：多标签文档/模式/侧栏/�
 src/Menubar.tsx             ← 已删除（HTML 菜单栏是过渡方案，现在用系统原生菜单）
 src/panels.tsx              偏好设置 / 关于 / 快捷键 / 许可 四个弹窗面板
 src/SearchPanel.tsx         #md-searchpanel（照抄 Typora 的 id/class）
+src/Statusbar.tsx           状态栏：左侧栏开关 + 当前文件目录（点击打开）+ 右字数统计/LF-CRLF 切换
+src/UpdateDialog.tsx        检查更新弹窗（分组日志、自适应宽高）
 src/QuickOpen.tsx           Ctrl+P 快速打开（模糊匹配 + 键盘导航）
 src/Tabbar.tsx              多标签条（多于一个标签才显示，同 Typora）
 src/search.ts               查找匹配规则（纯文本层，两种模式共用）
@@ -265,7 +267,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     **改样式必须改后面那一份**，改前面那份会被静默覆盖。
 17. **菜单 id 要四处手工对齐**：`src-tauri/src/menu.rs` 的 `mod id` ↔ `src/App.tsx` 的 `onMenu()` ↔
     `src/shortcuts.ts` 的 `EDITOR_KEYS` ↔ `src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键表（第四份是纯文案，最容易被忘）。
-18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **113 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
+18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **117 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
     `docs/REGRESSION.md` 与 `scripts/ui-probe/README.md` 已不再写条数，将来要写就用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）。
     **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：侧栏拖宽、缩放、自动保存计时、
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
@@ -338,7 +340,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     「优先相对路径」只在图片位于文档目录内时生效（`../` 开头仍复制进 assets/）。
 32. **其它审计修复**：侧栏顶层过滤用 `samePath`；文件夹搜索 250ms 去抖 + 丢弃过期结果；Windows 大小写改名允许；
     PDF 导出在源码模式禁用并提示；导出 HTML 图表渲染失败保留源码；删掉死代码（printDoc/zoomLevel/matchLine/未用 SVG）。
-33. **测试**：Rust 22 个单测（含编码写回、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 32 条（含路径 UNC/大小写、图片 title 规范化、NSIS 升级跳过卸载页）；探针 113 条（含图表开关关闭导出、待落盘图片跨标签页、更新弹窗分组日志与窄窗口）。
+33. **测试**：Rust 22 个单测（含编码写回、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 32 条（含路径 UNC/大小写、图片 title 规范化、NSIS 升级跳过卸载页）；探针 117 条（含图表开关关闭导出、待落盘图片跨标签页、更新弹窗分组日志与窄窗口、状态栏目录点击打开）。
 
 **2026-10-12 二次审计修复（pre-push / 探针 / cargo test 覆盖）**
 34. **本地图片真正能显示**：Markdown 图片保留相对 src，编辑器里经 `resolveImagePath` + `convertFileSrc` 按当前文档目录转 asset URL；启用 `assetProtocol`（scope `**`）。同时修了 remark 把无 title 图片解析成 `null`、Milkdown imageSchema 只收 string 导致整张图被丢掉的原生 bug（`normalizeImageTitles`）。
@@ -372,6 +374,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 50. **0.1.3 发布**：七平台安装包已出并接入官网（Windows x64/ARM64/x86、macOS arm64/x64、Linux AppImage/deb），MD5/大小见第 19 条，`site/public/download/` 只保留当前版。macOS workflow 改用 `macos-15-intel`（`macos-15` 现指向 arm64 runner，容量紧张时排队 15 分钟会被取消；x64 runner 交叉编译两个 target）。**macOS 大小写坑**：`src/outline.ts` 与 `src/Outline.tsx` 只差大小写，Linux 区分大小写能过，macOS 大小写不敏感文件系统直接 TS 编译报 TS1149，已把解析器改名 `src/headings.ts`；以后新增文件名别只靠大小写区分。
 51. **Windows 安装包支持原地升级（2026-12-22）**：Tauri 默认 NSIS 模板在检测到旧版本时会弹出卸载/重装页面（默认选项是卸载旧版）。现用自定义模板 `src-tauri/nsis/installer.nsi`（`bundle.windows.nsis.template` 指向它）：`PageReinstall` 在 `$R0 = 1` 且非 WiX 时直接 `Abort` 跳过页面，安装段直接覆盖旧版并更新注册表/卸载器，不调用旧卸载器；同版本维护页与降级逻辑保留，WiX 迁移仍走卸载。**升级 Tauri CLI 时要同步这个模板**（基于 Tauri CLI 2.12.1），`test/nsis-upgrade.test.ts` 锁住该行为。
 52. **更新弹窗改版（2026-12-23）**：从原来一行 `p` 放 notes 改成 `src/UpdateDialog.tsx` 结构化弹窗：日志按 `##` 分组、`- ` 列表渲染，notes 区域独立滚动，标题/按钮固定；宽度 `min(520px, 100%)`、最大高度 `min(680px, 100dvh - 48px)`（小视口 `@media (max-width: 520px)` 收紧内边距），按钮换行为主操作「前往下载」+ 次操作「稍后提醒 / 跳过此版本」；Esc/遮罩关闭、初始焦点在关闭按钮、Tab 焦点循环。`App.css` 里 `.modal button:first-child` 会误伤弹窗内按钮，弹窗按钮样式必须用 `.modal.update-dialog ...` 的更高优先级（注意 `.update-dialog` 与 `.modal` 是同一元素，不能写成 `.modal .update-dialog`）。探针新增窄窗口与分组日志断言。
+53. **状态栏当前文件目录（2026-12-23）**：`Statusbar.tsx` 左下角紧挨侧栏开关显示 `dirname(filePath)`（`#footer-folder-location`，无路径的未保存文档隐藏）；点击或 Enter/Space 调 `openPath(dir)` 在系统文件管理器打开目录；长路径尾部省略，悬停 `data-tip` 显示完整路径；源码模式 = 目录 + 退出按钮 + 右侧统计，窄屏随侧栏宽度限制路径宽度（极端窄时只留文件夹图标）。探针新增 4 条断言（隐藏/位置紧邻/点击/键盘打开）。
 
 ## 7. 已知未做（别当 bug）
 

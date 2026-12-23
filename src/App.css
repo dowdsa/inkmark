@@ -642,7 +642,11 @@ button {
   justify-content: center;
   width: 28px;
   height: 28px;
+  padding: 0;
+  border: 0;
   border-radius: 8px;
+  background: transparent;
+  color: inherit;
   cursor: pointer;
   opacity: 0.55;
   transition: background-color 0.16s ease, opacity 0.16s ease;
@@ -1413,6 +1417,7 @@ button {
   right: 16px;
   bottom: 42px;
   padding: 10px 18px;
+  font-family: inherit;
   font-size: 14px;
   color: var(--text);
   background: var(--bg);

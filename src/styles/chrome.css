@@ -412,6 +412,60 @@
   display: inline;
 }
 
+/* 左下角当前文件目录：紧挨侧栏按钮，点击在系统文件管理器中打开；长路径省略并悬停显示全路径 */
+#footer-folder-location {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  margin-left: 2px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--control-text-color);
+}
+
+#footer-folder-location .footer-folder-icon {
+  flex: none;
+  opacity: 0.78;
+}
+
+#footer-folder-location .footer-folder-path {
+  max-width: max(0px, min(340px, calc(100vw - 245px)));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.sidebar-open #footer-folder-location .footer-folder-path {
+  max-width: max(0px, min(340px, calc(100vw - var(--sidebar-width, 270px) - 245px)));
+}
+
+.typora-sourceview-on #footer-folder-location .footer-folder-path {
+  max-width: max(0px, min(340px, calc(100vw - 375px)));
+}
+
+.sidebar-open.typora-sourceview-on #footer-folder-location .footer-folder-path {
+  max-width: max(0px, min(340px, calc(100vw - var(--sidebar-width, 270px) - 375px)));
+}
+
+#footer-folder-location:hover,
+#footer-folder-location:focus-visible {
+  color: var(--text-color);
+  background: var(--item-hover-bg-color);
+  outline: none;
+}
+
+#footer-folder-location[data-tip]::after {
+  left: 0;
+  right: auto;
+  max-width: min(460px, calc(100vw - 34px));
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* 状态栏右下角：换行符切换按钮（在字数按钮左侧，独立于字数弹窗） */
 #footer-line-ending {
   margin-right: 10px;
