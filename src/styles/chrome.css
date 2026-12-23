@@ -466,8 +466,16 @@
   overflow-wrap: anywhere;
 }
 
-/* 状态栏右下角：换行符切换按钮（在字数按钮左侧，独立于字数弹窗） */
-#footer-line-ending {
+/* 状态栏右下角（从左到右）：字数统计、换行符（LF/CRLF）、字符集（最右，点击展开菜单）。
+   DOM 顺序相反是因为 float:right 先出现的贴最右。 */
+#footer-word-count {
+  margin-right: 10px;
+  padding: 0 8px;
+  border-radius: 6px;
+}
+
+#footer-line-ending,
+#footer-encoding {
   margin-right: 10px;
   padding: 0 8px;
   border-radius: 6px;
@@ -477,17 +485,49 @@
   color: var(--control-text-color);
 }
 
-#footer-word-count {
-  padding: 0 8px;
-  border-radius: 6px;
+#footer-encoding {
+  margin-right: 0;
 }
 
 #footer-line-ending:hover,
 #footer-line-ending:focus-visible,
-#footer-word-count:hover {
+#footer-encoding:hover,
+#footer-encoding:focus-visible,
+#footer-word-count:hover,
+#footer-word-count:focus-visible {
   color: var(--text-color);
   background: var(--item-hover-bg-color);
   outline: none;
+}
+
+/* 字符集切换菜单（从右下角在最右侧按钮上方展开） */
+#footer-encoding-info {
+  right: 4px;
+  bottom: 32px;
+  min-width: 184px;
+}
+
+#footer-encoding-info li > a {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 9px;
+}
+
+#footer-encoding-info li > a.select {
+  font-weight: 600;
+}
+
+.footer-encoding-check {
+  display: inline-flex;
+  justify-content: center;
+  width: 14px;
+  color: var(--primary-color, #2f6bc4);
+  font-size: 12px;
+}
+
+#footer-encoding-info li > a.select .footer-encoding-check::before {
+  content: '✓';
 }
 
 /* 状态栏按钮的自定义悬浮提示：向上弹出，不依赖浏览器原生 title 的下方气泡 */

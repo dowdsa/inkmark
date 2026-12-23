@@ -906,6 +906,43 @@ const { openApp, checker } = require('./harness.cjs')
       await tabImg.close()
     }
 
+    // ⑦c2 状态栏右下角：词 | 换行符 | 字符集（最右），切换字符集后保存按所选字符集写盘
+    const encApp = await openApp({ chromium })
+    try {
+      const ep = encApp.page
+      await encApp.loadDemo()
+      c.ok('右下角顺序：N 词 → 换行符 → 字符集（字符集在最右）', await ep.evaluate(() => {
+        const w = document.querySelector('#footer-word-count')?.getBoundingClientRect()
+        const e = document.querySelector('#footer-line-ending')?.getBoundingClientRect()
+        const c = document.querySelector('#footer-encoding')?.getBoundingClientRect()
+        return !!w && !!e && !!c && w.left < e.left && e.left < c.left &&
+          c.right <= window.innerWidth && c.right > window.innerWidth - 20
+      }))
+      await ep.click('#footer-encoding')
+      c.ok('字符集菜单列出三种编码且当前 UTF-8 选中', await ep.evaluate(() => {
+        const opts = [...document.querySelectorAll('#footer-encoding-info a')]
+        return opts.map((a) => a.textContent?.trim()).join('|') === 'UTF-8|UTF-8 BOM|GB18030（GBK）' &&
+          opts.find((a) => a.getAttribute('aria-checked') === 'true')?.textContent?.includes('UTF-8')
+      }))
+      await ep.click('#footer-encoding-info a:has-text("GB18030")')
+      c.ok('选择 GB18030 后按钮显示新字符集且菜单收起', await ep.evaluate(() =>
+        document.querySelector('#footer-encoding-label')?.textContent === 'GB18030' &&
+        !document.querySelector('#footer-encoding-info')))
+      await ep.evaluate(() => { window.__calls.length = 0 })
+      await encApp.menu('save')
+      c.ok('切换字符集后保存按 GB18030 写盘', await ep.evaluate(() => {
+        const call = [...window.__calls].reverse().find((x) => x[0] === 'write_file')
+        return call?.[1]?.encoding === 'gb18030'
+      }))
+      await ep.focus('#footer-encoding')
+      await ep.keyboard.press('Enter')
+      const encOpen = await encApp.has('#footer-encoding-info')
+      await ep.keyboard.press('Escape')
+      c.ok('字符集按钮支持 Enter 展开、Esc 收起', encOpen && !(await encApp.has('#footer-encoding-info')))
+    } finally {
+      await encApp.close()
+    }
+
     // ⑦d 检查更新弹窗：分组更新日志、键盘关闭、窄窗口不溢出
     const upd = await openApp({ chromium, viewport: { width: 640, height: 400 } })
     try {

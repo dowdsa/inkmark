@@ -22,7 +22,7 @@
 - 外部改动实时监听（Rust notify）：别的程序改了当前文件会立刻发现，本地干净就自动跟进、有改动就弹冲突
 - 粘贴图片落盘 `./assets/` 并插相对路径；「优先使用相对路径」偏好
 - 崩溃恢复（快照）、外部修改检测、自动保存（可配间隔）
-- 状态栏字数统计（含「选中部分」）、LF / CRLF 换行符切换，以及当前文件所在目录（点击在文件管理器中打开）
+- 状态栏字数统计（含「选中部分」）、LF / CRLF 换行符切换、字符集切换（UTF-8 / UTF-8 BOM / GB18030），以及当前文件所在目录（点击在文件管理器中打开）
 - 文件树（文件夹闭合/打开图标）、可折叠大纲点击跳转；浅色/深色柔和主题与跟随主题的语法高亮
 - 本地图片按文档目录显示；多标签崩溃快照、外部改动监听、自动保存
 
@@ -48,7 +48,7 @@ npm run probe              # 无头 Chromium 里的界面行为自查（条数�
 npm test                   # 解析层单测（node 内置 runner，零依赖）
 npm run license:check      # 许可红线：依赖许可 + 专有资源路径 + 版权文本
 npx tsc --noEmit           # 前端类型检查
-cd src-tauri && cargo test # 22 个在跑的 Rust 单测
+cd src-tauri && cargo test # 23 个在跑的 Rust 单测
 npm run build:win          # 交叉编译 Windows 三架构安装包（x64/ARM64/x86）→ 自动投递到 G:\
 npm run build:win:x64      # 只构建 x64
 npm run build:win:arm64    # 只构建 ARM64

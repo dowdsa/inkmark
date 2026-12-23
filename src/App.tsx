@@ -21,6 +21,7 @@ import {
   normalizeLineEndings,
   type LineEnding,
 } from './lineEndings'
+import { normalizeEncoding, type TextEncoding } from './encoding'
 import { QuickOpen } from './QuickOpen'
 import { Tabbar, type TabInfo } from './Tabbar'
 import { UpdateDialog } from './UpdateDialog'
@@ -138,6 +139,8 @@ interface StashEntry {
   images: PendingImage[]
   lineEnding: LineEnding
   savedLineEnding: LineEnding
+  encoding: TextEncoding
+  savedEncoding: TextEncoding
 }
 
 interface DocState {
@@ -162,6 +165,8 @@ export default function App() {
   const [content, setContent] = useState('')
   const [lineEnding, setLineEndingState] = useState<LineEnding>('lf')
   const [savedLineEnding, setSavedLineEnding] = useState<LineEnding>('lf')
+  const [encoding, setEncodingState] = useState<TextEncoding>('utf8')
+  const [savedEncoding, setSavedEncoding] = useState<TextEncoding>('utf8')
   const [editorKey, setEditorKey] = useState(0) // 打开/新建/切回所见即所得时重挂编辑器
   const [mode, setMode] = useState<Mode>('wysiwyg')
   const modeRef = useRef<Mode>('wysiwyg')
@@ -252,6 +257,8 @@ export default function App() {
   const pathRef = useRef<string | null>(null)
   const lineEndingRef = useRef<LineEnding>('lf')
   const savedLineEndingRef = useRef<LineEnding>('lf')
+  const encodingRef = useRef<TextEncoding>('utf8')
+  const savedEncodingRef = useRef<TextEncoding>('utf8')
   // 最近一次已知的文件 mtime（读进来/自己写完之后记录），用来判断是否被外部改过
   const mtimeRef = useRef<number | null>(null)
   const sourceRef = useRef<SourceEditorHandle>(null)
@@ -290,7 +297,10 @@ export default function App() {
     return `data:${item.mime || mimeFromName(item.name)};base64,${item.data}`
   }, [])
 
-  const dirty = content !== doc.savedContent || lineEnding !== savedLineEnding
+  const dirty =
+    content !== doc.savedContent ||
+    lineEnding !== savedLineEnding ||
+    encoding !== savedEncoding
   stateDirtyRef.current = dirty
   const fileName = doc.path ? basename(doc.path) : '未命名文档'
   let recoveredLabel = ''
@@ -383,7 +393,9 @@ export default function App() {
   /** 内容或行尾序列与已保存版本不同都算脏 */
   const hasUnsavedChanges = useCallback(
     (md: string) =>
-      md !== savedRef.current || lineEndingRef.current !== savedLineEndingRef.current,
+      md !== savedRef.current ||
+      lineEndingRef.current !== savedLineEndingRef.current ||
+      encodingRef.current !== savedEncodingRef.current,
     [],
   )
 
@@ -392,6 +404,13 @@ export default function App() {
     if (ending === lineEndingRef.current) return
     lineEndingRef.current = ending
     setLineEndingState(ending)
+  }, [])
+
+  /** 切换当前标签的字符集：保存时按所选字符集写盘，切换后与已保存字符集不同算脏 */
+  const setDocEncoding = useCallback((next: TextEncoding) => {
+    if (next === encodingRef.current) return
+    encodingRef.current = next
+    setEncodingState(next)
   }, [])
 
   /** 把内存里暂存的图片写进 doc目录/assets/，返回 原文件名→返回的相对路径；成功保存文档后再清空 pending */
@@ -428,10 +447,13 @@ export default function App() {
   const selfWriteAtRef = useRef(0)
 
   /** 写文档时用它代替 writeFile：打上「这是自己写的」时间戳，避免被误判成外部修改 */
-  const writeDocFile = useCallback(async (path: string, content: string): Promise<number> => {
-    selfWriteAtRef.current = Date.now()
-    return writeFile(path, content)
-  }, [])
+  const writeDocFile = useCallback(
+    async (path: string, content: string, encoding: TextEncoding) => {
+      selfWriteAtRef.current = Date.now()
+      return writeFile(path, content, encoding)
+    },
+    [],
+  )
 
   /** 换文档/保存后重新挂监听（Rust 侧同一时刻只监听一个文件，换文件即替换） */
   const rewatch = useCallback((path: string | null) => {
@@ -445,12 +467,21 @@ export default function App() {
         const ending = lineEndingRef.current
         const remap = await flushPendingImages(dirname(path))
         const finalMd = remapPendingImagePaths(md, remap)
-        const mtime = await writeDocFile(path, applyLineEnding(finalMd, ending))
+        const result = await writeDocFile(
+          path,
+          applyLineEnding(finalMd, ending),
+          encodingRef.current,
+        )
+        const actualEncoding = normalizeEncoding(result.encoding)
         pathRef.current = path
-        mtimeRef.current = mtime
+        mtimeRef.current = result.mtime
         savedRef.current = finalMd
         savedLineEndingRef.current = ending
         setSavedLineEnding(ending)
+        savedEncodingRef.current = actualEncoding
+        encodingRef.current = actualEncoding
+        setEncodingState(actualEncoding)
+        setSavedEncoding(actualEncoding)
         if (finalMd !== contentRef.current) {
           contentRef.current = finalMd
           setContent(finalMd)
@@ -537,13 +568,18 @@ export default function App() {
   const loadDoc = useCallback(
     async (path: string) => {
       try {
-        const { content: raw, mtime } = await readFile(path)
+        const { content: raw, mtime, encoding: rawEncoding } = await readFile(path)
         const ending = detectLineEnding(raw)
         const text = normalizeLineEndings(raw)
+        const loadedEncoding = normalizeEncoding(rawEncoding)
         lineEndingRef.current = ending
         savedLineEndingRef.current = ending
         setLineEndingState(ending)
         setSavedLineEnding(ending)
+        encodingRef.current = loadedEncoding
+        savedEncodingRef.current = loadedEncoding
+        setEncodingState(loadedEncoding)
+        setSavedEncoding(loadedEncoding)
         pendingImages.current = [] // 换文档，上一份未落盘的图片不跟过来
         caretRef.current = null
         mtimeRef.current = mtime
@@ -590,6 +626,10 @@ export default function App() {
     savedLineEndingRef.current = 'lf'
     setLineEndingState('lf')
     setSavedLineEnding('lf')
+    encodingRef.current = 'utf8'
+    savedEncodingRef.current = 'utf8'
+    setEncodingState('utf8')
+    setSavedEncoding('utf8')
     setContent('')
     expectBaselineRef.current = ''
     setDoc({ path: null, savedContent: '' })
@@ -829,6 +869,8 @@ export default function App() {
     const images = pendingImages.current.map((i) => ({ ...i }))
     const lineEnding = lineEndingRef.current
     const savedLineEnding = savedLineEndingRef.current
+    const encoding = encodingRef.current
+    const savedEncoding = savedEncodingRef.current
     const caret = currentCaret()
     const md = await freshMarkdown()
     stashRef.current.set(cur, {
@@ -840,11 +882,20 @@ export default function App() {
       images,
       lineEnding,
       savedLineEnding,
+      encoding,
+      savedEncoding,
     })
     setTabs((ts) =>
       ts.map((t) =>
         t.id === cur
-          ? { ...t, path, dirty: md !== savedContent || lineEnding !== savedLineEnding }
+          ? {
+              ...t,
+              path,
+              dirty:
+                md !== savedContent ||
+                lineEnding !== savedLineEnding ||
+                encoding !== savedEncoding,
+            }
           : t,
       ),
     )
@@ -872,6 +923,10 @@ export default function App() {
       savedLineEndingRef.current = stash.savedLineEnding
       setLineEndingState(stash.lineEnding)
       setSavedLineEnding(stash.savedLineEnding)
+      encodingRef.current = stash.encoding
+      savedEncodingRef.current = stash.savedEncoding
+      setEncodingState(stash.encoding)
+      setSavedEncoding(stash.savedEncoding)
       setContent(stash.content)
       // stash 内容已经是序列化文本，切回来不需要换基；否则 handleEditorReady 会把
       // savedContent 改成当前内容，未保存改动被误标为干净、快照也不会写
@@ -1611,6 +1666,8 @@ export default function App() {
             images: pendingImages.current.map((i) => ({ ...i })),
             lineEnding: lineEndingRef.current,
             savedLineEnding: savedLineEndingRef.current,
+            encoding: encodingRef.current,
+            savedEncoding: savedEncodingRef.current,
           })
         } else {
           const st = stashRef.current.get(tab.id)
@@ -1624,6 +1681,8 @@ export default function App() {
               images: st.images,
               lineEnding: st.lineEnding,
               savedLineEnding: st.savedLineEnding,
+              encoding: st.encoding,
+              savedEncoding: st.savedEncoding,
             })
           }
         }
@@ -1631,7 +1690,9 @@ export default function App() {
       const anyDirty = snapTabs.some(
         (t) =>
           t.content !== t.savedContent ||
-          (t.lineEnding ?? 'lf') !== (t.savedLineEnding ?? 'lf'),
+          (t.lineEnding ?? 'lf') !== (t.savedLineEnding ?? 'lf') ||
+          normalizeEncoding(t.encoding ?? t.savedEncoding) !==
+            normalizeEncoding(t.savedEncoding),
       )
       if (anyDirty) {
         const active = Math.max(0, tabsRef.current.findIndex((t) => t.id === activeIdRef.current))
@@ -1793,6 +1854,8 @@ export default function App() {
             images: [],
             lineEnding: 'lf',
             savedLineEnding: 'lf',
+            encoding: 'utf8',
+            savedEncoding: 'utf8',
           },
         ]
       }
@@ -1803,6 +1866,8 @@ export default function App() {
           let mtime = t.mtime ?? null
           let ending = t.lineEnding ?? detectLineEnding(saved)
           let savedEnding = t.savedLineEnding ?? ending
+          let encoding = normalizeEncoding(t.encoding ?? t.savedEncoding)
+          let savedEncoding = normalizeEncoding(t.savedEncoding ?? t.encoding)
           const path = t.path ?? null
           if (path) {
             try {
@@ -1811,6 +1876,8 @@ export default function App() {
               mtime = f.mtime
               savedEnding = detectLineEnding(f.content)
               ending = t.lineEnding ?? savedEnding
+              savedEncoding = normalizeEncoding(f.encoding)
+              if (t.encoding == null) encoding = savedEncoding
             } catch {
               saved = '' // 原文件没了，就当全新内容
             }
@@ -1831,6 +1898,8 @@ export default function App() {
             images,
             lineEnding: ending,
             savedLineEnding: savedEnding,
+            encoding,
+            savedEncoding,
           }
         }),
       )
@@ -1839,7 +1908,10 @@ export default function App() {
       const nextTabs: TabInfo[] = restored.map((t, i) => ({
         id: i,
         path: t.path,
-        dirty: t.content !== t.savedContent || (t.lineEnding ?? 'lf') !== (t.savedLineEnding ?? 'lf'),
+        dirty:
+          t.content !== t.savedContent ||
+          (t.lineEnding ?? 'lf') !== (t.savedLineEnding ?? 'lf') ||
+          normalizeEncoding(t.encoding) !== normalizeEncoding(t.savedEncoding),
       }))
       stashRef.current.clear()
       restored.forEach((t, i) => {
@@ -1853,6 +1925,8 @@ export default function App() {
           images: t.images,
           lineEnding: t.lineEnding ?? 'lf',
           savedLineEnding: t.savedLineEnding ?? t.lineEnding ?? 'lf',
+          encoding: normalizeEncoding(t.encoding),
+          savedEncoding: normalizeEncoding(t.savedEncoding),
         })
       })
       activeIdRef.current = activeIdx
@@ -1869,6 +1943,10 @@ export default function App() {
       savedLineEndingRef.current = activeTab.savedLineEnding ?? activeTab.lineEnding ?? 'lf'
       setLineEndingState(lineEndingRef.current)
       setSavedLineEnding(savedLineEndingRef.current)
+      encodingRef.current = normalizeEncoding(activeTab.encoding)
+      savedEncodingRef.current = normalizeEncoding(activeTab.savedEncoding)
+      setEncodingState(encodingRef.current)
+      setSavedEncoding(savedEncodingRef.current)
       setContent(activeTab.content)
       setDoc({ path: activeTab.path, savedContent: activeTab.savedContent })
       setSelText('')
@@ -2172,6 +2250,8 @@ export default function App() {
         selection={selStats}
         lineEnding={lineEnding}
         onSetLineEnding={setDocLineEnding}
+        encoding={encoding}
+        onSetEncoding={setDocEncoding}
       />
       {dialog && (
         <div

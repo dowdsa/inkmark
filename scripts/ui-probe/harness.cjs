@@ -51,7 +51,9 @@ window.__TAURI_INTERNALS__ = {
     if (cmd === 'write_file') {
       if (window.__failWritePath === args.path) throw new Error('模拟写入失败');
       window.__files[args.path] = args.content;
-      return 1;
+      window.__encodings = window.__encodings || {};
+      if (args.encoding) window.__encodings[args.path] = args.encoding;
+      return { mtime: 1, encoding: window.__encodings[args.path] || 'utf8' };
     }
     if (cmd === 'save_image') {
       if (window.__failSaveImage) throw new Error('模拟图片写入失败');
@@ -59,7 +61,10 @@ window.__TAURI_INTERNALS__ = {
     }
     if (cmd === 'read_file') {
       const written = window.__files[args.path];
-      return written != null ? { content: written, mtime: 1 } : { content: ${demo}, mtime: 1 };
+      const encoding = (window.__encodings && window.__encodings[args.path]) || 'utf8';
+      return written != null
+        ? { content: written, mtime: 1, encoding }
+        : { content: ${demo}, mtime: 1, encoding };
     }
     if (cmd === 'stat_mtime') return window.__mtime ?? null;   // 外部改动检查用，测试里可改
     if (cmd === 'import_pandoc') return '# 导入的文档\\n\\n这是 Pandoc 转换结果。';

@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import type { LineEnding } from './lineEndings'
 import { dirname } from './paths'
+import { ENCODINGS, encodingLabel, type TextEncoding } from './encoding'
 
 /**
  * 状态栏（度量参照 Typora 原版 window.html 的 footer.ty-footer + window.css，那份文件在只读参照目录里）：
  * height 28px、font-size 12px、border-top 1px solid #ddd。
  * 左 = 侧边栏开关（#outline-btn，圆形按钮）+ 当前文件所在目录（点击打开）+ 仅源码模式显示的「退出源代码模式」；
- * 右 = 「N 词」+ 点击展开的统计面板（分钟／行／词／字符）。文案取自 Panel.json。
+ * 右 = 从左到右「N 词」、换行符（LF/CRLF）、字符集（UTF-8/UTF-8 BOM/GB18030，点击展开菜单）；
+ * 「N 词」点击展开统计面板（分钟／行／词／字符）。文案取自 Panel.json。
  */
 interface StatusbarProps {
   sidebarVisible: boolean
@@ -20,6 +22,8 @@ interface StatusbarProps {
   selection: { words: number; chars: number } | null
   lineEnding: LineEnding
   onSetLineEnding: (ending: LineEnding) => void
+  encoding: TextEncoding
+  onSetEncoding: (encoding: TextEncoding) => void
 }
 
 /** Typora 的阅读时间：1 分钟起步，按每分钟约 200 词粗估（精确口径待对 frame.js） */
@@ -38,22 +42,42 @@ export function Statusbar({
   selection,
   lineEnding,
   onSetLineEnding,
+  encoding,
+  onSetEncoding,
 }: StatusbarProps) {
   const [panelOpen, setPanelOpen] = useState(false)
+  const [encodingOpen, setEncodingOpen] = useState(false)
   const wordCountRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLUListElement>(null)
+  const encodingBtnRef = useRef<HTMLDivElement>(null)
+  const encodingMenuRef = useRef<HTMLUListElement>(null)
   const folder = filePath ? dirname(filePath) : null
 
-  // 点空白处或按 Esc 收起字数统计面板
+  // 点空白处或按 Esc 收起字数统计面板 / 字符集菜单
   useEffect(() => {
-    if (!panelOpen) return
+    if (!panelOpen && !encodingOpen) return
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as Node
-      if (wordCountRef.current?.contains(target) || panelRef.current?.contains(target)) return
-      setPanelOpen(false)
+      if (
+        panelOpen &&
+        !wordCountRef.current?.contains(target) &&
+        !panelRef.current?.contains(target)
+      ) {
+        setPanelOpen(false)
+      }
+      if (
+        encodingOpen &&
+        !encodingBtnRef.current?.contains(target) &&
+        !encodingMenuRef.current?.contains(target)
+      ) {
+        setEncodingOpen(false)
+      }
     }
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPanelOpen(false)
+      if (e.key === 'Escape') {
+        setPanelOpen(false)
+        setEncodingOpen(false)
+      }
     }
     document.addEventListener('mousedown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
@@ -61,7 +85,7 @@ export function Statusbar({
       document.removeEventListener('mousedown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [panelOpen])
+  }, [panelOpen, encodingOpen])
 
   return (
     <footer className="ty-footer stopselect" id="ty-footer">
@@ -117,15 +141,28 @@ export function Statusbar({
         </div>
       )}
       <div
-        ref={wordCountRef}
+        ref={encodingBtnRef}
         className="footer-item footer-item-right"
-        id="footer-word-count"
-        data-tip="字数统计"
-        onClick={() => setPanelOpen((v) => !v)}
+        id="footer-encoding"
+        role="button"
+        tabIndex={0}
+        aria-haspopup="menu"
+        aria-expanded={encodingOpen}
+        data-tip={encodingOpen ? undefined : `字符集：${encodingLabel(encoding)}（保存时生效，点击切换）`}
+        aria-label={`字符集 ${encodingLabel(encoding)}`}
+        onClick={() => {
+          setEncodingOpen((v) => !v)
+          setPanelOpen(false)
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            setEncodingOpen((v) => !v)
+            setPanelOpen(false)
+          }
+        }}
       >
-        <span id="footer-word-count-label">
-          {selection ? `选中 ${selection.words} 词` : `${stats.words} 词`}
-        </span>
+        <span id="footer-encoding-label">{encodingLabel(encoding)}</span>
       </div>
       <div
         className="footer-item footer-item-right"
@@ -144,6 +181,66 @@ export function Statusbar({
       >
         <span id="footer-line-ending-label">{lineEnding === 'crlf' ? 'CRLF' : 'LF'}</span>
       </div>
+      <div
+        ref={wordCountRef}
+        className="footer-item footer-item-right"
+        id="footer-word-count"
+        role="button"
+        tabIndex={0}
+        data-tip="字数统计"
+        onClick={() => {
+          setPanelOpen((v) => !v)
+          setEncodingOpen(false)
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            setPanelOpen((v) => !v)
+            setEncodingOpen(false)
+          }
+        }}
+      >
+        <span id="footer-word-count-label">
+          {selection ? `选中 ${selection.words} 词` : `${stats.words} 词`}
+        </span>
+      </div>
+      {encodingOpen && (
+        <ul
+          ref={encodingMenuRef}
+          id="footer-encoding-info"
+          className="dropdown-menu"
+          role="menu"
+          aria-label="字符集"
+        >
+          <li className="menuitem-group-label" role="presentation">
+            字符集（保存时生效）
+          </li>
+          {ENCODINGS.map((item) => (
+            <li key={item.id} role="none">
+              <a
+                role="menuitemradio"
+                aria-checked={item.id === encoding}
+                tabIndex={0}
+                className={item.id === encoding ? 'select' : ''}
+                onClick={() => {
+                  onSetEncoding(item.id)
+                  setEncodingOpen(false)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    onSetEncoding(item.id)
+                    setEncodingOpen(false)
+                  }
+                }}
+              >
+                <span className="footer-encoding-check" aria-hidden="true" />
+                <span>{item.menuLabel}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
       {panelOpen && (
         <ul ref={panelRef} id="footer-word-count-info" className="dropdown-menu">
           <li>

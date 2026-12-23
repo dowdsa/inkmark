@@ -44,7 +44,7 @@ src/App.tsx                 唯一状态中枢：多标签文档/模式/侧栏/�
 src/Menubar.tsx             ← 已删除（HTML 菜单栏是过渡方案，现在用系统原生菜单）
 src/panels.tsx              偏好设置 / 关于 / 快捷键 / 许可 四个弹窗面板
 src/SearchPanel.tsx         #md-searchpanel（照抄 Typora 的 id/class）
-src/Statusbar.tsx           状态栏：左侧栏开关 + 当前文件目录（点击打开）+ 右字数统计/LF-CRLF 切换
+src/Statusbar.tsx           状态栏：左侧栏开关 + 当前文件目录（点击打开）+ 右字数统计/LF-CRLF/字符集切换
 src/UpdateDialog.tsx        检查更新弹窗（分组日志、自适应宽高）
 src/QuickOpen.tsx           Ctrl+P 快速打开（模糊匹配 + 键盘导航）
 src/Tabbar.tsx              多标签条（多于一个标签才显示，同 Typora）
@@ -69,7 +69,7 @@ src/types/                     本地 d.ts 覆盖（micromark-extension-mark / m
 src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要同步这里
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
 src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导入导出
-                            / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）+ 在跑的 22 个单测
+                            / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）+ 字符集读写 + 在跑的 23 个单测
 site/                       官网（React 19 + TS + Vite 黑白柔和静态站，不展示截图/录屏，闭源无仓库入口，三平台下载栏目 + Windows x64/ARM64/x86 + macOS arm64/x64 DMG + Linux AppImage/deb + 独立更新日志页 /changelog.html；SEO/GEO 预渲染 + JSON-LD + FAQ + robots/sitemap/llms.txt）：src/ 页面源码 + public/ 资源与 latest.json + dist/ 构建产物（npm run site:build）
                             + 分享图 + download/ 安装包
                             + 部署说明与待办清单（site/README.md）
@@ -109,7 +109,7 @@ npm test                          # 单测（node 内置 runner，零依赖；�
 npm run site:check                # 官网发布数据一致性检查（-- --deploy 加查部署前必须改的三处）
 npm run license:check             # 许可红线机器检查（依赖许可 + 专有资源路径/版权文本），pre-push 会自动跑
 npm run hooks:install             # 装 git 钩子（环境重置后要重跑一次；--force 才覆盖已有钩子）
-cd src-tauri && cargo test        # 22 个在跑的 Rust 单测
+cd src-tauri && cargo test        # 23 个在跑的 Rust 单测
 cd server && go test ./...       # 官网反馈后端单测（Go 1.23+，MySQL/Redis；联调见 server/README.md）
 npm run admin:build              # 构建 Go 托管的管理后台（/admin/，生成 server/admin-dist 后重新 go build）
 npm run tauri dev                 # 完整桌面端（需要 cargo 在 PATH：source ~/.cargo/env）
@@ -245,7 +245,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 
 **C. 工程性问题（不影响功能，但会骗人）**
 11. ~~**`read_dir_tree_shows_dirs_first_and_filters_unsupported` 少了 `#[test]`**~~ **已修（2026-10-12）**：
-    补上 `#[test]` 后它在跑（现在共 22 个 Rust 单测），目录树排序/过滤真正被验证了。
+    补上 `#[test]` 后它在跑（现在共 23 个 Rust 单测），目录树排序/过滤真正被验证了。
 12. **`remarkSyntax` 的 GFM 单波浪线补丁依赖 micromark 扩展的内部形状**（`syntaxRemark.ts` 里整体替换
     `text[126]` 数组槽位）：升级 `micromark-extension-gfm` 可能**静默失效**，失效后 `~2~` 会被保存成 `~~2~~`。
     **已有单测兜底**（`npm test` 的两条断言：`~2~` 必须是 text、`~~x~~` 必须仍是 delete）—— 升级依赖后跑 npm test。
@@ -267,7 +267,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     **改样式必须改后面那一份**，改前面那份会被静默覆盖。
 17. **菜单 id 要四处手工对齐**：`src-tauri/src/menu.rs` 的 `mod id` ↔ `src/App.tsx` 的 `onMenu()` ↔
     `src/shortcuts.ts` 的 `EDITOR_KEYS` ↔ `src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键表（第四份是纯文案，最容易被忘）。
-18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **117 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
+18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **122 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
     `docs/REGRESSION.md` 与 `scripts/ui-probe/README.md` 已不再写条数，将来要写就用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）。
     **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：侧栏拖宽、缩放、自动保存计时、
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
@@ -340,7 +340,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     「优先相对路径」只在图片位于文档目录内时生效（`../` 开头仍复制进 assets/）。
 32. **其它审计修复**：侧栏顶层过滤用 `samePath`；文件夹搜索 250ms 去抖 + 丢弃过期结果；Windows 大小写改名允许；
     PDF 导出在源码模式禁用并提示；导出 HTML 图表渲染失败保留源码；删掉死代码（printDoc/zoomLevel/matchLine/未用 SVG）。
-33. **测试**：Rust 22 个单测（含编码写回、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 32 条（含路径 UNC/大小写、图片 title 规范化、NSIS 升级跳过卸载页）；探针 117 条（含图表开关关闭导出、待落盘图片跨标签页、更新弹窗分组日志与窄窗口、状态栏目录点击打开）。
+33. **测试**：Rust 23 个单测（含编码写回、显式字符集与缓存迁移、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 32 条（含路径 UNC/大小写、图片 title 规范化、NSIS 升级跳过卸载页）；探针 122 条（含图表开关关闭导出、待落盘图片跨标签页、更新弹窗分组日志与窄窗口、状态栏目录打开与字符集切换）。
 
 **2026-10-12 二次审计修复（pre-push / 探针 / cargo test 覆盖）**
 34. **本地图片真正能显示**：Markdown 图片保留相对 src，编辑器里经 `resolveImagePath` + `convertFileSrc` 按当前文档目录转 asset URL；启用 `assetProtocol`（scope `**`）。同时修了 remark 把无 title 图片解析成 `null`、Milkdown imageSchema 只收 string 导致整张图被丢掉的原生 bug（`normalizeImageTitles`）。
@@ -375,6 +375,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 51. **Windows 安装包支持原地升级（2026-12-22）**：Tauri 默认 NSIS 模板在检测到旧版本时会弹出卸载/重装页面（默认选项是卸载旧版）。现用自定义模板 `src-tauri/nsis/installer.nsi`（`bundle.windows.nsis.template` 指向它）：`PageReinstall` 在 `$R0 = 1` 且非 WiX 时直接 `Abort` 跳过页面，安装段直接覆盖旧版并更新注册表/卸载器，不调用旧卸载器；同版本维护页与降级逻辑保留，WiX 迁移仍走卸载。**升级 Tauri CLI 时要同步这个模板**（基于 Tauri CLI 2.12.1），`test/nsis-upgrade.test.ts` 锁住该行为。
 52. **更新弹窗改版（2026-12-23）**：从原来一行 `p` 放 notes 改成 `src/UpdateDialog.tsx` 结构化弹窗：日志按 `##` 分组、`- ` 列表渲染，notes 区域独立滚动，标题/按钮固定；宽度 `min(520px, 100%)`、最大高度 `min(680px, 100dvh - 48px)`（小视口 `@media (max-width: 520px)` 收紧内边距），按钮换行为主操作「前往下载」+ 次操作「稍后提醒 / 跳过此版本」；Esc/遮罩关闭、初始焦点在关闭按钮、Tab 焦点循环。`App.css` 里 `.modal button:first-child` 会误伤弹窗内按钮，弹窗按钮样式必须用 `.modal.update-dialog ...` 的更高优先级（注意 `.update-dialog` 与 `.modal` 是同一元素，不能写成 `.modal .update-dialog`）。探针新增窄窗口与分组日志断言。
 53. **状态栏当前文件目录（2026-12-23）**：`Statusbar.tsx` 左下角紧挨侧栏开关显示 `dirname(filePath)`（`#footer-folder-location`，无路径的未保存文档隐藏）；点击或 Enter/Space 调 `openPath(dir)` 在系统文件管理器打开目录；长路径尾部省略，悬停 `data-tip` 显示完整路径；源码模式 = 目录 + 退出按钮 + 右侧统计，窄屏随侧栏宽度限制路径宽度（极端窄时只留文件夹图标）。探针新增 4 条断言（隐藏/位置紧邻/点击/键盘打开）。
+54. **状态栏右下角顺序与字符集切换（2026-12-23）**：float right 先出现的在右，DOM 顺序是「字符集 → 换行符 → 字数」，视觉从左到右为 `N 词`、`LF/CRLF`、`UTF-8/UTF-8 BOM/GB18030`。字符集按钮最右，点击或 Enter 展开 `#footer-encoding-info` 菜单（当前项打勾，点空白/Esc 收起；展开时隐藏按钮 tooltip 防遮挡菜单）。切换字符集只改当前 tab 的 `encoding`，保存时算脏并随 `writeFile(path, content, encoding)` 显式传给 Rust（返回 `{mtime, encoding}` 实际结果，GB18030 回退时同步实际值）；`read_file` 返回识别到的 `encoding`。`encoding/savedEncoding` 已进 stash、崩溃快照、dirty 判定与快照恢复；Rust `write_file` 可带 encoding（缺省沿用缓存），23 个单测；探针新增 5 条断言（顺序/菜单/切换保存/键盘）。
 
 ## 7. 已知未做（别当 bug）
 

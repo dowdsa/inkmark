@@ -62,6 +62,15 @@ struct FileContent {
     content: String,
     /// 修改时间（毫秒，UNIX 纪元），供「文件被外部修改」检测用
     mtime: u64,
+    /// 读入时识别到的字符集（utf8 / utf8-bom / gb18030）
+    encoding: String,
+}
+
+#[derive(serde::Serialize)]
+struct WriteResult {
+    mtime: u64,
+    /// 实际落盘的字符集（GB18030 无法表示时可能回退为 utf8）
+    encoding: String,
 }
 
 /// 文件修改时间（毫秒）。毫秒粒度足够：外部工具用纳秒级同毫秒重写的概率可忽略
@@ -81,6 +90,23 @@ enum TextEncoding {
     Utf8,
     Utf8Bom,
     Gb18030,
+}
+
+fn encoding_name(enc: TextEncoding) -> &'static str {
+    match enc {
+        TextEncoding::Utf8 => "utf8",
+        TextEncoding::Utf8Bom => "utf8-bom",
+        TextEncoding::Gb18030 => "gb18030",
+    }
+}
+
+fn parse_encoding(name: &str) -> Result<TextEncoding, String> {
+    match name {
+        "utf8" | "utf-8" => Ok(TextEncoding::Utf8),
+        "utf8-bom" | "utf-8-bom" => Ok(TextEncoding::Utf8Bom),
+        "gb18030" | "gbk" => Ok(TextEncoding::Gb18030),
+        _ => Err(format!("不支持的字符集: {name}")),
+    }
 }
 
 /// 每个路径上次读/写时用的编码。写回时按同一编码落盘，避免 ANSI/带 BOM 文件被静默转成 UTF-8。
@@ -155,7 +181,11 @@ fn read_file(path: String) -> Result<FileContent, String> {
         )
     };
     remember_encoding(&path, enc);
-    Ok(FileContent { content, mtime })
+    Ok(FileContent {
+        content,
+        mtime,
+        encoding: encoding_name(enc).to_string(),
+    })
 }
 
 /// 文件当前修改时间；文件不存在/不可读时返回 None
@@ -166,23 +196,22 @@ fn stat_mtime(path: String) -> Option<u64> {
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// 按原编码编码要写出的文本；GB18030 表达不了的新字符退回 UTF-8（并更新缓存）
-fn encode_for_path(path: &str, content: &str) -> Vec<u8> {
-    match encoding_of(path) {
-        TextEncoding::Utf8 => content.as_bytes().to_vec(),
+/// 按指定字符集编码文本；GB18030 表达不了的新字符退回 UTF-8，并返回实际字符集
+fn encode_content(enc: TextEncoding, content: &str) -> (Vec<u8>, TextEncoding) {
+    match enc {
+        TextEncoding::Utf8 => (content.as_bytes().to_vec(), TextEncoding::Utf8),
         TextEncoding::Utf8Bom => {
             let mut out = Vec::with_capacity(content.len() + 3);
             out.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
             out.extend_from_slice(content.as_bytes());
-            out
+            (out, TextEncoding::Utf8Bom)
         }
         TextEncoding::Gb18030 => {
             let (bytes, _, had_errors) = encoding_rs::GB18030.encode(content);
             if had_errors {
-                remember_encoding(path, TextEncoding::Utf8);
-                content.as_bytes().to_vec()
+                (content.as_bytes().to_vec(), TextEncoding::Utf8)
             } else {
-                bytes.into_owned()
+                (bytes.into_owned(), TextEncoding::Gb18030)
             }
         }
     }
@@ -210,13 +239,17 @@ fn resolve_write_target(path: &str) -> PathBuf {
 /// 原子写：先写同目录唯一临时文件再 rename，避免写一半崩溃损坏原文件。返回新的 mtime。
 /// 临时文件名带进程号与序号，并发保存（自动保存 + Ctrl+S）不会互相踩。
 #[tauri::command(async)]
-fn write_file(path: String, content: String) -> Result<u64, String> {
+fn write_file(path: String, content: String, encoding: Option<String>) -> Result<WriteResult, String> {
     use std::io::Write as _;
     let target = resolve_write_target(&path);
     let target_text = target.to_string_lossy().into_owned();
     let seq = TMP_SEQ.fetch_add(1, AtomicOrdering::Relaxed);
     let tmp = format!("{target_text}.{}.{}.inkmark-tmp", std::process::id(), seq);
-    let bytes = encode_for_path(&path, &content);
+    let requested = match encoding.as_deref() {
+        Some(name) => parse_encoding(name)?,
+        None => encoding_of(&path),
+    };
+    let (bytes, actual) = encode_content(requested, &content);
     #[cfg(unix)]
     let original_permissions = fs::metadata(&target).ok().map(|meta| meta.permissions());
     let mut file = fs::File::create(&tmp).map_err(|e| format!("写入失败 {path}: {e}"))?;
@@ -253,7 +286,11 @@ fn write_file(path: String, content: String) -> Result<u64, String> {
         let _ = fs::remove_file(&tmp);
         return Err(format!("保存失败 {path}: {e}"));
     }
-    file_mtime(&target_text)
+    remember_encoding(&path, actual);
+    Ok(WriteResult {
+        mtime: file_mtime(&target_text)?,
+        encoding: encoding_name(actual).to_string(),
+    })
 }
 
 /// 文件树节点：文件夹懒加载，展开时前端再读一层
@@ -700,9 +737,9 @@ mod tests {
     #[test]
     fn write_file_atomic_overwrites() {
         let path = tmp_path("atomic");
-        write_file(path.clone(), "v1".into()).unwrap();
+        write_file(path.clone(), "v1".into(), None).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "v1");
-        write_file(path.clone(), "中文内容 v2".into()).unwrap();
+        write_file(path.clone(), "中文内容 v2".into(), None).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "中文内容 v2");
         // 不留临时文件
         let file_name = PathBuf::from(&path)
@@ -752,7 +789,7 @@ mod tests {
     #[test]
     fn read_and_write_report_same_mtime_and_stat_tracks_existence() {
         let path = tmp_path("mtime");
-        let written = write_file(path.clone(), "v1".into()).unwrap();
+        let written = write_file(path.clone(), "v1".into(), None).unwrap().mtime;
         assert_eq!(read_file(path.clone()).unwrap().mtime, written);
         assert_eq!(stat_mtime(path.clone()), Some(written));
         fs::remove_file(&path).unwrap();
@@ -946,7 +983,7 @@ mod tests {
         let bom_path = tmp_path("bom-write");
         fs::write(&bom_path, [&[0xEF, 0xBB, 0xBF][..], b"hello"].concat()).unwrap();
         assert_eq!(read_file(bom_path.clone()).unwrap().content, "hello");
-        write_file(bom_path.clone(), "hello2".into()).unwrap();
+        write_file(bom_path.clone(), "hello2".into(), None).unwrap();
         assert_eq!(
             fs::read(&bom_path).unwrap(),
             [&[0xEF, 0xBB, 0xBF][..], b"hello2"].concat()
@@ -958,9 +995,29 @@ mod tests {
         let gbk = [0xD6, 0xD0, 0xCE, 0xC4];
         fs::write(&gbk_path, gbk).unwrap();
         assert_eq!(read_file(gbk_path.clone()).unwrap().content, "中文");
-        write_file(gbk_path.clone(), "中文".into()).unwrap();
+        write_file(gbk_path.clone(), "中文".into(), None).unwrap();
         assert_eq!(fs::read(&gbk_path).unwrap(), gbk);
         let _ = fs::remove_file(&gbk_path);
+    }
+
+    #[test]
+    fn write_file_explicit_encoding_roundtrip() {
+        let path = tmp_path("explicit-enc");
+        let bom = write_file(path.clone(), "中文".into(), Some("utf8-bom".into())).unwrap();
+        assert_eq!(bom.encoding, "utf8-bom");
+        assert_eq!(fs::read(&path).unwrap(), [&[0xEF, 0xBB, 0xBF][..], "中文".as_bytes()].concat());
+        let gbk = write_file(path.clone(), "中文".into(), Some("gb18030".into())).unwrap();
+        assert_eq!(gbk.encoding, "gb18030");
+        assert_eq!(fs::read(&path).unwrap(), [0xD6, 0xD0, 0xCE, 0xC4]);
+        let read = read_file(path.clone()).unwrap();
+        assert_eq!(read.encoding, "gb18030");
+        // 显式切回 UTF-8：按新字符集写盘并更新缓存
+        let utf8 = write_file(path.clone(), "中文😀".into(), Some("utf8".into())).unwrap();
+        assert_eq!(utf8.encoding, "utf8");
+        assert_eq!(fs::read(&path).unwrap(), "中文😀".as_bytes());
+        assert_eq!(read_file(path.clone()).unwrap().encoding, "utf8");
+        assert!(write_file(path.clone(), "x".into(), Some("bogus".into())).is_err());
+        let _ = fs::remove_file(&path);
     }
 
     #[cfg(unix)]
@@ -1006,7 +1063,7 @@ mod tests {
         // 同一路径改名（Windows 大小写改名的等价场景）不能把记录弄丢
         rename_path(new.clone(), new.clone()).unwrap();
         assert!(matches!(encoding_of(&new), TextEncoding::Gb18030));
-        write_file(new.clone(), "中文".into()).unwrap();
+        write_file(new.clone(), "中文".into(), None).unwrap();
         assert_eq!(fs::read(&new).unwrap(), gbk);
         let _ = fs::remove_file(&new);
 
@@ -1032,7 +1089,7 @@ mod tests {
         fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
         symlink(&target, &link).unwrap();
 
-        write_file(link.to_string_lossy().into_owned(), "new content".into()).unwrap();
+        write_file(link.to_string_lossy().into_owned(), "new content".into(), None).unwrap();
         assert!(fs::symlink_metadata(&link)
             .unwrap()
             .file_type()

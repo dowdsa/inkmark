@@ -1,6 +1,7 @@
 // Tauri IPC 封装层：所有跨端调用收口在这里，前端其余代码不直接碰 invoke
 import { invoke } from '@tauri-apps/api/core'
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
+import type { TextEncoding } from '../encoding'
 
 const MD_FILTERS = [{ name: 'Markdown', extensions: ['md', 'markdown'] }]
 /** 导出 HTML 用；saveFileDialog 默认还是 Markdown 过滤器 */
@@ -11,6 +12,14 @@ export interface FileContent {
   content: string
   /** 修改时间（毫秒，UNIX 纪元） */
   mtime: number
+  /** 读入时识别到的字符集 */
+  encoding?: TextEncoding
+}
+
+export interface WriteResult {
+  mtime: number
+  /** 实际落盘的字符集（GB18030 无法表示时可能回退为 utf8） */
+  encoding: TextEncoding
 }
 
 /** 崩溃恢复快照 */
@@ -32,6 +41,8 @@ export interface SnapshotTab {
   /** 文档行尾序列（旧快照缺失时按 lf 处理） */
   lineEnding?: 'lf' | 'crlf'
   savedLineEnding?: 'lf' | 'crlf'
+  encoding?: TextEncoding
+  savedEncoding?: TextEncoding
 }
 
 export interface Snapshot {
@@ -46,9 +57,15 @@ export function readFile(path: string): Promise<FileContent> {
   return invoke<FileContent>('read_file', { path })
 }
 
-/** 保存后返回新的 mtime */
-export function writeFile(path: string, content: string): Promise<number> {
-  return invoke<number>('write_file', { path, content })
+/** 保存文件；不传 encoding 时沿用该路径读入时记住的字符集。返回新的 mtime 与实际字符集 */
+export function writeFile(
+  path: string,
+  content: string,
+  encoding?: TextEncoding,
+): Promise<WriteResult> {
+  const args: Record<string, unknown> = { path, content }
+  if (encoding) args.encoding = encoding
+  return invoke<WriteResult>('write_file', args)
 }
 
 /** 文件当前 mtime；文件不存在返回 null */
