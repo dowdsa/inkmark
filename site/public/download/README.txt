@@ -1,12 +1,12 @@
 把 Windows 安装包放到这个目录，官网的「下载」栏目默认就指向这里：
 
-    inkmark_0.1.3_x64-setup.exe      （Windows 10/11 x64）
-    inkmark_0.1.3_arm64-setup.exe    （Windows 11 ARM64）
-    inkmark_0.1.3_x86-setup.exe      （Windows 10 32 位）
-    inkmark_0.1.3_amd64.AppImage     （Linux x64 免安装）
-    inkmark_0.1.3_amd64.deb          （Linux x64 Debian/Ubuntu）
-    inkmark_0.1.3_aarch64.dmg        （macOS 12+ Apple Silicon）
-    inkmark_0.1.3_x64.dmg            （macOS 12+ Intel）
+    inkmark_0.1.4_x64-setup.exe      （Windows 10/11 x64）
+    inkmark_0.1.4_arm64-setup.exe    （Windows 11 ARM64）
+    inkmark_0.1.4_x86-setup.exe      （Windows 10 32 位）
+    inkmark_0.1.4_amd64.AppImage     （Linux x64 免安装）
+    inkmark_0.1.4_amd64.deb          （Linux x64 Debian/Ubuntu）
+    inkmark_0.1.4_aarch64.dmg        （macOS 12+ Apple Silicon）
+    inkmark_0.1.4_x64.dmg            （macOS 12+ Intel）
 
 npm run build:win 会构建 Windows 三架构并投递到本目录和 G:\；npm run build:linux 会构建 deb / AppImage 并投递到本目录和 G:\；macOS DMG 由 GitHub Actions（build-macos.yml）构建后下载放本目录。
 出包后同步更新 site/src/config.ts 里 RELEASE 与各平台 variants 的 version / size / md5 / url。

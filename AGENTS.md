@@ -9,7 +9,7 @@
 对标 Typora 的自用桌面 Markdown 编辑器（WYSIWYG）。目标：编辑体验与 Typora 一致，中文 IME 与大文档性能超过 Typora。
 个人自用、无云端、无协作。**当前处于「功能补齐完成（含多标签页/快速打开/扩展语法/图表围栏/Pandoc 导入导出/官网/检查更新），待人工验收」状态**（2026-10-11）。
 
-- 版本 0.1.3；窗口 1200×800；identifier `com.lianhaoxiong.inkmark`
+- 版本 0.1.4；窗口 1200×800；identifier `com.lianhaoxiong.inkmark`
 - **项目以闭源形式公开提供，保留所有权利**；仓库里没有 LICENSE 文件
 - 远程：`git@gitee.com:lian-haoxiong/inkmark.git`（main）
 
@@ -353,7 +353,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 
 39. **字数统计面板**：点右下角「N 词」展开，点击空白处或按 Esc 自动收起（判断 `wordCountRef`/`panelRef`，避免点按钮自己先被 document mousedown 关掉）；右下角字数按钮旁新增换行符切换按钮（Unix 换行符 LF / Windows 换行符 CRLF，文案同 Typora Menu.json），不在字数弹窗里；两个按钮间距 10px，悬浮提示用 `data-tip` 自定义向上弹出（不依赖原生 title 的下方气泡）。内部编辑器始终用 LF，读入时 `detectLineEnding` 记住原文件行尾并 `normalizeLineEndings`，保存/另存时 `applyLineEnding` 转换后写盘；切换行尾算脏（`savedLineEnding` 不同），多标签 stash 与崩溃快照都记录 `lineEnding`/`savedLineEnding`。
 
-40. **检查更新**：当前 `site/public/latest.json` 是 `0.1.3`，与桌面端版本一致，所以手动检查只会提示「已是最新版本（0.1.3）」，这是正常结果而非功能失效；真出新版时把清单版本/notes/url 改高即可弹更新弹窗。`checkUpdate` 现在不再把请求失败或格式错误静默吞成「已是最新」：Rust 报错/形状不对会走 errorbar；请求带时间戳绕过缓存；`showError` 对 Error 取 message 去掉 `Error: ` 前缀。
+40. **检查更新**：当前 `site/public/latest.json` 是 `0.1.4`，与桌面端版本一致，所以手动检查只会提示「已是最新版本（0.1.4）」，这是正常结果而非功能失效；真出新版时把清单版本/notes/url 改高即可弹更新弹窗。`checkUpdate` 现在不再把请求失败或格式错误静默吞成「已是最新」：Rust 报错/形状不对会走 errorbar；请求带时间戳绕过缓存；`showError` 对 Error 取 message 去掉 `Error: ` 前缀。
     弹窗在 `src/UpdateDialog.tsx`（CSS 在 App.css「更新弹窗」段）：显示新/当前版本与分组更新日志（notes 按 `## 标题` 分组、`- ` 条目成列表，无 notes 显示空状态）；宽 `min(520px, 100%)`、高 `min(680px, 100dvh - 48px)`，只有日志区滚动、标题和按钮固定；初始焦点在关闭按钮、Esc 关闭、Tab 循环；主操作「前往下载」、次操作「稍后提醒 / 跳过此版本」。`latest.json` 的 notes 用 `## 新增 / ## 改进 / ## 修复` + `- ` 条目（与官网 changelog.ts 同款文案）。
 
 **2026-12-21 全仓审计修复**
