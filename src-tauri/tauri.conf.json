@@ -45,5 +45,10 @@
         "uninstallerIcon": "icons/icon.ico"
       }
     }
+  },
+  "plugins": {
+    "opener": {
+      "requireLiteralLeadingDot": false
+    }
   }
 }

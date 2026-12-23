@@ -183,7 +183,7 @@ sudo apt update && sudo apt install -y \
 ## 3. 测试策略
 
 - ~~无正式单测要求（自用项目）~~（2026-10-12 更新：现在有三层，跑法见 `AGENTS.md` 第 4 节）：
-  - `npm test` —— 解析层/路径/工具单测 33 条（node 内置 runner，零依赖；锁 GFM 单波浪线补丁、扩展语法 round-trip、路径 UNC/大小写/文件夹路径替换、大纲 setext/缩进、IME 组合、图片路径重映射、NSIS 升级跳过卸载页、capabilities 的 opener:allow-open-path）
+  - `npm test` —— 解析层/路径/工具单测 33 条（node 内置 runner，零依赖；锁 GFM 单波浪线补丁、扩展语法 round-trip、路径 UNC/大小写/文件夹路径替换、大纲 setext/缩进、IME 组合、图片路径重映射、NSIS 升级跳过卸载页、capabilities 的 open_path scope）
   - `cd src-tauri && cargo test` —— 在跑的 22 条
   - `npm run probe` —— 无头 Chromium 里的界面自查（条数用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）
   - **但没有 CI**：以上全靠人想起来才跑（见 6.5.23）
