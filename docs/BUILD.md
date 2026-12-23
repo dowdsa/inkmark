@@ -105,4 +105,5 @@ XWIN_CROSS_COMPILER=clang npx tauri build --target i686-pc-windows-msvc --runner
 - **`--bundles nsis` 必须加**：tauri.conf.json 里 `targets` 是 `"all"`，Windows 目标下会连带尝试 MSI(WiX)，而 WiX 在 Linux 上不可用
 - 交叉编译未签名（无证书），装的时候会有 SmartScreen 提示，点「更多信息 → 仍要运行」
 - 安装程序运行时需要 WebView2（Win10/11 自带；缺失会去下 bootstrapper，要联网）
+- 升级安装直接在旧版本上覆盖，不再弹出卸载/重装页面：`src-tauri/nsis/installer.nsi` 基于 Tauri CLI 2.12.1 的模板修改（`PageReinstall` 在升级时跳过页面），`tauri.conf.json` 的 `bundle.windows.nsis.template` 指向它；升级 Tauri CLI 时需同步该模板
 - `build:win` 里的 `/mnt/g` 投递路径是 WSL 专用的——脚本在 `/mnt/g` 不存在时会跳过投递（不会报错），仍会复制到 `site/public/download/`

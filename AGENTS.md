@@ -338,7 +338,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     「优先相对路径」只在图片位于文档目录内时生效（`../` 开头仍复制进 assets/）。
 32. **其它审计修复**：侧栏顶层过滤用 `samePath`；文件夹搜索 250ms 去抖 + 丢弃过期结果；Windows 大小写改名允许；
     PDF 导出在源码模式禁用并提示；导出 HTML 图表渲染失败保留源码；删掉死代码（printDoc/zoomLevel/matchLine/未用 SVG）。
-33. **测试**：Rust 22 个单测（含编码写回、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 31 条（含路径 UNC/大小写、图片 title 规范化）；探针 111 条（含图表开关关闭导出、待落盘图片跨标签页）。
+33. **测试**：Rust 22 个单测（含编码写回、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 32 条（含路径 UNC/大小写、图片 title 规范化、NSIS 升级跳过卸载页）；探针 111 条（含图表开关关闭导出、待落盘图片跨标签页）。
 
 **2026-10-12 二次审计修复（pre-push / 探针 / cargo test 覆盖）**
 34. **本地图片真正能显示**：Markdown 图片保留相对 src，编辑器里经 `resolveImagePath` + `convertFileSrc` 按当前文档目录转 asset URL；启用 `assetProtocol`（scope `**`）。同时修了 remark 把无 title 图片解析成 `null`、Milkdown imageSchema 只收 string 导致整张图被丢掉的原生 bug（`normalizeImageTitles`）。
@@ -369,6 +369,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 48. **界面改为「果摊撞色」鲜艳风格（finesse · 重设计配色）**：奶油底 `#f7efe2` + 顶部淡黄/薄荷径向氛围渐变；三张指标卡固定语义色：今日下载量=芒果黄 `#ffc233`、今日浏览量=薄荷绿 `#7fe3c4`、待处理反馈=珊瑚粉 `#ff9db5`，全部配深色字（对比度 8.5–10.3），暗色主题下同样保留亮色卡；两张图表卡分别铺浅黄 `#fff2d1` / 浅绿 `#e5f7f0`，暗色主题下换为深黄褐/深墨绿；图表系列色：Windows 钴蓝、macOS 覆盆子、Linux 橙、浏览量为祖母绿；导航选中、版本胶囊、登录按钮、筛选与状态选中均用亮黄 `#ffb703` + 深字；反馈卡徽章按类型（bug/suggestion/other）与状态（new/triaged/resolved/closed）分色。布局、数据接口与交互不变；已验 320–1920px、浅/深色、骨架与反馈页，对比度均过关。
 49. **配色回收为「果摊淡彩」（finesse quieter）**：保留果摊色相但降低彩度与面积——三张指标卡由整块高饱和改为浅芒果黄 `#ffe6ad` / 浅薄荷绿 `#d6f2e8` / 浅珊瑚粉 `#ffe0e7` 深字（暗色主题改为深色淡彩卡 `#3b2f16`/`#16332b`/`#3a1e27` 配浅字）；图表卡底色收成近白暖/近白绿 `#fff8ea` / `#f1faf6`（暗色 `#262217` / `#172620`）；导航选中、版本胶囊、筛选/状态选中从满色亮黄改为浅黄底深字（暗色 `#4a3a17` + `#ffe6ad`）；曲线略细（2.2px）且色值降饱和（Windows `#2563eb`、macOS `#c2255c`、Linux `#d9480f`、浏览 `#0f8b7d`）；登录按钮保留柔和芒果黄 `#f0b429` 并减弱阴影；页面氛围渐隐、骨架上色跟着淡彩；布局、数据、交互与圆点/整数刻度等均未变。
 50. **0.1.3 发布**：七平台安装包已出并接入官网（Windows x64/ARM64/x86、macOS arm64/x64、Linux AppImage/deb），MD5/大小见第 19 条，`site/public/download/` 只保留当前版。macOS workflow 改用 `macos-15-intel`（`macos-15` 现指向 arm64 runner，容量紧张时排队 15 分钟会被取消；x64 runner 交叉编译两个 target）。**macOS 大小写坑**：`src/outline.ts` 与 `src/Outline.tsx` 只差大小写，Linux 区分大小写能过，macOS 大小写不敏感文件系统直接 TS 编译报 TS1149，已把解析器改名 `src/headings.ts`；以后新增文件名别只靠大小写区分。
+51. **Windows 安装包支持原地升级（2026-12-22）**：Tauri 默认 NSIS 模板在检测到旧版本时会弹出卸载/重装页面（默认选项是卸载旧版）。现用自定义模板 `src-tauri/nsis/installer.nsi`（`bundle.windows.nsis.template` 指向它）：`PageReinstall` 在 `$R0 = 1` 且非 WiX 时直接 `Abort` 跳过页面，安装段直接覆盖旧版并更新注册表/卸载器，不调用旧卸载器；同版本维护页与降级逻辑保留，WiX 迁移仍走卸载。**升级 Tauri CLI 时要同步这个模板**（基于 Tauri CLI 2.12.1），`test/nsis-upgrade.test.ts` 锁住该行为。
 
 ## 7. 已知未做（别当 bug）
 
