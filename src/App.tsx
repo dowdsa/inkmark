@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { listen } from '@tauri-apps/api/event'
@@ -784,8 +784,9 @@ export default function App() {
     void loadTree(folder)
   }, [folder, loadTree])
 
-  // 侧栏宽度持久化
-  useEffect(() => {
+  // 侧栏宽度：CSS 变量给侧栏/正文/状态栏/tab 条共用，拖拽中由 Sidebar 直接改这个变量，松手才 setState 持久化
+  useLayoutEffect(() => {
+    document.documentElement.style.setProperty('--sidebar-width', `${sidebarWidth}px`)
     localStorage.setItem('inkmark.sidebarWidth', String(sidebarWidth))
   }, [sidebarWidth])
 
@@ -2119,7 +2120,6 @@ export default function App() {
     'no-collapse-outline',
     'pin-outline',
     'show-footer',
-    'allow-file-tree-scroll', // Typora 的 body class：文件名超长时横向滚动而不是折行
     mode === 'source' && 'typora-sourceview-on',
     searchOpen && 'on-search-panel-open',
     searchOpen && replaceMode && 'on-replace-panel-open',

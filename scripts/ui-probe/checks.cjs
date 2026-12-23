@@ -52,14 +52,19 @@ const { openApp, checker } = require('./harness.cjs')
     // ② 菜单事件 → 动作（id 清单见 src-tauri/src/menu.rs 的 mod id）
     await app.loadDemo()
     c.ok('打开文档：正文已渲染', (await page.evaluate(() => document.querySelector('#write')?.innerText.length ?? 0)) > 200)
-    c.ok('状态栏目录位置紧挨侧栏按钮并显示当前目录', await page.evaluate(() => {
+    c.ok('状态栏目录位置紧挨侧栏按钮并显示当前目录与文件名', await page.evaluate(() => {
       const folder = document.querySelector('#footer-folder-location')
       const btn = document.querySelector('#outline-btn-wrapper')
+      const footer = document.querySelector('#ty-footer')?.getBoundingClientRect()
+      const content = document.querySelector('.typora-content')?.getBoundingClientRect()
       const fr = folder?.getBoundingClientRect()
       const br = btn?.getBoundingClientRect()
-      return !!folder && folder.textContent?.trim() === '/tmp' &&
-        folder.getAttribute('data-tip')?.includes('/tmp') && !!fr && !!br &&
-        fr.left - br.right >= 0 && fr.left - br.right <= 8 && Math.abs(fr.top - br.top) < 2
+      const pathSpan = folder?.querySelector('.footer-folder-path')
+      return !!folder && /^\/tmp\/demo-\d+\.md$/.test(folder.textContent?.trim() ?? '') &&
+        getComputedStyle(pathSpan).direction === 'ltr' &&
+        folder.getAttribute('data-tip')?.includes('/tmp') && !!fr && !!br && !!footer && !!content &&
+        fr.left - br.right >= 0 && fr.left - br.right <= 8 && Math.abs(fr.top - br.top) < 2 &&
+        Math.abs(footer.left - content.left) < 1 && Math.abs(br.left - footer.left) < 1
     }))
     await page.evaluate(() => { window.__calls.length = 0 })
     await page.click('#footer-folder-location')
@@ -941,6 +946,68 @@ const { openApp, checker } = require('./harness.cjs')
       c.ok('字符集按钮支持 Enter 展开、Esc 收起', encOpen && !(await encApp.has('#footer-encoding-info')))
     } finally {
       await encApp.close()
+    }
+
+    // ⑦c3 侧栏拖宽（CSS 变量直写 + 无过渡）与文件树自适应宽度
+    const uiApp = await openApp({ chromium, viewport: { width: 1200, height: 800 } })
+    try {
+      const up = uiApp.page
+      await uiApp.loadDemo()
+      const dragStart = await up.evaluate(() => {
+        const r = document.querySelector('#typora-sidebar-resizer').getBoundingClientRect()
+        return { x: r.left + r.width / 2, y: 200 }
+      })
+      await up.mouse.move(dragStart.x, dragStart.y)
+      await up.mouse.down()
+      await up.mouse.move(dragStart.x + 80, dragStart.y, { steps: 5 })
+      await up.waitForTimeout(80)
+      const duringResize = await up.evaluate(() => {
+        const root = document.documentElement
+        const sidebar = document.querySelector('#typora-sidebar')
+        const content = document.querySelector('.typora-content')?.getBoundingClientRect()
+        const footer = document.querySelector('#ty-footer')?.getBoundingClientRect()
+        return {
+          resizing: root.classList.contains('sidebar-resizing'),
+          transition: getComputedStyle(sidebar).transitionDuration,
+          cssVar: root.style.getPropertyValue('--sidebar-width'),
+          sidebarW: Math.round(sidebar.getBoundingClientRect().width),
+          contentL: Math.round(content?.left ?? -1),
+          footerL: Math.round(footer?.left ?? -1),
+        }
+      })
+      await up.mouse.up()
+      await up.waitForTimeout(150)
+      const afterResize = await up.evaluate(() => ({
+        resizing: document.documentElement.classList.contains('sidebar-resizing'),
+        stored: Number(localStorage.getItem('inkmark.sidebarWidth')),
+        sidebarW: Math.round(document.querySelector('#typora-sidebar').getBoundingClientRect().width),
+        contentL: Math.round(document.querySelector('.typora-content').getBoundingClientRect().left),
+      }))
+      c.ok(
+        '拖宽侧栏：直接改 CSS 变量、正文/状态栏同步贴合、无宽度过渡且松手才持久化',
+        duringResize.resizing && duringResize.transition === '0s' &&
+          duringResize.sidebarW > 300 && duringResize.contentL === duringResize.sidebarW &&
+          duringResize.footerL === duringResize.sidebarW && duringResize.cssVar.endsWith('px') &&
+          !afterResize.resizing && afterResize.stored > 300 &&
+          afterResize.sidebarW === afterResize.stored && afterResize.contentL === afterResize.sidebarW,
+        JSON.stringify({ duringResize, afterResize }),
+      )
+
+      await uiApp.menu('open-folder')
+      await up.waitForSelector('.file-tree-node[data-path$="very-long-markdown-file-name-that-must-be-ellipsized-in-sidebar.md"]', { timeout: 4000 }).catch(() => {})
+      c.ok('文件树自动适配侧栏宽度：无横向滚动条，长文件名省略显示', await up.evaluate(() => {
+        const sc = document.querySelector('.sidebar-content')
+        const long = document.querySelector('.file-node-title[title*="very-long-markdown"]')
+        const row = long?.closest('.file-node-content')
+        const sr = sc?.getBoundingClientRect()
+        const rr = row?.getBoundingClientRect()
+        return !!sc && !!long && !!row && !!sr && !!rr &&
+          getComputedStyle(sc).overflowX === 'hidden' && sc.scrollWidth <= sc.clientWidth + 1 &&
+          getComputedStyle(long).textOverflow === 'ellipsis' &&
+          long.scrollWidth > long.clientWidth && rr.left >= sr.left - 1 && rr.right <= sr.right + 1
+      }))
+    } finally {
+      await uiApp.close()
     }
 
     // ⑦d 检查更新弹窗：分组更新日志、键盘关闭、窄窗口不溢出

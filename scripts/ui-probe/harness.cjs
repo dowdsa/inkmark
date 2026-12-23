@@ -46,6 +46,7 @@ window.__TAURI_INTERNALS__ = {
       { name: 'notes', path: '/tmp/folder/notes', is_dir: true, has_sub: true },
       { name: 'demo.md', path: '/tmp/folder/demo.md', is_dir: false, has_sub: false },
       { name: 'todo.md', path: '/tmp/folder/todo.md', is_dir: false, has_sub: false },
+      { name: 'very-long-markdown-file-name-that-must-be-ellipsized-in-sidebar.md', path: '/tmp/folder/very-long-markdown-file-name-that-must-be-ellipsized-in-sidebar.md', is_dir: false, has_sub: false },
     ];
     if (cmd === 'plugin:dialog|save') return window.__savePath ?? '/tmp/out';
     if (cmd === 'write_file') {

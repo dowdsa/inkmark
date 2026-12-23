@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { LineEnding } from './lineEndings'
-import { dirname } from './paths'
+import { basename, dirname, sep } from './paths'
 import { ENCODINGS, encodingLabel, type TextEncoding } from './encoding'
 
 /**
@@ -52,6 +52,8 @@ export function Statusbar({
   const encodingBtnRef = useRef<HTMLDivElement>(null)
   const encodingMenuRef = useRef<HTMLUListElement>(null)
   const folder = filePath ? dirname(filePath) : null
+  const fileName = filePath ? basename(filePath) : ''
+  const folderSep = folder && !/[\\/]$/.test(folder) ? sep(folder) : ''
 
   // 点空白处或按 Esc 收起字数统计面板 / 字符集菜单
   useEffect(() => {
@@ -112,7 +114,7 @@ export function Statusbar({
           role="button"
           tabIndex={0}
           data-tip={`打开所在目录：${folder}`}
-          aria-label={`打开所在目录 ${folder}`}
+          aria-label={`打开所在目录 ${folder}（当前文件 ${fileName}）`}
           onClick={() => onOpenFolder(folder)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
@@ -125,6 +127,12 @@ export function Statusbar({
             <path d="M1.7 4.2c0-.6.4-1 1-1h3l1.4 1.5h5.2c.6 0 1 .4 1 1v5.6c0 .6-.4 1-1 1H2.7c-.6 0-1-.4-1-1V4.2Z" />
           </svg>
           <span className="footer-folder-path">{folder}</span>
+          {folderSep && (
+            <span className="footer-folder-sep" aria-hidden="true">
+              {folderSep}
+            </span>
+          )}
+          <span className="footer-file-name">{fileName}</span>
         </div>
       )}
       {sourceMode && (

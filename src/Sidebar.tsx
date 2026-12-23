@@ -178,7 +178,7 @@ function TreeNode({
             onBlur={(e) => commitRename(node.path, e.currentTarget.value)}
           />
         ) : (
-          <span className="file-node-title">{node.name}</span>
+          <span className="file-node-title" title={node.name}>{node.name}</span>
         )}
       </div>
       {node.is_dir && open && (
@@ -339,16 +339,32 @@ export function Sidebar({
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault()
     resizing.current = true
+    const root = document.documentElement
+    root.classList.add('sidebar-resizing') // 拖拽时禁掉宽度过渡，避免跟在鼠标后面追
     const startX = e.clientX
     const startW = sidebarWidth
+    let latest = startW
+    let frame = 0
+    const paint = () => {
+      frame = 0
+      root.style.setProperty('--sidebar-width', `${latest}px`)
+    }
     const onMove = (ev: MouseEvent) => {
       if (!resizing.current) return
-      onResizeWidth(Math.max(170, Math.min(480, startW + ev.clientX - startX)))
+      const next = Math.max(170, Math.min(480, startW + ev.clientX - startX))
+      if (next === latest) return
+      latest = next
+      // 每帧只写一次 CSS 变量：不走 React 渲染，正文/侧栏/状态栏一起跟手
+      if (!frame) frame = requestAnimationFrame(paint)
     }
     const onUp = () => {
       resizing.current = false
+      if (frame) cancelAnimationFrame(frame)
+      root.style.setProperty('--sidebar-width', `${latest}px`)
+      root.classList.remove('sidebar-resizing')
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
+      if (latest !== startW) onResizeWidth(latest)
     }
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
@@ -373,11 +389,7 @@ export function Sidebar({
       {/* use-file-tree-style：Typora 加在 #typora-sidebar 上。没有它
           .active-tab-files.use-file-tree-style .sidebar-content{bottom:30px} 不生效，
           底部 footer（新建文件／打开文件夹）也一直是 display:none */}
-      <div
-        className="typora-sidebar use-file-tree-style stopselect"
-        id="typora-sidebar"
-        style={{ width: sidebarWidth }}
-      >
+      <div className="typora-sidebar use-file-tree-style stopselect" id="typora-sidebar">
         {/* tab 结构照 Typora 原版 window.html：占位 + 左「文件」/ 右「大纲」「查找」+ 尾占位。
             id 必须是 info-panel-tab-file（单数）——chrome.css 的
             .active-tab-files #info-panel-tab-file{font-weight:700} 与那条 4px 下划线只认它 */}
