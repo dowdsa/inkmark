@@ -91,7 +91,7 @@ export const RELEASE = {
 ```ts
 variants: [
   { id: 'x64',   label: 'x64（64 位 · 推荐）', url: RELEASE.url, fileName: RELEASE.name, size: RELEASE.size, md5: RELEASE.md5, version: RELEASE.version, available: true },
-  { id: 'arm64', label: 'ARM64',              url: './download/inkmark_0.1.4_arm64-setup.exe', fileName: '...', size: '5.23 MiB', md5: '...', version: '0.1.4', available: true },
+  { id: 'arm64', label: 'ARM64',              url: './download/inkmark_0.1.4_arm64-setup.exe', fileName: '...', size: '5.24 MiB', md5: '...', version: '0.1.4', available: true },
   { id: 'x86',   label: 'x86（32 位）',        url: './download/inkmark_0.1.4_x86-setup.exe',   fileName: '...', size: '5.26 MiB', md5: '...', version: '0.1.4', available: true },
 ]
 ```

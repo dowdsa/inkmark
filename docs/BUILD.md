@@ -52,7 +52,7 @@ npm run build:mac:x64          # 只构建 Intel
 ```
 
 产物：`src-tauri/target/<target>/release/bundle/dmg/inkmark_<版本>_<arch>.dmg`（当前已生成
-`inkmark_0.1.3_aarch64.dmg` 5.91 MiB 与 `inkmark_0.1.3_x64.dmg` 6.10 MiB，放在 `site/public/download/` 与 `G:\`）。
+`inkmark_0.1.4_aarch64.dmg` 5.91 MiB 与 `inkmark_0.1.4_x64.dmg` 6.10 MiB，放在 `site/public/download/` 与 `G:\`）。
 `src-tauri/src/lib.rs` 已补 macOS 的 `print_to_pdf` 回退分支（走系统打印对话框，不能直接写文件）；
 DMG 未签名时首次打开需在「系统设置 → 隐私与安全性」里选择「仍要打开」。每次出包后把 md5/size 填进
 `site/src/config.ts` 的 macOS `variants` 并运行 `npm run site:check`。

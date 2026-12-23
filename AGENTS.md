@@ -274,10 +274,10 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 19. **官网域名为 `https://inkmark.lhaox.com`**：`src/App.tsx` 的 `UPDATE_URL` 与 `site/public/latest.json` 的 `url` 已指向该域名，
     `site/index.html` 的 `og:image` / `canonical` / `og:url` 也已是该域名的绝对地址；剩余动作只是把 `site/dist/` 部署上去。
     每次出包仍须同步 `site/src/config.ts` 的 `RELEASE` 与各平台 variants 的 `size/md5`，以及 `site/public/latest.json` 的版本
-    （2026-12-22 0.1.3 出包后按 `site/public/download/` 核对：x64 5,734,256 字节 / md5 `fcbfbd911e37ccbedbcc8840eb4585a8`；
-    arm64 5,486,923 / `f13951f1b01c1ea286f11d77e60b4c16`；x86 5,510,445 / `1e847fd207fba0b22a0b95194a9b42b0`；
-    mac arm64 6,193,273 / `4aec0c177beda4cfd11cd06876fa1a9e`；mac x64 6,395,614 / `6d5f759adbc10f8095764777749a6ae7`；
-    AppImage 85,604,856 / `32cf6daf23b35fcc809f16e7424635e6`；deb 6,934,560 / `d47ae9a09904f47cf8506e5b72e54968`）。
+    （2026-12-24 0.1.4 出包后按 `site/public/download/` 核对：x64 5,741,773 字节 / md5 `b2401160ecfeb6bedc6055bc81d875ae`；
+    arm64 5,493,428 / `c7d36b1ff3393e41f229501c1a31cadb`；x86 5,516,851 / `9e586a4944097938ad0309865c980c51`；
+    mac arm64 6,201,434 / `7822e0e9242344235cd383af2a08202a`；mac x64 6,401,449 / `f605d3d10d133306905aef1874c29f59`；
+    AppImage 85,621,240 / `012e240a93d69e45fcfee6e2cc54c181`；deb 6,942,644 / `dc936437ab6dbab73cafec9ede03551e`）。
 
 **B（续）2026-10-12 注释清扫时发现并修掉的**
 20. ~~**专注模式（F8）没有压暗效果**~~ **已修（2026-10-12）**：那组 `.on-focus-mode .md-end-block:not(.md-focus)…{color:var(--blur-text-color)}`
@@ -381,6 +381,8 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 57. **YAML front matter 渲染（2026-12-23）**：引入 `micromark-extension-frontmatter` + `mdast-util-frontmatter`（MIT）在 `syntaxRemark.ts` 无条件注册（frontmatter() unshift 进 micromarkExtensions，`frontmatterFromMarkdown()`/`frontmatterToMarkdown()` 要**调用**工厂再入数组）；Milkdown schema `meta_block`（`parseMarkdown` 匹配 mdast `yaml`，`toMarkdown` 写回 `yaml`，node view 渲染 `<pre class="md-meta-block">`，选中去掉 ProseMirror 蓝框）；CSS 在 content.css。`headings.ts` 跳过开头 frontmatter 防 tags 行被当 setext 标题。源码模式可编辑，所见即所得只读（点选不破坏保存）。`format@0.2.2` 用旧 `licenses: [{type:'MIT'}]` 字段，`scripts/license-check.cjs` 已兼容读取。
 58. **查找并入文件栏（2026-12-23）**：`SidebarTab` 去掉 `search`，侧栏只剩「文件/大纲」；文件夹搜索框 `#file-library-search-input` 只放在文件 tab 且 `folder != null` 时显示（位于文件树上方 sticky），输入关键字时结果 `#file-library-search-result` 替换树显示（空结果不显示占位，截断提示保留）。原 `#file-library-search` 查找 tab 已删除。
 59. **滚动条收窄+去箭头（2026-12-23）**：`.sidebar-content` / `.typora-content` / `.outline-content` 的 `::-webkit-scrollbar` 宽高 6px，`::-webkit-scrollbar-button { display:none; width:0; height:0 }` 去掉上下箭头，thumb 走 `--control-text-color` 38%（悬停 62%）圆角，track 透明。
+
+60. **0.1.4 发布（2026-12-24）**：版本号 0.1.4 同步五处（package/lock、Cargo.toml/lock、tauri.conf、latest.json、site config）；七平台安装包已出并更新 `site/public/download/`（旧 0.1.3 包已清）：Windows x64 5,741,773 字节 / `b2401160ecfeb6bedc6055bc81d875ae`、arm64 5,493,428 / `c7d36b1ff3393e41f229501c1a31cadb`、x86 5,516,851 / `9e586a4944097938ad0309865c980c51`；macOS arm64 6,201,434 / `7822e0e9242344235cd383af2a08202a`、x64 6,401,449 / `f605d3d10d133306905aef1874c29f59`（Actions run 51395245237）；Linux AppImage 85,621,240 / `012e240a93d69e45fcfee6e2cc54c181`、deb 6,942,644 / `dc936437ab6dbab73cafec9ede03551e`。`site:build` 与 `site:check -- --deploy` 全通过；本版含更新弹窗、状态栏路径/字符集、侧栏拖宽与查找内嵌、YAML front matter、无 footer/+、细滚动条、opener ACL 与 NSIS 原地升级。
 
 ## 7. 已知未做（别当 bug）
 
