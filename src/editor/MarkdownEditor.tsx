@@ -65,6 +65,8 @@ import {
   mermaidPlugin,
   mathBlockSchema,
   mathBlockView,
+  metaBlockSchema,
+  metaBlockView,
   mathInlineSchema,
   mathInlineView,
   remarkSyntax,
@@ -838,7 +840,7 @@ function EditorInner({
     // （下标要把 GFM 的单波浪线删除线换掉），schema/view 顺序无所谓
     // remarkSyntax 永远注册：里面的 GFM 单波浪线补丁无条件生效（不关，~2~ 会被
     // GFM 抢走并在保存时归一成 ~~2~~）；高亮/公式等扩展的注册在插件内部按开关走
-    builder = builder.use(remarkSyntax(sw))
+    builder = builder.use(remarkSyntax(sw)).use(metaBlockSchema).use(metaBlockView)
     if (sw.subscript || sw.superscript) builder = builder.use(subSupTransformer(sw))
     if (sw.highlight) builder = builder.use(highlightSchema)
     if (sw.subscript) builder = builder.use(subscriptSchema)

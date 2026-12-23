@@ -16,6 +16,8 @@
 import { pandocMark } from 'micromark-extension-mark'
 import { pandocMarkFromMarkdown, pandocMarkToMarkdown } from 'mdast-util-mark'
 import { gfmStrikethrough } from 'micromark-extension-gfm-strikethrough'
+import { frontmatter } from 'micromark-extension-frontmatter'
+import { frontmatterFromMarkdown, frontmatterToMarkdown } from 'mdast-util-frontmatter'
 import type { Processor } from 'unified'
 import remarkMath from 'remark-math'
 
@@ -134,6 +136,10 @@ export function registerSyntaxExtensions(processor: Processor, switches: SyntaxS
   const add = (field: string, value: unknown) => {
     ;(data[field] ??= []).push(value)
   }
+  // YAML front matter（文件开头的 --- title: ... ---）：Typora 渲染成 md-meta-block，不是横线+段落
+  ;(data.micromarkExtensions ??= []).unshift(frontmatter())
+  add('fromMarkdownExtensions', frontmatterFromMarkdown())
+  add('toMarkdownExtensions', frontmatterToMarkdown())
   // 补丁一：解析侧 —— gfm 扩展是 attach 时就推进 data 的合并对象，单波浪线是闭包选项，
   // 只能从外部把 strikethrough 的 tokenizer 整个换成 singleTilde:false 的版本。
   // 注意 gfm 的合并扩展里 text[126] 是【数组】，整体替换成单个 construct 即可

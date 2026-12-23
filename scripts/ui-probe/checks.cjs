@@ -51,7 +51,8 @@ const { openApp, checker } = require('./harness.cjs')
       const lib = document.querySelector('#file-library')
       const btn = lib?.querySelector('.sidebar-open-folder')
       return !!btn && btn.textContent?.trim() === '打开文件夹…' &&
-        !lib.textContent?.includes('没有打开的文件夹') && !lib.querySelector('.empty-file-placehoder')
+        !lib.textContent?.includes('没有打开的文件夹') && !lib.querySelector('.empty-file-placehoder') &&
+        !document.querySelector('#file-library-search-input')
     }))
 
     c.ok('未保存文档不显示目录位置', !(await app.has('#footer-folder-location')))
@@ -85,8 +86,9 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('目录位置支持键盘 Enter 打开', await page.evaluate(() =>
       window.__calls.some((c) => c[0] === 'plugin:opener|open_path' && c[1]?.path === '/tmp')))
     // ①aa 侧栏 tab 必须真的可见可点（不能被 .sidebar-content 盖住）
-    c.ok('侧栏 文件/大纲/查找 tab 可见且可点', await page.evaluate(() => {
-      const tabs = ['#info-panel-tab-file', '#info-panel-tab-outline', '#info-panel-tab-search']
+    c.ok('侧栏 文件/大纲 tab 可见且可点（查找 tab 已移除）', await page.evaluate(() => {
+      const tabs = ['#info-panel-tab-file', '#info-panel-tab-outline']
+      if (document.querySelector('#info-panel-tab-search')) return false
       return tabs.every((sel) => {
         const el = document.querySelector(sel)
         if (!el) return false
@@ -1012,10 +1014,54 @@ const { openApp, checker } = require('./harness.cjs')
           getComputedStyle(sc).overflowX === 'hidden' && sc.scrollWidth <= sc.clientWidth + 1 &&
           getComputedStyle(long).textOverflow === 'ellipsis' &&
           long.scrollWidth > long.clientWidth && rr.left >= sr.left - 1 && rr.right <= sr.right + 1 &&
-          getComputedStyle(row).fontSize === '14px'
+          getComputedStyle(row).fontSize === '14px' &&
+          (() => {
+            const search = document.querySelector('#file-library-search-input')?.getBoundingClientRect()
+            return !!search && search.bottom <= rr.top + 1
+          })()
       }))
     } finally {
       await uiApp.close()
+    }
+
+    // ⑦c4 YAML front matter：标题等元数据渲染成 md-meta-block（不变成横线/段落），保存原样写回
+    const fmApp = await openApp({
+      chromium,
+      docText: '---\ntitle: 第五章 公共支出理论\ntags: [自考, 公共经济学]\n---\n\n# 第五章 公共支出理论\n\n## 一、公共支出水平\n',
+    })
+    try {
+      const fp = fmApp.page
+      await fmApp.loadDemo()
+      await fp.waitForTimeout(600)
+      const fmView = await fp.evaluate(() => ({
+        meta: document.querySelector('#write .md-meta-block')?.textContent ?? '',
+        h1: document.querySelector('#write h1')?.textContent ?? '',
+        h1count: document.querySelectorAll('#write h1').length,
+        outline: [...document.querySelectorAll('.outline-text')].map((el) => el.textContent),
+      }))
+      await fp.click('#info-panel-tab-outline')
+      await fp.waitForTimeout(300)
+      const outline = await fp.evaluate(() =>
+        [...document.querySelectorAll('.outline-text')].map((el) => el.textContent))
+      await fp.click('#info-panel-tab-file')
+      await fp.evaluate(() => { window.__calls.length = 0 })
+      await fmApp.menu('save')
+      const saved = await fp.evaluate(() => {
+        const call = [...window.__calls].reverse().find((x) => x[0] === 'write_file')
+        return call?.[1]?.content ?? ''
+      })
+      c.ok(
+        'YAML front matter 渲染成元数据块（title 可读），大纲不混入 tags，保存原样写回',
+        fmView.meta.includes('title: 第五章 公共支出理论') &&
+          fmView.meta.includes('tags: [自考, 公共经济学]') &&
+          fmView.h1 === '第五章 公共支出理论' && fmView.h1count === 1 &&
+          outline.join('|') === '第五章 公共支出理论|一、公共支出水平' &&
+          saved.startsWith('---\ntitle: 第五章 公共支出理论\n') &&
+          saved.includes('# 第五章 公共支出理论'),
+        JSON.stringify({ fmView, outline, saved: saved.slice(0, 60) }),
+      )
+    } finally {
+      await fmApp.close()
     }
 
     // ⑦d 检查更新弹窗：分组更新日志、键盘关闭、窄窗口不溢出

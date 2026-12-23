@@ -49,8 +49,19 @@ function setextLevel(line: string, nextLine: string): 1 | 2 | null {
 export function parseHeadings(markdown: string): Heading[] {
   const headings: Heading[] = []
   const lines = markdown.split('\n')
+  let start = 0
+  // YAML front matter：开头 --- 到闭合行（--- 或 ...），整块跳过；否则 tags: [...] 会被
+  // 下一条 --- 当成 setext 标题塞进大纲
+  if (/^---[ \t]*$/.test(lines[0] ?? '')) {
+    for (let i = 1; i < lines.length; i += 1) {
+      if (/^(?:---|\.\.\.)[ \t]*$/.test(lines[i])) {
+        start = i + 1
+        break
+      }
+    }
+  }
   let fence: Fence | null = null
-  for (let i = 0; i < lines.length; i += 1) {
+  for (let i = start; i < lines.length; i += 1) {
     const line = lines[i]
     const marker = fenceMarker(line)
     if (marker) {

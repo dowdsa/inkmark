@@ -165,6 +165,50 @@ export const mathBlockSchema = $nodeSchema('math_block', () => ({
   },
 }))
 
+/** YAML front matter（--- ... ---）→ pre.md-meta-block（同 Typora 的元数据块；源码模式里可编辑） */
+export const metaBlockSchema = $nodeSchema('meta_block', () => ({
+  group: 'block',
+  atom: true,
+  selectable: true,
+  attrs: { value: { default: '' } },
+  parseDOM: [{ tag: 'pre.md-meta-block' }],
+  toDOM: () => ['pre', { class: 'md-meta-block' }],
+  parseMarkdown: {
+    match: (node: { type: string }) => node.type === 'yaml',
+    runner: (state: any, node: MdastNode, type: any) => {
+      state.addNode(type, { value: node.value ?? '' })
+    },
+  },
+  toMarkdown: {
+    match: (node: any) => node.type.name === 'meta_block',
+    runner: (state: any, node: any) => {
+      state.addNode('yaml', undefined, undefined, { value: node.attrs.value })
+    },
+  },
+}))
+
+export const metaBlockView = $view(metaBlockSchema.node, () => (initialNode: any) => {
+  let node = initialNode
+  const dom = document.createElement('pre')
+  dom.className = 'md-meta-block'
+  const sync = () => {
+    dom.dataset.value = String(node.attrs.value ?? '')
+    dom.textContent = dom.dataset.value
+  }
+  sync()
+  return {
+    dom,
+    update(next: any) {
+      if (next.type.name !== node.type.name) return false
+      if (next.attrs.value !== node.attrs.value) {
+        node = next
+        sync()
+      }
+      return true
+    },
+  }
+})
+
 /** KaTeX 渲染的 node view（渲染失败就显示源码，不炸编辑器） */
 function katexView(displayMode: boolean) {
   return (initialNode: any) => {

@@ -53,6 +53,26 @@ body {
   padding-top: 36px;
 }
 
+/* YAML front matter → Typora 的元数据块（pre.md-meta-block）：低对比底、等宽小字，最终保留 YAML 原文 */
+#write pre.md-meta-block {
+  margin: 0 0 1rem !important;
+  padding: 1rem;
+  font-family: var(--mono, monospace);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--text-dim, #777);
+  background: var(--pre-bg, #f7f7f7);
+  border: 1px solid color-mix(in srgb, var(--window-border, #ddd) 60%, transparent);
+  border-radius: 5px;
+  white-space: pre-wrap;
+  overflow-x: hidden;
+  user-select: text;
+}
+
+#write pre.md-meta-block.ProseMirror-selectednode {
+  outline: none;
+}
+
 #write > p:first-child {
   margin-top: 0;
 }

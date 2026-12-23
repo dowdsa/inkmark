@@ -834,24 +834,19 @@ button {
   font-size: 13px;
 }
 
-/* ── 侧栏「查找」tab 的全局搜索结果 ── */
-#file-library-search {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  overflow: hidden;
-}
-
+/* ── 文件栏内嵌的文件夹搜索（仅打开文件夹且文件 tab 激活时显示）── */
 #file-library-search-input {
-  flex: none;
-  width: calc(100% - 24px);
-  margin: 10px 12px 6px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  width: calc(100% - 16px);
+  margin: 8px;
+  box-sizing: border-box;
+  background: var(--bg-color);
 }
 
 #file-library-search-result {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
+  min-width: 0;
 }
 
 #file-library-search-result .ty-search-item {

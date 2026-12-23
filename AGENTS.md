@@ -188,9 +188,9 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 
 13. **Tauri 同步 command 跑在主线程上**（改命令时必看）：磁盘 IO / 网络 / 子进程类命令必须标 `#[tauri::command(async)]`（函数保持同步签名也照样单测，macro 会丢线程池）。否则会卡主线程：启动 2 秒后的静默 `check_update`（同步 ureq）曾经堵住主线程，导致此时点「打开文件」调起系统选择器明显卡顿；`export_pandoc`/`import_pandoc`/搜索/目录遍历同理。`update_menu` 这类菜单操作保留同步（需要在主线程语义下操作原生菜单）。
 14. **侧栏收起后正文没铺满**：根节点 class 一直带 `pin-outline`（Typora 的 sticky 类），而 App.css 里曾写 `.pin-outline .typora-content { left: var(--sidebar-width) }` —— 它不判断侧栏是否显示，收起后正文右侧留 270px 空白（`.tab-strip` 同样）。左侧偏移必须由 `.sidebar-open` 控制（`chrome.css` 已有 `.sidebar-open .typora-content`，App.css 别再用 `.pin-outline` 覆盖它）；探针有「侧栏收起 left=0 / 展开=侧栏宽」两条断言。
-15. **侧栏底部 footer 的显示条件**：`.sidebar-footer` 高 30px 与状态栏对齐，只在「文件」tab 且已打开文件夹（根节点没有 `ty-no-mount-folder`）时显示；未打开文件夹/大纲/查找 tab 底部什么都不显示（无文字、无分割线）。平时只露「+」新建按钮，悬停侧栏才淡入「打开文件夹…」文字。状态栏 `.ty-footer` 展开时 `left: var(--sidebar-width)`，别盖住 footer。
+15. **侧栏底部 footer 的显示条件**：`.sidebar-footer` 高 30px 与状态栏对齐，只在「文件」tab 且已打开文件夹（根节点没有 `ty-no-mount-folder`）时显示；未打开文件夹/大纲 tab 底部什么都不显示（无文字、无分割线）。平时只露「+」新建按钮，悬停侧栏才淡入「打开文件夹…」文字。状态栏 `.ty-footer` 展开时 `left: var(--sidebar-width)`，别盖住 footer。
 16. **侧栏开关图标要对标 Typora #outline-btn**：展开时显示左箭头 `<`（别 rotate 180 变成向右）；收起时显示空心圆，悬停才变实心；按钮最小宽 30px 居中。
-17. **侧栏 tab 必须真的可见可点**：`.info-panel-tab-wrapper` 高 54px（对齐 Typora native-window 的 `.sidebar-content{top:54px}`），`.info-panel-tab` margin-top 12px；之前 wrapper 只有 12px 高、子项高度被压成 0 又被 `.sidebar-content` 盖住，导致「文件/大纲/查找」看不见也点不到。探针用 elementFromPoint + 真实 click 守着。
+17. **侧栏 tab 必须真的可见可点**：`.info-panel-tab-wrapper` 高 54px（对齐 Typora native-window 的 `.sidebar-content{top:54px}`），`.info-panel-tab` margin-top 12px；之前 wrapper 只有 12px 高、子项高度被压成 0 又被 `.sidebar-content` 盖住，导致「文件/大纲」看不见也点不到。探针用 elementFromPoint + 真实 click 守着。侧栏只有文件/大纲 tab，原「查找」tab 已并入文件栏。
     **文件树 `folder` 是树根，不是当前文档目录**：打开树内文件只展开并加载祖先目录（`revealInTree`），不能把 `folder` 改成文件父目录，否则顶层过滤只剩当前目录。
 
 ## 6.5 已知 bug（未修，下次动手从这里挑）
@@ -267,7 +267,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     **改样式必须改后面那一份**，改前面那份会被静默覆盖。
 17. **菜单 id 要四处手工对齐**：`src-tauri/src/menu.rs` 的 `mod id` ↔ `src/App.tsx` 的 `onMenu()` ↔
     `src/shortcuts.ts` 的 `EDITOR_KEYS` ↔ `src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键表（第四份是纯文案，最容易被忘）。
-18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **125 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
+18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **126 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
     `docs/REGRESSION.md` 与 `scripts/ui-probe/README.md` 已不再写条数，将来要写就用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）。
     **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：缩放、自动保存计时、
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
@@ -340,7 +340,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     「优先相对路径」只在图片位于文档目录内时生效（`../` 开头仍复制进 assets/）。
 32. **其它审计修复**：侧栏顶层过滤用 `samePath`；文件夹搜索 250ms 去抖 + 丢弃过期结果；Windows 大小写改名允许；
     PDF 导出在源码模式禁用并提示；导出 HTML 图表渲染失败保留源码；删掉死代码（printDoc/zoomLevel/matchLine/未用 SVG）。
-33. **测试**：Rust 23 个单测（含编码写回、显式字符集与缓存迁移、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 33 条（含路径 UNC/大小写、图片 title 规范化、NSIS 升级跳过卸载页、capabilities 的 open_path scope）；探针 125 条（含图表开关关闭导出、待落盘图片跨标签页、更新弹窗分组日志与窄窗口、状态栏目录+文件名、字符集切换、侧栏拖宽、长文件名省略与空文件栏入口）。
+33. **测试**：Rust 23 个单测（含编码写回、显式字符集与缓存迁移、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 35 条（含 YAML front matter round-trip、headings 跳过 frontmatter、路径 UNC/大小写、NSIS、capabilities scope）；探针 126 条（含 frontmatter 元数据块+保存回写、图表/更新弹窗/状态栏/字符集/侧栏拖宽/空栏入口）。
 
 **2026-10-12 二次审计修复（pre-push / 探针 / cargo test 覆盖）**
 34. **本地图片真正能显示**：Markdown 图片保留相对 src，编辑器里经 `resolveImagePath` + `convertFileSrc` 按当前文档目录转 asset URL；启用 `assetProtocol`（scope `**`）。同时修了 remark 把无 title 图片解析成 `null`、Milkdown imageSchema 只收 string 导致整张图被丢掉的原生 bug（`normalizeImageTitles`）。
@@ -378,6 +378,8 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 54. **状态栏右下角顺序与字符集切换（2026-12-23）**：float right 先出现的在右，DOM 顺序是「字符集 → 换行符 → 字数」，视觉从左到右为 `N 词`、`LF/CRLF`、`UTF-8/UTF-8 BOM/GB18030`。字符集按钮最右，点击或 Enter 展开 `#footer-encoding-info` 菜单（当前项打勾，点空白/Esc 收起；展开时隐藏按钮 tooltip 防遮挡菜单）。切换字符集只改当前 tab 的 `encoding`，保存时算脏并随 `writeFile(path, content, encoding)` 显式传给 Rust（返回 `{mtime, encoding}` 实际结果，GB18030 回退时同步实际值）；`read_file` 返回识别到的 `encoding`。`encoding/savedEncoding` 已进 stash、崩溃快照、dirty 判定与快照恢复；Rust `write_file` 可带 encoding（缺省沿用缓存），23 个单测；探针新增 5 条断言（顺序/菜单/切换保存/键盘）。
 55. **侧栏拖宽卡顿与文件树横向滚动（2026-12-23）**：`Sidebar` 拖拽不再每个 mousemove setState 重渲染整个 App，而是 rAF 节流直接写 `document.documentElement` 的 `--sidebar-width`（侧栏/正文/状态栏/tab 条共用），松手才 `onResizeWidth` 提交并持久化；拖拽中 `html.sidebar-resizing` 关掉宽度过渡并统一 `col-resize` 光标，`App` 用 `useLayoutEffect` 初始/持久化变量。文件树去掉 `allow-file-tree-scroll`，`.sidebar-content {overflow-x:hidden}`；`.file-node-content` 改 flex + min-width:0，`.file-node-title` 省略号，长文件名悬停 `title` 看全名；探针断言拖拽中 CSS 变量/正文/状态栏同步且 transition 0s，以及长文件名不产生横向滚动。
 56. **侧栏空态与文件树字号（2026-12-23）**：不再显示「没有打开的文件夹 / 没有文件 / 空文件夹 / 大纲内容为空 / 先打开一个文件夹 / 输入关键字 / 没有匹配的文件」这些空提示；文件栏未打开文件夹时改为显示 `.sidebar-open-folder` 按钮（文件夹图标 + 「打开文件夹…」，点它走 `onOpenFolder`）；加载中与搜索截断提示保留。文件树条目字号从 15px 降到 14px（`.file-node-content`），搜索输入与 footer 不变。
+57. **YAML front matter 渲染（2026-12-23）**：引入 `micromark-extension-frontmatter` + `mdast-util-frontmatter`（MIT）在 `syntaxRemark.ts` 无条件注册（frontmatter() unshift 进 micromarkExtensions，`frontmatterFromMarkdown()`/`frontmatterToMarkdown()` 要**调用**工厂再入数组）；Milkdown schema `meta_block`（`parseMarkdown` 匹配 mdast `yaml`，`toMarkdown` 写回 `yaml`，node view 渲染 `<pre class="md-meta-block">`，选中去掉 ProseMirror 蓝框）；CSS 在 content.css。`headings.ts` 跳过开头 frontmatter 防 tags 行被当 setext 标题。源码模式可编辑，所见即所得只读（点选不破坏保存）。`format@0.2.2` 用旧 `licenses: [{type:'MIT'}]` 字段，`scripts/license-check.cjs` 已兼容读取。
+58. **查找并入文件栏（2026-12-23）**：`SidebarTab` 去掉 `search`，侧栏只剩「文件/大纲」；文件夹搜索框 `#file-library-search-input` 只放在文件 tab 且 `folder != null` 时显示（位于文件树上方 sticky），输入关键字时结果 `#file-library-search-result` 替换树显示（空结果不显示占位，截断提示保留）。原 `#file-library-search` 查找 tab 已删除。
 
 ## 7. 已知未做（别当 bug）
 

@@ -130,14 +130,14 @@
 
 ### 3.4 侧边栏 `#typora-sidebar`
 
-Tab（Windows/Linux 版布局，`info-panel-tab`）：左边一个「文件」，右边「大纲」「查找」。
+Tab（`info-panel-tab`）：inkmark 只保留左边「文件」「大纲」两个（原「查找」tab 已并入文件栏；打开文件夹后搜索框显示在文件列上方）。
 
 ```
 ┌────────────────────────────┐
-│ 文件            大纲  查找  │  .info-panel-tab 84px
+│ 文件      大纲              │  .info-panel-tab 84px
 ├────────────────────────────┤
-│                            │
-│  内容：文件树 / 大纲 / 查找结果 │  #sidebar-content
+│ [搜索当前文件夹]（仅开文件夹）│
+│  内容：文件树 / 大纲         │  #sidebar-content
 │                            │
 ├────────────────────────────┤
 │ ＋              ⚙    ⋮  ⇄  │  #ty-sidebar-footer
@@ -145,7 +145,7 @@ Tab（Windows/Linux 版布局，`info-panel-tab`）：左边一个「文件」�
 ```text
 - footer 左侧：`#sidebar-new-file-btn`（新建文件，`ty-add`）、`#unpin-outline-btn`（关闭大纲视图）
 - footer 右侧：`#sidebar-menu-btn`（打开文件夹…，点击出 `#sidebar-files-menu`：操作 / 新建文件 / 查找 / 在 Finder 中显示 / 打开文件夹… / 刷新 / 排序 / 最近使用的目录 / 目录）、`#switch-file-list-btn`（切换列表／树视图）
-- inkmark 空态：各栏为空不显示占位提示；未打开文件夹时文件栏显示「打开文件夹…」入口（.sidebar-open-folder）；仅加载中与搜索截断保留提示；文件树条目 14px
+- inkmark 空态：各栏为空不显示占位提示；未打开文件夹时文件栏显示「打开文件夹…」入口（.sidebar-open-folder）；仅加载中与搜索截断保留提示；文件树条目 14px；YAML front matter 渲染为灰色等宽 `pre.md-meta-block`（同 Typora）
 - 侧栏可拖拽调宽：`#typora-sidebar-resizer`
 
 ## 4. 当前 inkmark 的差距
@@ -181,7 +181,7 @@ Tab（Windows/Linux 版布局，`info-panel-tab`）：左边一个「文件」�
    - ❌ 全局搜索（侧栏查找 tab）：未实现，tab 里是「全局搜索未实现」占位
    - ❌ 排序切换（按名称/日期/创建）、新建文件/文件夹（落盘）、重命名/删除：未实现
 3. **菜单功能补齐**：主题列表、偏好设置面板（完整项）、导出、打印、关于
-4. ◐ **编辑区功能（2026-10-10 补齐了图表）**：查找替换（`#md-searchpanel`）、快速打开（Ctrl+P）、专注模式、打字机模式、数学公式、mermaid 均已通；**本轮补上 ` ```flow ` 与 ` ```sequence ` 两种围栏**——渲染用 npm 包 `flowchart.js` + `@rokt33r/js-sequence-diagrams`（原先拷进来的 Typora `diagram.min.js` 已在许可拆除中删除，见第 8 节）。剩余：脚注、目录、front matter 渲染
+4. ◐ **编辑区功能（2026-10-10 补齐了图表）**：查找替换（`#md-searchpanel`）、快速打开（Ctrl+P）、专注模式、打字机模式、数学公式、mermaid 均已通；**本轮补上 ` ```flow ` 与 ` ```sequence ` 两种围栏**——渲染用 npm 包 `flowchart.js` + `@rokt33r/js-sequence-diagrams`（原先拷进来的 Typora `diagram.min.js` 已在许可拆除中删除，见第 8 节）。剩余：脚注、目录（front matter 已于 2026-12-23 渲染成 `pre.md-meta-block`）
 5. **主题系统**：按 `style/themes/` 逐套还原
 
 ## 6. 样式：数值照 Typora，CSS 自写（2026-10-09 拷贝 → 2026-10-10 拆除）
@@ -228,7 +228,7 @@ Tab（Windows/Linux 版布局，`info-panel-tab`）：左边一个「文件」�
   **h1/h2 原版就不标**（字号差一眼认得出），别当缺失补。前提是 `h1~h6{position:relative}`，颜色读 `--heading-char-color`
 - 任务列表：Typora 是 `.md-task-list-item > input { margin-left:-1.3em }`（input 在文字流里）；我们是装饰器 + 绝对定位（视觉位置已对齐，机制不同）
 - 图片：Typora 是 `.md-image > .md-meta`（图片 alt 编辑框）；我们是裸 `<img>`
-- front matter（YAML）：Typora 渲染成 `pre.md-meta-block`；我们目前当普通代码块
+- front matter（YAML）：Typora 渲染成 `pre.md-meta-block`；我们同样渲染成 `pre.md-meta-block`（等宽灰块，保存原样写回；源码模式可改）
 - `.md-toc` / `.md-tag` / `.md-lang`：TOC 标签等我们尚无对应功能
 - 代码块里的 CodeMirror 字体/行高：主题假定它继承 .md-fences，需要逐项核
 

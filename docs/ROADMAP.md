@@ -106,8 +106,8 @@ sudo apt update && sudo apt install -y \
 - [x] **原先置灰的 11 项全部实现**：查找替换（`#md-searchpanel`）、链接插入、图片插入（复制到 `assets/`）、
       专注模式（F8）、打字机模式（F9）、放大/缩小/实际大小（webview `setZoom`）、
       打开主题文件夹（含用户 `*.css` 主题）、导出 PDF（系统打印）、导出图片 PNG（html2canvas）、
-      帮助→许可与出处、侧栏「查找」tab 的文件夹全文搜索
-- [x] 侧边栏文件树（懒加载 / 自然排序 / 打开文件夹 / 在文件管理器中显示 / 拖宽）——更早完成；2026-12-23 拖宽改为 CSS 变量直写+rAF（无 React 重渲染/无过渡），文件树无横向滚动、长文件名自动省略；空栏目不显示占位提示，未开文件夹时文件栏提供「打开文件夹…」入口，条目字号 14px
+      帮助→许可与出处、文件栏内嵌的文件夹全文搜索（2026-12-23 从独立查找 tab 迁入，仅打开文件夹后显示）
+- [x] 侧边栏文件树（懒加载 / 自然排序 / 打开文件夹 / 在文件管理器中显示 / 拖宽）——更早完成；2026-12-23 拖宽改为 CSS 变量直写+rAF（无 React 重渲染/无过渡），文件树无横向滚动、长文件名自动省略；空栏目不显示占位提示，未开文件夹时文件栏提供「打开文件夹…」入口，条目字号 14px；侧栏只保留「文件/大纲」两个 tab，文件夹查找框内嵌文件列上方；YAML front matter 渲染为 `pre.md-meta-block`（title/tags 可读、保存原样写回）
 
 > 图表围栏补齐：mermaid 之外，flow（flowchart.js）与 sequence（@rokt33r/js-sequence-diagrams）也已渲染（都走 npm，见 `docs/TECH_STACK.md` 3.5）
 > 2026-10-10 修：**标签里带 `<br>` 的 mermaid 图全都不显示**（表现为「图表渲染超时」）。
@@ -183,7 +183,7 @@ sudo apt update && sudo apt install -y \
 ## 3. 测试策略
 
 - ~~无正式单测要求（自用项目）~~（2026-10-12 更新：现在有三层，跑法见 `AGENTS.md` 第 4 节）：
-  - `npm test` —— 解析层/路径/工具单测 33 条（node 内置 runner，零依赖；锁 GFM 单波浪线补丁、扩展语法 round-trip、路径 UNC/大小写/文件夹路径替换、大纲 setext/缩进、IME 组合、图片路径重映射、NSIS 升级跳过卸载页、capabilities 的 open_path scope）
+  - `npm test` —— 解析层/路径/工具单测 35 条（node 内置 runner，零依赖；锁 GFM 单波浪线补丁、扩展语法 round-trip、YAML front matter round-trip、大纲跳过 front matter、路径 UNC/大小写、文件夹路径替换、大纲 setext/缩进、IME 组合、图片路径重映射、NSIS 升级跳过卸载页、capabilities 的 open_path scope）
   - `cd src-tauri && cargo test` —— 在跑的 22 条
   - `npm run probe` —— 无头 Chromium 里的界面自查（条数用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）
   - **但没有 CI**：以上全靠人想起来才跑（见 6.5.23）
@@ -191,7 +191,7 @@ sudo apt update && sudo apt install -y \
   - 每次升级 Milkdown/ProseMirror 版本后跑一遍 IME 回归清单
   - 保存流程用「kill -9 模拟崩溃」验证 tmp+rename 原子性
 - 勾选式回归清单在 `docs/REGRESSION.md`，改完东西按它跑一遍
-- 机器能跑的：`cd src-tauri && cargo test`（23 个单测）+ `npx tsc --noEmit` + `npm run build` + `npm test`（33 条）+ `npm run probe`（125 条）
+- 机器能跑的：`cd src-tauri && cargo test`（23 个单测）+ `npx tsc --noEmit` + `npm run build` + `npm test`（35 条）+ `npm run probe`（126 条）
 
 ## 4. 风险与应对
 

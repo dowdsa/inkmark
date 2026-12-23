@@ -34,3 +34,15 @@ test('parseHeadings 支持 ATX、前导空格、setext 与围栏跳过', () => {
     ],
   )
 })
+
+
+test('parseHeadings 跳过 YAML front matter（不把 tags 行当成 setext 标题）', () => {
+  const md = ['---', 'title: 第五章 公共支出理论', 'tags: [自考, 公共经济学]', '---', '', '# 第五章 公共支出理论', '', '## 一、公共支出'].join('\n')
+  assert.deepEqual(
+    parseHeadings(md).map((h) => [h.level, h.text, h.line]),
+    [
+      [1, '第五章 公共支出理论', 6],
+      [2, '一、公共支出', 8],
+    ],
+  )
+})

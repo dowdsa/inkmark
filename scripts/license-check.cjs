@@ -105,7 +105,11 @@ function scanLock(lockRel, label, runtimeRoots) {
     if (!lic) {
       const pj = path.join(nmDir, name, 'package.json')
       if (fs.existsSync(pj)) {
-        lic = JSON.parse(fs.readFileSync(pj, 'utf8')).license
+        const meta = JSON.parse(fs.readFileSync(pj, 'utf8'))
+        // 老包（如 format@0.2.2）把许可写在 licenses: [{ type: 'MIT' }] 数组里而不是 license
+        lic = meta.license ?? (Array.isArray(meta.licenses)
+          ? meta.licenses.map((x) => (typeof x === 'string' ? x : x?.type)).filter(Boolean).join(' OR ')
+          : undefined)
         src = 'package.json'
       }
     }

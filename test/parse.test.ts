@@ -54,6 +54,19 @@ function roundTrip(switches: SyntaxSwitches, md: string): [string, string] {
   return [once, twice]
 }
 
+test('YAML front matter → yaml 节点并原样写回（Typora md-meta-block）', () => {
+  const md = '---\ntitle: 第五章 公共支出理论\ntags: [自考, 公共经济学]\n---\n\n# 第五章 公共支出理论\n'
+  const proc = pipeline(sw())
+  const tree = proc.runSync(proc.parse(md)) as unknown as {
+    children: { type: string; value?: string }[]
+  }
+  assert.equal(tree.children[0].type, 'yaml')
+  assert.equal(tree.children[0].value, 'title: 第五章 公共支出理论\ntags: [自考, 公共经济学]')
+  const [once, twice] = roundTrip(sw(), md)
+  assert.ok(once.startsWith('---\ntitle: 第五章 公共支出理论\n'))
+  assert.equal(once, twice)
+})
+
 test('GFM 单波浪线补丁：开关全关时 ~2~ 是字面文本（不是删除线）', () => {
   // 这条是给 6.5.12 上的保险：补丁失效时 GFM 会把 ~2~ 认成删除线，
   // 保存时归一成 ~~2~~，把用户的文档改脏

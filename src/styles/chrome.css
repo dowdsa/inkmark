@@ -70,16 +70,14 @@
 
 /* 选中态：body 上的 active-tab-* 决定哪个 tab 加粗并出 4px 下划线 */
 .active-tab-files #info-panel-tab-file,
-.active-tab-outline #info-panel-tab-outline,
-.active-tab-search #info-panel-tab-search {
+.active-tab-outline #info-panel-tab-outline {
   font-weight: 700;
   opacity: 1;
   color: var(--text-color);
 }
 
 .active-tab-files #info-panel-tab-file .info-panel-tab-border,
-.active-tab-outline #info-panel-tab-outline .info-panel-tab-border,
-.active-tab-search #info-panel-tab-search .info-panel-tab-border {
+.active-tab-outline #info-panel-tab-outline .info-panel-tab-border {
   height: 3px;
   background-color: var(--primary-color, #2f6bc4);
 }

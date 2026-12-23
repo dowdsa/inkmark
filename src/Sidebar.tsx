@@ -28,7 +28,7 @@ const btn = (run: () => void, role = 'button') => ({
     }
   },
 })
-export type SidebarTab = 'files' | 'outline' | 'search'
+export type SidebarTab = 'files' | 'outline'
 
 interface SidebarProps {
   tab: SidebarTab
@@ -390,15 +390,12 @@ export function Sidebar({
           .active-tab-files.use-file-tree-style .sidebar-content{bottom:30px} 不生效，
           底部 footer（新建文件／打开文件夹）也一直是 display:none */}
       <div className="typora-sidebar use-file-tree-style stopselect" id="typora-sidebar">
-        {/* tab 结构照 Typora 原版 window.html：占位 + 左「文件」/ 右「大纲」「查找」+ 尾占位。
-            id 必须是 info-panel-tab-file（单数）——chrome.css 的
-            .active-tab-files #info-panel-tab-file{font-weight:700} 与那条 4px 下划线只认它 */}
+        {/* tab 只留「文件 / 大纲」；id 必须是 info-panel-tab-file（单数）——chrome.css 的
+            .active-tab-files #info-panel-tab-file{font-weight:700} 与 4px 下划线只认它。
+            文件夹搜索框内嵌在「文件」栏文件列上方，打开文件夹时才显示 */}
         <div className="info-panel-tab-wrapper ty-tab-wrapper">
-          <FlexSpacer />
           <Tab id="info-panel-tab-file" label="文件" onTab={() => onTab('files')} />
-          <FlexSpacer />
           <Tab id="info-panel-tab-outline" label="大纲" onTab={() => onTab('outline')} />
-          <Tab id="info-panel-tab-search" label="查找" onTab={() => onTab('search')} />
           <FlexSpacer />
         </div>
         <div className="sidebar-content" id="sidebar-content">
@@ -425,61 +422,59 @@ export function Sidebar({
                   </svg>
                   <span>打开文件夹…</span>
                 </button>
-              ) : busy ? (
-                <div className="empty-file-placehoder">加载中</div>
               ) : (
-                tree
-                  .filter((n) => samePath(dirname(n.path), folder))
-                  .map((n) => (
-                    <TreeNode
-                      key={n.path}
-                      node={n}
-                      depth={0}
-                      expanded={expanded}
-                      onToggleDir={onToggleDir}
-                      onOpenFile={onOpenFile}
-                      activePath={activePath}
-                    />
-                  ))
+                <>
+                  <input
+                    id="file-library-search-input"
+                    className="form-control sidebar-file-search"
+                    placeholder="搜索当前文件夹"
+                    spellCheck={false}
+                    value={searchQuery}
+                    onChange={(e) => onSearch(e.target.value)}
+                  />
+                  {searchQuery.trim() ? (
+                    <div id="file-library-search-result">
+                      {searchHits.map((h, i) => (
+                        <div
+                          key={`${h.path}:${h.line}:${i}`}
+                          className="ty-search-item"
+                          onClick={() => onOpenHit(h)}
+                        >
+                          <div className="ty-search-item-summary">
+                            <span className="file-list-item-file-name">{basename(h.path)}</span>
+                            <span className="file-list-item-parent-loc">{dirname(h.path)}</span>
+                          </div>
+                          <div className="ty-search-item-line">{h.text}</div>
+                        </div>
+                      ))}
+                      {searchHits.length > 0 && searchTruncated && (
+                        <div className="empty-file-placehoder">结果不全：最多扫描 500 个文件、返回 200 条命中</div>
+                      )}
+                    </div>
+                  ) : busy ? (
+                    <div className="empty-file-placehoder">加载中</div>
+                  ) : (
+                    tree
+                      .filter((n) => samePath(dirname(n.path), folder))
+                      .map((n) => (
+                        <TreeNode
+                          key={n.path}
+                          node={n}
+                          depth={0}
+                          expanded={expanded}
+                          onToggleDir={onToggleDir}
+                          onOpenFile={onOpenFile}
+                          activePath={activePath}
+                        />
+                      ))
+                  )}
+                </>
               )}
             </div>
           )}
           {tab === 'outline' && (
             <div id="outline-content" className="outline-content sidebar-content-content">
               <Outline content={content} onJump={onJump} />
-            </div>
-          )}
-          {tab === 'search' && (
-            <div id="file-library-search" className="sidebar-content-content ty-sidebar-search-panel">
-              <input
-                id="file-library-search-input"
-                className="form-control"
-                placeholder="在文件夹内搜索"
-                spellCheck={false}
-                disabled={!folder}
-                value={searchQuery}
-                onChange={(e) => onSearch(e.target.value)}
-              />
-              <div id="file-library-search-result">
-                {folder &&
-                  searchQuery.trim() &&
-                  searchHits.map((h, i) => (
-                    <div
-                      key={`${h.path}:${h.line}:${i}`}
-                      className="ty-search-item"
-                      onClick={() => onOpenHit(h)}
-                    >
-                      <div className="ty-search-item-summary">
-                        <span className="file-list-item-file-name">{basename(h.path)}</span>
-                        <span className="file-list-item-parent-loc">{dirname(h.path)}</span>
-                      </div>
-                      <div className="ty-search-item-line">{h.text}</div>
-                    </div>
-                  ))}
-                {folder && searchQuery.trim() && searchHits.length > 0 && searchTruncated && (
-                  <div className="empty-file-placehoder">结果不全：最多扫描 500 个文件、返回 200 条命中</div>
-                )}
-              </div>
             </div>
           )}
         </div>
