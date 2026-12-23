@@ -265,9 +265,9 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     **改样式必须改后面那一份**，改前面那份会被静默覆盖。
 17. **菜单 id 要四处手工对齐**：`src-tauri/src/menu.rs` 的 `mod id` ↔ `src/App.tsx` 的 `onMenu()` ↔
     `src/shortcuts.ts` 的 `EDITOR_KEYS` ↔ `src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键表（第四份是纯文案，最容易被忘）。
-18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **111 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
+18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **113 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
     `docs/REGRESSION.md` 与 `scripts/ui-probe/README.md` 已不再写条数，将来要写就用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）。
-    **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：检查更新、侧栏拖宽、缩放、自动保存计时、
+    **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：侧栏拖宽、缩放、自动保存计时、
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
 19. **官网域名为 `https://inkmark.lhaox.com`**：`src/App.tsx` 的 `UPDATE_URL` 与 `site/public/latest.json` 的 `url` 已指向该域名，
     `site/index.html` 的 `og:image` / `canonical` / `og:url` 也已是该域名的绝对地址；剩余动作只是把 `site/dist/` 部署上去。
@@ -338,7 +338,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     「优先相对路径」只在图片位于文档目录内时生效（`../` 开头仍复制进 assets/）。
 32. **其它审计修复**：侧栏顶层过滤用 `samePath`；文件夹搜索 250ms 去抖 + 丢弃过期结果；Windows 大小写改名允许；
     PDF 导出在源码模式禁用并提示；导出 HTML 图表渲染失败保留源码；删掉死代码（printDoc/zoomLevel/matchLine/未用 SVG）。
-33. **测试**：Rust 22 个单测（含编码写回、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 32 条（含路径 UNC/大小写、图片 title 规范化、NSIS 升级跳过卸载页）；探针 111 条（含图表开关关闭导出、待落盘图片跨标签页）。
+33. **测试**：Rust 22 个单测（含编码写回、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 32 条（含路径 UNC/大小写、图片 title 规范化、NSIS 升级跳过卸载页）；探针 113 条（含图表开关关闭导出、待落盘图片跨标签页、更新弹窗分组日志与窄窗口）。
 
 **2026-10-12 二次审计修复（pre-push / 探针 / cargo test 覆盖）**
 34. **本地图片真正能显示**：Markdown 图片保留相对 src，编辑器里经 `resolveImagePath` + `convertFileSrc` 按当前文档目录转 asset URL；启用 `assetProtocol`（scope `**`）。同时修了 remark 把无 title 图片解析成 `null`、Milkdown imageSchema 只收 string 导致整张图被丢掉的原生 bug（`normalizeImageTitles`）。
@@ -352,6 +352,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 39. **字数统计面板**：点右下角「N 词」展开，点击空白处或按 Esc 自动收起（判断 `wordCountRef`/`panelRef`，避免点按钮自己先被 document mousedown 关掉）；右下角字数按钮旁新增换行符切换按钮（Unix 换行符 LF / Windows 换行符 CRLF，文案同 Typora Menu.json），不在字数弹窗里；两个按钮间距 10px，悬浮提示用 `data-tip` 自定义向上弹出（不依赖原生 title 的下方气泡）。内部编辑器始终用 LF，读入时 `detectLineEnding` 记住原文件行尾并 `normalizeLineEndings`，保存/另存时 `applyLineEnding` 转换后写盘；切换行尾算脏（`savedLineEnding` 不同），多标签 stash 与崩溃快照都记录 `lineEnding`/`savedLineEnding`。
 
 40. **检查更新**：当前 `site/public/latest.json` 是 `0.1.3`，与桌面端版本一致，所以手动检查只会提示「已是最新版本（0.1.3）」，这是正常结果而非功能失效；真出新版时把清单版本/notes/url 改高即可弹更新弹窗。`checkUpdate` 现在不再把请求失败或格式错误静默吞成「已是最新」：Rust 报错/形状不对会走 errorbar；请求带时间戳绕过缓存；`showError` 对 Error 取 message 去掉 `Error: ` 前缀。
+    弹窗在 `src/UpdateDialog.tsx`（CSS 在 App.css「更新弹窗」段）：显示新/当前版本与分组更新日志（notes 按 `## 标题` 分组、`- ` 条目成列表，无 notes 显示空状态）；宽 `min(520px, 100%)`、高 `min(680px, 100dvh - 48px)`，只有日志区滚动、标题和按钮固定；初始焦点在关闭按钮、Esc 关闭、Tab 循环；主操作「前往下载」、次操作「稍后提醒 / 跳过此版本」。`latest.json` 的 notes 用 `## 新增 / ## 改进 / ## 修复` + `- ` 条目（与官网 changelog.ts 同款文案）。
 
 **2026-12-21 全仓审计修复**
 
@@ -370,6 +371,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 49. **配色回收为「果摊淡彩」（finesse quieter）**：保留果摊色相但降低彩度与面积——三张指标卡由整块高饱和改为浅芒果黄 `#ffe6ad` / 浅薄荷绿 `#d6f2e8` / 浅珊瑚粉 `#ffe0e7` 深字（暗色主题改为深色淡彩卡 `#3b2f16`/`#16332b`/`#3a1e27` 配浅字）；图表卡底色收成近白暖/近白绿 `#fff8ea` / `#f1faf6`（暗色 `#262217` / `#172620`）；导航选中、版本胶囊、筛选/状态选中从满色亮黄改为浅黄底深字（暗色 `#4a3a17` + `#ffe6ad`）；曲线略细（2.2px）且色值降饱和（Windows `#2563eb`、macOS `#c2255c`、Linux `#d9480f`、浏览 `#0f8b7d`）；登录按钮保留柔和芒果黄 `#f0b429` 并减弱阴影；页面氛围渐隐、骨架上色跟着淡彩；布局、数据、交互与圆点/整数刻度等均未变。
 50. **0.1.3 发布**：七平台安装包已出并接入官网（Windows x64/ARM64/x86、macOS arm64/x64、Linux AppImage/deb），MD5/大小见第 19 条，`site/public/download/` 只保留当前版。macOS workflow 改用 `macos-15-intel`（`macos-15` 现指向 arm64 runner，容量紧张时排队 15 分钟会被取消；x64 runner 交叉编译两个 target）。**macOS 大小写坑**：`src/outline.ts` 与 `src/Outline.tsx` 只差大小写，Linux 区分大小写能过，macOS 大小写不敏感文件系统直接 TS 编译报 TS1149，已把解析器改名 `src/headings.ts`；以后新增文件名别只靠大小写区分。
 51. **Windows 安装包支持原地升级（2026-12-22）**：Tauri 默认 NSIS 模板在检测到旧版本时会弹出卸载/重装页面（默认选项是卸载旧版）。现用自定义模板 `src-tauri/nsis/installer.nsi`（`bundle.windows.nsis.template` 指向它）：`PageReinstall` 在 `$R0 = 1` 且非 WiX 时直接 `Abort` 跳过页面，安装段直接覆盖旧版并更新注册表/卸载器，不调用旧卸载器；同版本维护页与降级逻辑保留，WiX 迁移仍走卸载。**升级 Tauri CLI 时要同步这个模板**（基于 Tauri CLI 2.12.1），`test/nsis-upgrade.test.ts` 锁住该行为。
+52. **更新弹窗改版（2026-12-23）**：从原来一行 `p` 放 notes 改成 `src/UpdateDialog.tsx` 结构化弹窗：日志按 `##` 分组、`- ` 列表渲染，notes 区域独立滚动，标题/按钮固定；宽度 `min(520px, 100%)`、最大高度 `min(680px, 100dvh - 48px)`（小视口 `@media (max-width: 520px)` 收紧内边距），按钮换行为主操作「前往下载」+ 次操作「稍后提醒 / 跳过此版本」；Esc/遮罩关闭、初始焦点在关闭按钮、Tab 焦点循环。`App.css` 里 `.modal button:first-child` 会误伤弹窗内按钮，弹窗按钮样式必须用 `.modal.update-dialog ...` 的更高优先级（注意 `.update-dialog` 与 `.modal` 是同一元素，不能写成 `.modal .update-dialog`）。探针新增窄窗口与分组日志断言。
 
 ## 7. 已知未做（别当 bug）
 

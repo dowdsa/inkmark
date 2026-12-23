@@ -883,6 +883,33 @@ const { openApp, checker } = require('./harness.cjs')
     } finally {
       await tabImg.close()
     }
+
+    // ⑦d 检查更新弹窗：分组更新日志、键盘关闭、窄窗口不溢出
+    const upd = await openApp({ chromium, viewport: { width: 640, height: 400 } })
+    try {
+      const up = upd.page
+      await up.evaluate(() => {
+        window.__updateInfo = {
+          version: '9.9.9',
+          url: 'https://inkmark.lhaox.com/#download',
+          notes: '## 新增\n- 新功能一\n- 新功能二\n\n## 修复\n- 修复一',
+        }
+      })
+      await upd.menu('check-update')
+      await up.waitForSelector('.update-dialog')
+      c.ok('更新弹窗显示版本、分组更新日志并限制在窄窗口内', await up.evaluate(() => {
+        const dialog = document.querySelector('.update-dialog')
+        const r = dialog?.getBoundingClientRect()
+        const groups = [...document.querySelectorAll('.update-notes h4')].map((el) => el.textContent)
+        const items = [...document.querySelectorAll('.update-notes li')].map((el) => el.textContent)
+        return !!r && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight &&
+          groups.join(',') === '新增,修复' && items.join(',') === '新功能一,新功能二,修复一'
+      }))
+      await up.keyboard.press('Escape')
+      c.ok('更新弹窗按 Esc 可关闭', !(await upd.has('.update-dialog')))
+    } finally {
+      await upd.close()
+    }
   } catch (e) {
     // finally 里的 process.exit 会把异常吞掉（曾经 masking 了一个右键点击失败），必须显式记一笔
     c.ok('探针自身无异常', false, String(e).slice(0, 300))

@@ -23,6 +23,7 @@ import {
 } from './lineEndings'
 import { QuickOpen } from './QuickOpen'
 import { Tabbar, type TabInfo } from './Tabbar'
+import { UpdateDialog } from './UpdateDialog'
 import type { SyntaxSwitches } from './editor/syntaxExtensions'
 import {
   basename,
@@ -2225,32 +2226,19 @@ export default function App() {
       )}
       {/* ── 检查更新 ── */}
       {updateInfo && (
-        <div className="modal-overlay" onMouseDown={() => setUpdateInfo(null)}>
-          <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
-            <p>发现新版本 <strong>{updateInfo.version}</strong>（当前 {version}）</p>
-            {updateInfo.notes && <p className="preference-item-hint">{updateInfo.notes}</p>}
-            <div className="modal-buttons">
-              <button
-                onClick={() => {
-                  void openUrl(updateInfo.url).catch(showError)
-                  setUpdateInfo(null)
-                }}
-              >
-                前往下载
-              </button>
-              <button
-                className="modal-cancel"
-                onClick={() => {
-                  localStorage.setItem('inkmark.updateSkipped', updateInfo.version)
-                  setUpdateInfo(null)
-                }}
-              >
-                跳过此版本
-              </button>
-              <button onClick={() => setUpdateInfo(null)}>稍后提醒</button>
-            </div>
-          </div>
-        </div>
+        <UpdateDialog
+          info={updateInfo}
+          currentVersion={version}
+          onDownload={() => {
+            void openUrl(updateInfo.url).catch(showError)
+            setUpdateInfo(null)
+          }}
+          onSkip={() => {
+            localStorage.setItem('inkmark.updateSkipped', updateInfo.version)
+            setUpdateInfo(null)
+          }}
+          onClose={() => setUpdateInfo(null)}
+        />
       )}
       {updateStatus === 'checking' && (
         <div className="update-toast">正在检查更新…</div>

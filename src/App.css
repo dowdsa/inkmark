@@ -1243,6 +1243,170 @@ button {
   pointer-events: none;
 }
 
+/* 检查更新弹窗：日志较长时只在正文滚动，按钮始终可见 */
+.update-overlay {
+  padding: 24px;
+  box-sizing: border-box;
+}
+
+.update-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(520px, 100%);
+  min-width: 0;
+  max-height: min(680px, calc(100dvh - 48px));
+  padding: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.update-dialog h2 {
+  margin: 0;
+  padding: 24px 48px 0 26px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.modal .update-version {
+  margin: 6px 26px 20px;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.modal.update-dialog .update-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.modal.update-dialog .update-close:hover {
+  background: var(--hover);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.modal.update-dialog .update-close:focus-visible {
+  outline: 2px solid var(--primary-color, #2f6bc4);
+  outline-offset: 1px;
+}
+
+.update-notes-title {
+  margin: 0 26px 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.update-notes {
+  flex: 1;
+  min-height: 0;
+  margin: 0 26px;
+  padding: 16px 4px 16px 18px;
+  overflow-y: auto;
+  background: color-mix(in srgb, var(--hover) 38%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: 10px;
+}
+
+.update-notes section + section {
+  margin-top: 16px;
+}
+
+.update-notes h4 {
+  margin: 0 0 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.update-notes ul {
+  margin: 0;
+  padding-left: 19px;
+}
+
+.update-notes li {
+  margin: 0 0 9px;
+  padding-left: 3px;
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+.update-notes li:last-child {
+  margin-bottom: 0;
+}
+
+.update-notes-empty {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 14px;
+}
+
+.update-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 20px 26px 22px;
+}
+
+.modal.update-dialog .update-actions .update-download {
+  background: var(--primary-color, #2f6bc4);
+  border-color: var(--primary-color, #2f6bc4);
+  color: var(--bg-color, #fff);
+}
+
+.modal.update-dialog .update-actions .update-download:hover {
+  background: color-mix(in srgb, var(--primary-color, #2f6bc4) 88%, #000);
+  border-color: color-mix(in srgb, var(--primary-color, #2f6bc4) 88%, #000);
+}
+
+.modal.update-dialog .update-actions .update-later,
+.modal.update-dialog .update-actions .update-skip {
+  background: var(--bg);
+  border-color: color-mix(in srgb, var(--border) 88%, transparent);
+  color: var(--text);
+}
+
+.modal.update-dialog .update-actions .update-later:hover,
+.modal.update-dialog .update-actions .update-skip:hover {
+  background: var(--hover);
+  border-color: color-mix(in srgb, var(--border) 80%, var(--text) 8%);
+}
+
+@media (max-width: 520px) {
+  .update-overlay {
+    padding: 16px;
+  }
+
+  .update-dialog {
+    max-height: calc(100dvh - 32px);
+  }
+
+  .update-dialog h2 {
+    font-size: 18px;
+  }
+
+  .update-actions {
+    flex-wrap: wrap;
+  }
+}
+
 /* 检查更新：右下角短暂提示（「正在检查…」/「已是最新」） */
 .update-toast {
   position: fixed;

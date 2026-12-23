@@ -64,6 +64,7 @@ window.__TAURI_INTERNALS__ = {
     if (cmd === 'stat_mtime') return window.__mtime ?? null;   // 外部改动检查用，测试里可改
     if (cmd === 'import_pandoc') return '# 导入的文档\\n\\n这是 Pandoc 转换结果。';
     if (cmd === 'get_recent_files') return ${recent};
+    if (cmd === 'check_update') return window.__updateInfo ?? null;
     if (cmd === 'themes_dir') return '/tmp/inkmark-themes';
     if (cmd === 'list_user_themes') return [
       { id: 'user:demo-theme', label: 'DemoTheme', css: '#write { color: #123456; }' },
