@@ -239,7 +239,11 @@ fn resolve_write_target(path: &str) -> PathBuf {
 /// 原子写：先写同目录唯一临时文件再 rename，避免写一半崩溃损坏原文件。返回新的 mtime。
 /// 临时文件名带进程号与序号，并发保存（自动保存 + Ctrl+S）不会互相踩。
 #[tauri::command(async)]
-fn write_file(path: String, content: String, encoding: Option<String>) -> Result<WriteResult, String> {
+fn write_file(
+    path: String,
+    content: String,
+    encoding: Option<String>,
+) -> Result<WriteResult, String> {
     use std::io::Write as _;
     let target = resolve_write_target(&path);
     let target_text = target.to_string_lossy().into_owned();
@@ -1005,7 +1009,10 @@ mod tests {
         let path = tmp_path("explicit-enc");
         let bom = write_file(path.clone(), "中文".into(), Some("utf8-bom".into())).unwrap();
         assert_eq!(bom.encoding, "utf8-bom");
-        assert_eq!(fs::read(&path).unwrap(), [&[0xEF, 0xBB, 0xBF][..], "中文".as_bytes()].concat());
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            [&[0xEF, 0xBB, 0xBF][..], "中文".as_bytes()].concat()
+        );
         let gbk = write_file(path.clone(), "中文".into(), Some("gb18030".into())).unwrap();
         assert_eq!(gbk.encoding, "gb18030");
         assert_eq!(fs::read(&path).unwrap(), [0xD6, 0xD0, 0xCE, 0xC4]);
@@ -1089,7 +1096,12 @@ mod tests {
         fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
         symlink(&target, &link).unwrap();
 
-        write_file(link.to_string_lossy().into_owned(), "new content".into(), None).unwrap();
+        write_file(
+            link.to_string_lossy().into_owned(),
+            "new content".into(),
+            None,
+        )
+        .unwrap();
         assert!(fs::symlink_metadata(&link)
             .unwrap()
             .file_type()
