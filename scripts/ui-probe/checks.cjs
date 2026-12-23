@@ -47,6 +47,13 @@ const { openApp, checker } = require('./harness.cjs')
       return !el || getComputedStyle(el).display === 'none'
     }))
 
+    c.ok('未打开文件夹时文件栏不显示空提示，提供「打开文件夹…」入口', await page.evaluate(() => {
+      const lib = document.querySelector('#file-library')
+      const btn = lib?.querySelector('.sidebar-open-folder')
+      return !!btn && btn.textContent?.trim() === '打开文件夹…' &&
+        !lib.textContent?.includes('没有打开的文件夹') && !lib.querySelector('.empty-file-placehoder')
+    }))
+
     c.ok('未保存文档不显示目录位置', !(await app.has('#footer-folder-location')))
 
     // ② 菜单事件 → 动作（id 清单见 src-tauri/src/menu.rs 的 mod id）
@@ -1004,7 +1011,8 @@ const { openApp, checker } = require('./harness.cjs')
         return !!sc && !!long && !!row && !!sr && !!rr &&
           getComputedStyle(sc).overflowX === 'hidden' && sc.scrollWidth <= sc.clientWidth + 1 &&
           getComputedStyle(long).textOverflow === 'ellipsis' &&
-          long.scrollWidth > long.clientWidth && rr.left >= sr.left - 1 && rr.right <= sr.right + 1
+          long.scrollWidth > long.clientWidth && rr.left >= sr.left - 1 && rr.right <= sr.right + 1 &&
+          getComputedStyle(row).fontSize === '14px'
       }))
     } finally {
       await uiApp.close()

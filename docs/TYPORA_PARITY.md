@@ -145,7 +145,7 @@ Tab（Windows/Linux 版布局，`info-panel-tab`）：左边一个「文件」�
 ```text
 - footer 左侧：`#sidebar-new-file-btn`（新建文件，`ty-add`）、`#unpin-outline-btn`（关闭大纲视图）
 - footer 右侧：`#sidebar-menu-btn`（打开文件夹…，点击出 `#sidebar-files-menu`：操作 / 新建文件 / 查找 / 在 Finder 中显示 / 打开文件夹… / 刷新 / 排序 / 最近使用的目录 / 目录）、`#switch-file-list-btn`（切换列表／树视图）
-- 空态文案：`没有打开的文件夹`、`大纲内容为空`、`加载中`
+- inkmark 空态：各栏为空不显示占位提示；未打开文件夹时文件栏显示「打开文件夹…」入口（.sidebar-open-folder）；仅加载中与搜索截断保留提示；文件树条目 14px
 - 侧栏可拖拽调宽：`#typora-sidebar-resizer`
 
 ## 4. 当前 inkmark 的差距
@@ -253,7 +253,7 @@ App.css 里曾有一个**重复的 `.modal button:first-child:hover {`**（脚�
 
 ## 7. 规矩
 
-- 文案一律查 `/mnt/d/Typora/resources/locales/zh-Hans.lproj/*.json`，不要自己意译（例：状态栏是「N 词」不是「N 字」；侧栏空态是「没有打开的文件夹」）
+- 文案一律查 `/mnt/d/Typora/resources/locales/zh-Hans.lproj/*.json`，不要自己意译（例：状态栏是「N 词」不是「N 字」；打开文件夹入口用「打开文件夹…」；侧栏空态不显示占位提示）
 - 尺寸/颜色一律照本文件的实测表（§2、§6）取值，写进 `src/styles/`；**不要再从 `/mnt/d/Typora/resources/` 往仓库里拷 CSS**，也不要在 App.css 里给像素值覆盖
 - 功能没实现的菜单项**禁用 + 标注未实现**，不要做成点了没反应的假按钮
 - 图标按 Typora 的形状手写 SVG；**不要引入它的图标字体**（专有资源，许可拆除时已经清掉了）

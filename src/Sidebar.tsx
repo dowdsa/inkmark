@@ -211,9 +211,9 @@ function TreeChildren({
   const loaded = loadedDirs.some((p) => samePath(p, parentPath))
   return (
     <>
-      {kids.length === 0 && (
+      {kids.length === 0 && !loaded && (
         <div className="empty-file-placehoder tree-empty" style={{ paddingLeft: depth * 16 + 8 }}>
-          {loaded ? '空文件夹' : '加载中…'}
+          加载中…
         </div>
       )}
       {kids.map((n) => (
@@ -419,38 +419,34 @@ export function Sidebar({
               }}
             >
               {!folder ? (
-                <div className="empty-file-placehoder">没有打开的文件夹</div>
+                <button type="button" className="sidebar-open-folder" onClick={onOpenFolder}>
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M1.8 4.2a1 1 0 0 1 1-1h3.1l1.5 1.8h6.8a1 1 0 0 1 1 1v6.3a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1V4.2z" />
+                  </svg>
+                  <span>打开文件夹…</span>
+                </button>
               ) : busy ? (
                 <div className="empty-file-placehoder">加载中</div>
               ) : (
-                <>
-                  {tree.filter((n) => samePath(dirname(n.path), folder)).length === 0 && (
-                    <div className="empty-file-placehoder">没有文件</div>
-                  )}
-                  {tree
-                    .filter((n) => samePath(dirname(n.path), folder))
-                    .map((n) => (
-                      <TreeNode
-                        key={n.path}
-                        node={n}
-                        depth={0}
-                        expanded={expanded}
-                        onToggleDir={onToggleDir}
-                        onOpenFile={onOpenFile}
-                        activePath={activePath}
-                      />
-                    ))}
-                </>
+                tree
+                  .filter((n) => samePath(dirname(n.path), folder))
+                  .map((n) => (
+                    <TreeNode
+                      key={n.path}
+                      node={n}
+                      depth={0}
+                      expanded={expanded}
+                      onToggleDir={onToggleDir}
+                      onOpenFile={onOpenFile}
+                      activePath={activePath}
+                    />
+                  ))
               )}
             </div>
           )}
           {tab === 'outline' && (
             <div id="outline-content" className="outline-content sidebar-content-content">
-              {content.trim() ? (
-                <Outline content={content} onJump={onJump} />
-              ) : (
-                <div className="empty-file-placehoder">大纲内容为空</div>
-              )}
+              <Outline content={content} onJump={onJump} />
             </div>
           )}
           {tab === 'search' && (
@@ -465,31 +461,23 @@ export function Sidebar({
                 onChange={(e) => onSearch(e.target.value)}
               />
               <div id="file-library-search-result">
-                {!folder ? (
-                  <div className="empty-file-placehoder">先打开一个文件夹</div>
-                ) : !searchQuery.trim() ? (
-                  <div className="empty-file-placehoder">输入关键字搜索当前文件夹</div>
-                ) : searchHits.length === 0 ? (
-                  <div className="empty-file-placehoder">没有匹配的文件</div>
-                ) : (
-                  <>
-                    {searchHits.map((h, i) => (
-                      <div
-                        key={`${h.path}:${h.line}:${i}`}
-                        className="ty-search-item"
-                        onClick={() => onOpenHit(h)}
-                      >
-                        <div className="ty-search-item-summary">
-                          <span className="file-list-item-file-name">{basename(h.path)}</span>
-                          <span className="file-list-item-parent-loc">{dirname(h.path)}</span>
-                        </div>
-                        <div className="ty-search-item-line">{h.text}</div>
+                {folder &&
+                  searchQuery.trim() &&
+                  searchHits.map((h, i) => (
+                    <div
+                      key={`${h.path}:${h.line}:${i}`}
+                      className="ty-search-item"
+                      onClick={() => onOpenHit(h)}
+                    >
+                      <div className="ty-search-item-summary">
+                        <span className="file-list-item-file-name">{basename(h.path)}</span>
+                        <span className="file-list-item-parent-loc">{dirname(h.path)}</span>
                       </div>
-                    ))}
-                    {searchTruncated && (
-                      <div className="empty-file-placehoder">结果不全：最多扫描 500 个文件、返回 200 条命中</div>
-                    )}
-                  </>
+                      <div className="ty-search-item-line">{h.text}</div>
+                    </div>
+                  ))}
+                {folder && searchQuery.trim() && searchHits.length > 0 && searchTruncated && (
+                  <div className="empty-file-placehoder">结果不全：最多扫描 500 个文件、返回 200 条命中</div>
                 )}
               </div>
             </div>
