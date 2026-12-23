@@ -147,8 +147,8 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
         &[
             lk(item(NEW, "新建", Some("CmdOrCtrl+N"))?),
             lk(item(OPEN, "打开…", Some("CmdOrCtrl+O"))?),
+            lk(item(OPEN_FOLDER, "打开文件夹", Some("CmdOrCtrl+Shift+O"))?),
             lk(item(OPEN_QUICKLY, "快速打开…", Some("CmdOrCtrl+P"))?),
-            lk(item(OPEN_FOLDER, "打开文件夹…", Some("CmdOrCtrl+Shift+O"))?),
             lk(import.clone()),
             lk(sep()?),
             lk(recent.clone()),

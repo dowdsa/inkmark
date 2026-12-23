@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Outline } from './Outline'
 import { basename, dirname, isSameOrInside, samePath } from './paths'
@@ -42,10 +42,8 @@ interface SidebarProps {
   onToggleDir: (path: string) => void
   onOpenFile: (path: string) => void
   activePath: string | null
-  onNewFile: () => void
   onOpenFolder: () => void
   onReveal: (path: string) => void
-  onRefresh: () => void
   /** 重命名（同目录改名）；抛错时 Sidebar 留住编辑态让用户改 */
   onRename: (path: string, newName: string) => Promise<void>
   /** 拖拽移动：把 path 移进 targetDir 目录（同目录原地放 = 无操作） */
@@ -264,10 +262,8 @@ export function Sidebar({
   onToggleDir,
   onOpenFile,
   activePath,
-  onNewFile,
   onOpenFolder,
   onReveal,
-  onRefresh,
   onRename,
   onMove,
   onDelete,
@@ -281,8 +277,6 @@ export function Sidebar({
   onSearch,
   onOpenHit,
 }: SidebarProps) {
-  const [menuOpen, setMenuOpen] = useState(false)
-  const menuRef = useRef<HTMLDivElement>(null)
   const resizing = useRef(false)
   // 右键菜单 / 重命名 / 删除确认
   const [ctxMenu, setCtxMenu] = useState<{ path: string; x: number; y: number } | null>(null)
@@ -322,16 +316,6 @@ export function Sidebar({
     setDeleting(null)
     if (path) void onDelete(path).catch(() => {}) // 错误条由 App 弹
   }
-
-  // 点外面收起侧栏菜单
-  useEffect(() => {
-    if (!menuOpen) return
-    const onDoc = (e: MouseEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false)
-    }
-    document.addEventListener('mousedown', onDoc)
-    return () => document.removeEventListener('mousedown', onDoc)
-  }, [menuOpen])
 
   const childrenOf = (parent: string): FileNode[] =>
     tree.filter((n) => !samePath(n.path, parent) && samePath(dirname(n.path), parent))
@@ -386,9 +370,8 @@ export function Sidebar({
         dropInto,
       }}
     >
-      {/* use-file-tree-style：Typora 加在 #typora-sidebar 上。没有它
-          .active-tab-files.use-file-tree-style .sidebar-content{bottom:30px} 不生效，
-          底部 footer（新建文件／打开文件夹）也一直是 display:none */}
+      {/* use-file-tree-style：Typora 加在 #typora-sidebar 上；底部 footer 与新建 + 按钮已去掉，
+          文件树/搜索区直接铺满侧栏高度 */}
       <div className="typora-sidebar use-file-tree-style stopselect" id="typora-sidebar">
         {/* tab 只留「文件 / 大纲」；id 必须是 info-panel-tab-file（单数）——chrome.css 的
             .active-tab-files #info-panel-tab-file{font-weight:700} 与 4px 下划线只认它。
@@ -477,68 +460,6 @@ export function Sidebar({
               <Outline content={content} onJump={onJump} />
             </div>
           )}
-        </div>
-        <div className="sidebar-footer" id="ty-sidebar-footer">
-          <div className="sidebar-footer-item footer-item-right footer-btn" id="sidebar-new-file-btn" title="新建文件" {...btn(onNewFile)}>
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
-              <path d="M8 3v10M3 8h10" />
-            </svg>
-          </div>
-          <div className="sidebar-footer-main-item" ref={menuRef}>
-            <span className="sidebar-footer-item" id="sidebar-menu-btn" {...btn(() => setMenuOpen((v) => !v))}>
-              <span className="sidebar-footer-main-item-label">打开文件夹…</span>
-              <span className="footer-btn">
-                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
-                  <circle cx="8" cy="3" r="1.3" />
-                  <circle cx="8" cy="8" r="1.3" />
-                  <circle cx="8" cy="13" r="1.3" />
-                </svg>
-              </span>
-            </span>
-            {menuOpen && (
-              <ul className="dropdown-menu" id="sidebar-files-menu" role="menu">
-                <li role="presentation" className="menuitem-group-label">
-                  <span>操作</span>
-                </li>
-                <li role="presentation">
-                  <a role="menuitem" onClick={() => { setMenuOpen(false); onNewFile() }}>
-                    新建文件
-                  </a>
-                </li>
-                <li role="presentation">
-                  <a role="menuitem" onClick={() => { setMenuOpen(false); onOpenFolder() }}>
-                    打开文件夹…
-                  </a>
-                </li>
-                <li role="presentation">
-                  <a
-                    role="menuitem"
-                    aria-disabled={!folder}
-                    onClick={() => {
-                      if (!folder) return
-                      setMenuOpen(false)
-                      onReveal(folder)
-                    }}
-                  >
-                    在文件管理器中显示
-                  </a>
-                </li>
-                <li role="presentation">
-                  <a role="menuitem" aria-disabled={!folder} onClick={() => { if (!folder) return; setMenuOpen(false); onRefresh() }}>
-                    刷新
-                  </a>
-                </li>
-                <li role="presentation" className="menuitem-group-label">
-                  <span>排序</span>
-                </li>
-                <li role="presentation">
-                  <a role="menuitem" aria-disabled>
-                    自然排序（升序）
-                  </a>
-                </li>
-              </ul>
-            )}
-          </div>
         </div>
         {/* 拖宽（Typora 的 #typora-sidebar-resizer） */}
         <div

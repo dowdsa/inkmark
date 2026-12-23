@@ -140,11 +140,11 @@ Tab（`info-panel-tab`）：inkmark 只保留左边「文件」「大纲」两�
 │  内容：文件树 / 大纲         │  #sidebar-content
 │                            │
 ├────────────────────────────┤
-│ ＋              ⚙    ⋮  ⇄  │  #ty-sidebar-footer
+│                            │
 └────────────────────────────┘
 ```text
-- footer 左侧：`#sidebar-new-file-btn`（新建文件，`ty-add`）、`#unpin-outline-btn`（关闭大纲视图）
-- footer 右侧：`#sidebar-menu-btn`（打开文件夹…，点击出 `#sidebar-files-menu`：操作 / 新建文件 / 查找 / 在 Finder 中显示 / 打开文件夹… / 刷新 / 排序 / 最近使用的目录 / 目录）、`#switch-file-list-btn`（切换列表／树视图）
+- inkmark 已移除底部 footer（`#sidebar-new-file-btn` 新建 + 与 `#sidebar-files-menu`）；打开文件夹入口在「文件」空栏与原生菜单「文件 → 打开文件夹」
+- 文件栏内嵌搜索框（仅打开文件夹后显示）；侧栏/正文滚动条 6px、无上下箭头
 - inkmark 空态：各栏为空不显示占位提示；未打开文件夹时文件栏显示「打开文件夹…」入口（.sidebar-open-folder）；仅加载中与搜索截断保留提示；文件树条目 14px；YAML front matter 渲染为灰色等宽 `pre.md-meta-block`（同 Typora）
 - 侧栏可拖拽调宽：`#typora-sidebar-resizer`
 

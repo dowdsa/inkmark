@@ -958,8 +958,7 @@ button {
    `.file-library-node:not(.file-node-root):focus>.file-node-content{outline: dashed}`，
    鼠标点击也会触发。这里只保留键盘（:focus-visible）下的描边，鼠标点击与参照一致 */
 .file-library-node:not(.file-node-root):focus:not(:focus-visible) > .file-node-content,
-.info-panel-tab:focus:not(:focus-visible),
-.sidebar-footer-item:focus:not(:focus-visible) {
+.info-panel-tab:focus:not(:focus-visible) {
   outline: none;
 }
 

@@ -776,14 +776,6 @@ export default function App() {
     void revealItemInDir(path).catch(showError)
   }, [showError])
 
-  const refreshTree = useCallback(() => {
-    if (!folder) return
-    setTree([])
-    setExpanded(new Set())
-    setLoadedDirs([])
-    void loadTree(folder)
-  }, [folder, loadTree])
-
   // 侧栏宽度：CSS 变量给侧栏/正文/状态栏/tab 条共用，拖拽中由 Sidebar 直接改这个变量，松手才 setState 持久化
   useLayoutEffect(() => {
     document.documentElement.style.setProperty('--sidebar-width', `${sidebarWidth}px`)
@@ -2163,10 +2155,8 @@ export default function App() {
             onToggleDir={toggleDir}
             onOpenFile={(p) => void openInTab(p)}
             activePath={doc.path}
-            onNewFile={newTab}
             onOpenFolder={() => void openFolderFlow()}
             onReveal={revealFolder}
-            onRefresh={refreshTree}
             onRename={renameTreePath}
             onMove={moveTreePath}
             onDelete={deleteTreePath}

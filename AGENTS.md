@@ -188,7 +188,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 
 13. **Tauri 同步 command 跑在主线程上**（改命令时必看）：磁盘 IO / 网络 / 子进程类命令必须标 `#[tauri::command(async)]`（函数保持同步签名也照样单测，macro 会丢线程池）。否则会卡主线程：启动 2 秒后的静默 `check_update`（同步 ureq）曾经堵住主线程，导致此时点「打开文件」调起系统选择器明显卡顿；`export_pandoc`/`import_pandoc`/搜索/目录遍历同理。`update_menu` 这类菜单操作保留同步（需要在主线程语义下操作原生菜单）。
 14. **侧栏收起后正文没铺满**：根节点 class 一直带 `pin-outline`（Typora 的 sticky 类），而 App.css 里曾写 `.pin-outline .typora-content { left: var(--sidebar-width) }` —— 它不判断侧栏是否显示，收起后正文右侧留 270px 空白（`.tab-strip` 同样）。左侧偏移必须由 `.sidebar-open` 控制（`chrome.css` 已有 `.sidebar-open .typora-content`，App.css 别再用 `.pin-outline` 覆盖它）；探针有「侧栏收起 left=0 / 展开=侧栏宽」两条断言。
-15. **侧栏底部 footer 的显示条件**：`.sidebar-footer` 高 30px 与状态栏对齐，只在「文件」tab 且已打开文件夹（根节点没有 `ty-no-mount-folder`）时显示；未打开文件夹/大纲 tab 底部什么都不显示（无文字、无分割线）。平时只露「+」新建按钮，悬停侧栏才淡入「打开文件夹…」文字。状态栏 `.ty-footer` 展开时 `left: var(--sidebar-width)`，别盖住 footer。
+15. **侧栏底部 footer 已移除（2026-12-23）**：`.sidebar-footer` / `#sidebar-new-file-btn`（新建 +）与底部菜单都不再渲染，侧栏内容直接铺到底；打开文件夹入口在文件栏空态 `打开文件夹…` 与原生菜单「文件 → 打开文件夹」；状态栏 `.ty-footer` 展开时仍 `left: var(--sidebar-width)`。
 16. **侧栏开关图标要对标 Typora #outline-btn**：展开时显示左箭头 `<`（别 rotate 180 变成向右）；收起时显示空心圆，悬停才变实心；按钮最小宽 30px 居中。
 17. **侧栏 tab 必须真的可见可点**：`.info-panel-tab-wrapper` 高 54px（对齐 Typora native-window 的 `.sidebar-content{top:54px}`），`.info-panel-tab` margin-top 12px；之前 wrapper 只有 12px 高、子项高度被压成 0 又被 `.sidebar-content` 盖住，导致「文件/大纲」看不见也点不到。探针用 elementFromPoint + 真实 click 守着。侧栏只有文件/大纲 tab，原「查找」tab 已并入文件栏。
     **文件树 `folder` 是树根，不是当前文档目录**：打开树内文件只展开并加载祖先目录（`revealInTree`），不能把 `folder` 改成文件父目录，否则顶层过滤只剩当前目录。
@@ -380,6 +380,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 56. **侧栏空态与文件树字号（2026-12-23）**：不再显示「没有打开的文件夹 / 没有文件 / 空文件夹 / 大纲内容为空 / 先打开一个文件夹 / 输入关键字 / 没有匹配的文件」这些空提示；文件栏未打开文件夹时改为显示 `.sidebar-open-folder` 按钮（文件夹图标 + 「打开文件夹…」，点它走 `onOpenFolder`）；加载中与搜索截断提示保留。文件树条目字号从 15px 降到 14px（`.file-node-content`），搜索输入与 footer 不变。
 57. **YAML front matter 渲染（2026-12-23）**：引入 `micromark-extension-frontmatter` + `mdast-util-frontmatter`（MIT）在 `syntaxRemark.ts` 无条件注册（frontmatter() unshift 进 micromarkExtensions，`frontmatterFromMarkdown()`/`frontmatterToMarkdown()` 要**调用**工厂再入数组）；Milkdown schema `meta_block`（`parseMarkdown` 匹配 mdast `yaml`，`toMarkdown` 写回 `yaml`，node view 渲染 `<pre class="md-meta-block">`，选中去掉 ProseMirror 蓝框）；CSS 在 content.css。`headings.ts` 跳过开头 frontmatter 防 tags 行被当 setext 标题。源码模式可编辑，所见即所得只读（点选不破坏保存）。`format@0.2.2` 用旧 `licenses: [{type:'MIT'}]` 字段，`scripts/license-check.cjs` 已兼容读取。
 58. **查找并入文件栏（2026-12-23）**：`SidebarTab` 去掉 `search`，侧栏只剩「文件/大纲」；文件夹搜索框 `#file-library-search-input` 只放在文件 tab 且 `folder != null` 时显示（位于文件树上方 sticky），输入关键字时结果 `#file-library-search-result` 替换树显示（空结果不显示占位，截断提示保留）。原 `#file-library-search` 查找 tab 已删除。
+59. **滚动条收窄+去箭头（2026-12-23）**：`.sidebar-content` / `.typora-content` / `.outline-content` 的 `::-webkit-scrollbar` 宽高 6px，`::-webkit-scrollbar-button { display:none; width:0; height:0 }` 去掉上下箭头，thumb 走 `--control-text-color` 38%（悬停 62%）圆角，track 透明。
 
 ## 7. 已知未做（别当 bug）
 

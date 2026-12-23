@@ -92,42 +92,6 @@
   position: relative;
 }
 
-/* 侧栏底部 footer（新建文件 / 打开文件夹）：
-   文件树风格下才显示（同 Typora 的 use-file-tree-style） */
-.sidebar-footer {
-  border-top: 1px solid color-mix(in srgb, var(--window-border) 48%, transparent);
-  flex: 0 0 30px;
-  width: 100%;
-  height: 30px;
-  box-sizing: border-box;
-  background: inherit;
-  z-index: 2;
-  display: none;
-  font-size: 13px;
-  line-height: 30px;
-  padding: 0 8px;
-}
-
-/* 只在「文件」tab 且已打开文件夹时显示（同 Typora 的 ty-no-mount-folder） */
-.active-tab-files:not(.ty-no-mount-folder) .use-file-tree-style .sidebar-footer {
-  display: block;
-}
-
-.sidebar-footer .sidebar-footer-item {
-  line-height: 30px;
-}
-
-/* Typora 行为：平时只露「新建文件 +」，悬停侧栏才淡入「打开文件夹…」等文字 */
-.use-file-tree-style .sidebar-footer-item {
-  opacity: 0;
-}
-.use-file-tree-style #sidebar-new-file-btn {
-  opacity: 1;
-}
-.use-file-tree-style:hover .sidebar-footer-item:not(#sidebar-new-file-btn) {
-  opacity: 1;
-}
-
 /* ── 文件树节点 ── */
 #file-library,
 .sidebar-content-content,
@@ -756,4 +720,43 @@
 
 .sidebar-open .typora-content {
   left: var(--sidebar-width, 270px);
+}
+
+
+/* 侧栏与正文滚动条：隐藏上下箭头按钮，缩窄为 6px（Chromium/WebView2 伪元素） */
+.sidebar-content::-webkit-scrollbar,
+.typora-content::-webkit-scrollbar,
+.outline-content::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.sidebar-content::-webkit-scrollbar-button,
+.typora-content::-webkit-scrollbar-button,
+.outline-content::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.sidebar-content::-webkit-scrollbar-track,
+.typora-content::-webkit-scrollbar-track,
+.outline-content::-webkit-scrollbar-track,
+.sidebar-content::-webkit-scrollbar-corner,
+.typora-content::-webkit-scrollbar-corner,
+.outline-content::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.sidebar-content::-webkit-scrollbar-thumb,
+.typora-content::-webkit-scrollbar-thumb,
+.outline-content::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--control-text-color, #8a8f98) 38%, transparent);
+  border-radius: 99px;
+}
+
+.sidebar-content::-webkit-scrollbar-thumb:hover,
+.typora-content::-webkit-scrollbar-thumb:hover,
+.outline-content::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--control-text-color, #8a8f98) 62%, transparent);
 }

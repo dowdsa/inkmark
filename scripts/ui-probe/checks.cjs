@@ -42,9 +42,8 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('窗口外壳：侧边栏/状态栏/编辑区都在', (await app.has('#typora-sidebar')) && (await app.has('.ty-footer')) && (await app.has('#write')))
     c.ok('无自绘标题栏（已改用系统原生）', !(await app.has('#top-titlebar')))
     c.ok('侧栏 tab 有键盘可达性', (await app.style('#info-panel-tab-file', 'tabIndex')) === '0' || (await app.has('#info-panel-tab-file')))
-    c.ok('未打开文件夹时侧栏底部什么都不显示（无 footer 文字/分割线）', await page.evaluate(() => {
-      const el = document.querySelector('.sidebar-footer')
-      return !el || getComputedStyle(el).display === 'none'
+    c.ok('侧栏底部 footer（打开文件夹 / 新建 +）已移除', await page.evaluate(() => {
+      return !document.querySelector('.sidebar-footer') && !document.querySelector('#sidebar-new-file-btn')
     }))
 
     c.ok('未打开文件夹时文件栏不显示空提示，提供「打开文件夹…」入口', await page.evaluate(() => {
@@ -176,20 +175,17 @@ const { openApp, checker } = require('./harness.cjs')
       await page.evaluate(() => getComputedStyle(document.querySelector('.typora-content')).left))
     await page.evaluate(() => document.querySelector('#info-panel-tab-file')?.click())
     await page.waitForTimeout(300)
-    c.ok('侧栏 footer 与状态栏底部对齐、状态栏从侧栏右侧开始', await page.evaluate(() => {
-      const sf = document.querySelector('.sidebar-footer')?.getBoundingClientRect()
-      const tf = document.querySelector('.ty-footer')?.getBoundingClientRect()
-      return !!sf && !!tf && Math.abs(sf.bottom - tf.bottom) < 1 && Math.abs(sf.top - tf.top) < 1 && Math.abs(tf.left - sf.width) < 2
-    }), await page.evaluate(() => {
-      const sf = document.querySelector('.sidebar-footer')?.getBoundingClientRect()
-      const tf = document.querySelector('.ty-footer')?.getBoundingClientRect()
-      return JSON.stringify({ sf: sf && [sf.top, sf.bottom], tf: tf && [tf.left, tf.top, tf.bottom] })
+    c.ok('侧栏内容区铺到侧栏底部（不再为 footer 留 30px）', await page.evaluate(() => {
+      const sc = document.querySelector('.sidebar-content')?.getBoundingClientRect()
+      const sb = document.querySelector('#typora-sidebar')?.getBoundingClientRect()
+      return !!sc && !!sb && Math.abs(sc.bottom - sb.bottom) < 1
     }))
     await page.evaluate(() => document.querySelector('#info-panel-tab-outline')?.click())
     await page.waitForTimeout(200)
-    c.ok('大纲 tab 不显示侧栏 footer（底部不多一条空栏）', await page.evaluate(() => {
-      const el = document.querySelector('.sidebar-footer')
-      return !el || getComputedStyle(el).display === 'none'
+    c.ok('大纲 tab 下侧栏底部也无 footer 占位', await page.evaluate(() => {
+      const sc = document.querySelector('.sidebar-content')?.getBoundingClientRect()
+      const sb = document.querySelector('#typora-sidebar')?.getBoundingClientRect()
+      return !document.querySelector('.sidebar-footer') && !!sc && !!sb && Math.abs(sc.bottom - sb.bottom) < 1
     }))
     await app.menu('focus-mode')
     c.ok('「专注模式」→ 根类 on-focus-mode 且当前块带 md-focus', (await page.evaluate(() => document.getElementById('root').firstElementChild.className.includes('on-focus-mode'))) && (await app.has('.md-focus')))
