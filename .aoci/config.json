@@ -363,7 +363,8 @@
     }
   },
   "installed_agents": [
-    "pi"
+    "pi",
+    "claude"
   ],
   "automation": {
     "mode": "auto"
