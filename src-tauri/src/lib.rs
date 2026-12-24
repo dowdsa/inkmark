@@ -900,7 +900,7 @@ fn download_update(
 /// 启动下载好的安装包：Windows 静默原地升级并退出；Linux AppImage 自替换并退出；
 /// Linux deb / macOS DMG 交给系统安装器打开，应用保持运行（界面按钮显示为「打开安装包」）。
 #[tauri::command(async)]
-fn restart_update(app: tauri::AppHandle, path: String) -> Result<(), String> {
+fn restart_update(_app: tauri::AppHandle, path: String) -> Result<(), String> {
     if !Path::new(&path).is_file() {
         return Err(format!("更新包不存在: {path}"));
     }
@@ -912,7 +912,7 @@ fn restart_update(app: tauri::AppHandle, path: String) -> Result<(), String> {
             .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
             .spawn()
             .map_err(|e| format!("启动更新程序失败: {e}"))?;
-        app.exit(0);
+        _app.exit(0);
         return Ok(());
     }
     #[cfg(target_os = "linux")]
@@ -940,7 +940,7 @@ fn restart_update(app: tauri::AppHandle, path: String) -> Result<(), String> {
                 std::process::Command::new(&appimage)
                     .spawn()
                     .map_err(|e| format!("重启应用失败: {e}"))?;
-                app.exit(0);
+                _app.exit(0);
                 return Ok(());
             }
         }
@@ -3472,6 +3472,7 @@ fn run_wkwebview_print_to_pdf(
     let page_size = opts.page_size.clone().unwrap_or_else(|| "A4".to_string());
     let landscape = opts.landscape.unwrap_or(false);
     let margin_mm = opts.margin_mm.unwrap_or(18.0).clamp(0.0, 50.0);
+    let meta_path = path.clone();
     win.with_webview(move |platform| {
         let result = (|| -> Result<(), String> {
             let ptr = platform.inner();
@@ -3525,7 +3526,7 @@ fn run_wkwebview_print_to_pdf(
     .map_err(|e| e.to_string())?;
     rx.recv_timeout(std::time::Duration::from_secs(120))
         .map_err(|_| "导出 PDF 超时（120s）".to_string())??;
-    let meta = fs::metadata(&path).map_err(|e| format!("PDF 没有生成: {e}"))?;
+    let meta = fs::metadata(&meta_path).map_err(|e| format!("PDF 没有生成: {e}"))?;
     if meta.len() == 0 {
         return Err("导出的 PDF 是空文件".to_string());
     }
