@@ -13,6 +13,7 @@ import type { EditorView } from '@milkdown/kit/prose/view'
 import type { Node as PMNode } from '@milkdown/kit/prose/model'
 import { $prose } from '@milkdown/kit/utils'
 import { getSettings } from '../settings'
+import { t } from '../i18n.ts'
 import { EMOJI_SHORTCODES } from './emojiShortcodes'
 
 export const assistRefreshKey = new PluginKey('inkmarkAssistRefresh')
@@ -239,7 +240,11 @@ export function slashMenuPlugin(runCommand: { current: ((id: string) => void) | 
       const query = m[1].toLowerCase()
       const from = $head.pos - (query.length + 1)
       const items = SLASH_ITEMS.filter(
-        (it) => !query || it.label.toLowerCase().includes(query) || it.keys.includes(query),
+        (it) =>
+          !query ||
+          t(it.label).toLowerCase().includes(query) ||
+          it.label.toLowerCase().includes(query) ||
+          it.keys.includes(query),
       )
       return {
         from,
@@ -247,7 +252,7 @@ export function slashMenuPlugin(runCommand: { current: ((id: string) => void) | 
         query,
         entries: items.map((it) => ({
           id: it.id,
-          label: it.label,
+          label: t(it.label),
           detail: it.detail,
           apply(v) {
             v.dispatch(v.state.tr.delete(from, $head.pos))
@@ -427,14 +432,14 @@ export function bubbleMenuPlugin() {
       panel = document.createElement('div')
       panel.className = 'inkmark-bubble-menu'
       panel.setAttribute('role', 'toolbar')
-      panel.setAttribute('aria-label', '格式')
+      panel.setAttribute('aria-label', t('格式'))
       panel.hidden = true
       for (const b of BUBBLE_BUTTONS) {
         if (!view.state.schema.marks[b.mark]) continue
         const btn = document.createElement('button')
         btn.type = 'button'
         btn.textContent = b.text
-        btn.title = b.title
+        btn.title = t(b.title)
         btn.dataset.mark = b.mark
         btn.addEventListener('mousedown', (e) => e.preventDefault())
         btn.addEventListener('click', (e) => {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { LineEnding } from './lineEndings'
 import { basename, dirname, sep } from './paths'
 import { ENCODINGS, encodingLabel, type TextEncoding } from './encoding'
+import { useI18n } from './i18n'
 
 /**
  * 状态栏（度量参照 Typora 原版 window.html 的 footer.ty-footer + window.css，那份文件在只读参照目录里）：
@@ -48,6 +49,7 @@ export function Statusbar({
   onSetEncoding,
   onOpenPreferences,
 }: StatusbarProps) {
+  const { t } = useI18n()
   const [panelOpen, setPanelOpen] = useState(false)
   const [encodingOpen, setEncodingOpen] = useState(false)
   const wordCountRef = useRef<HTMLDivElement>(null)
@@ -97,7 +99,7 @@ export function Statusbar({
       <div className="footer-item footer-item-left" id="outline-btn-wrapper">
         <span
           id="outline-btn"
-          title="显示／隐藏侧边栏"
+          title={t('显示／隐藏侧边栏')}
           className={sidebarVisible ? 'sidebar-open' : ''}
           onClick={onToggleSidebar}
         >
@@ -116,8 +118,8 @@ export function Statusbar({
           id="footer-folder-location"
           role="button"
           tabIndex={0}
-          data-tip={`打开所在目录：${folder}`}
-          aria-label={`打开所在目录 ${folder}（当前文件 ${fileName}）`}
+          data-tip={t('打开所在目录：{dir}', { dir: folder })}
+          aria-label={t('打开所在目录 {dir}（当前文件 {file}）', { dir: folder, file: fileName })}
           onClick={() => onOpenFolder(folder)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
@@ -142,13 +144,13 @@ export function Statusbar({
         <div
           className="footer-item footer-item-left footer-btn"
           id="toggle-sourceview-btn"
-          title="退出源代码模式"
+          title={t('退出源代码模式')}
           onClick={onExitSource}
         >
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
             <path d="M6 4L2 8l4 4M10 4l4 4-4 4" />
           </svg>
-          <span>退出源代码模式</span>
+          <span>{t('退出源代码模式')}</span>
         </div>
       )}
       <div
@@ -156,9 +158,9 @@ export function Statusbar({
         id="footer-settings"
         role="button"
         tabIndex={0}
-        title="偏好设置"
-        data-tip="偏好设置"
-        aria-label="打开偏好设置"
+        title={t('偏好设置')}
+        data-tip={t('偏好设置')}
+        aria-label={t('打开偏好设置')}
         onClick={onOpenPreferences}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -180,8 +182,8 @@ export function Statusbar({
         tabIndex={0}
         aria-haspopup="menu"
         aria-expanded={encodingOpen}
-        data-tip={encodingOpen ? undefined : `字符集：${encodingLabel(encoding)}（保存时生效，点击切换）`}
-        aria-label={`字符集 ${encodingLabel(encoding)}`}
+        data-tip={encodingOpen ? undefined : t('字符集：{name}（保存时生效，点击切换）', { name: encodingLabel(encoding) })}
+        aria-label={t('字符集 {name}', { name: encodingLabel(encoding) })}
         onClick={() => {
           setEncodingOpen((v) => !v)
           setPanelOpen(false)
@@ -201,8 +203,8 @@ export function Statusbar({
         id="footer-line-ending"
         role="button"
         tabIndex={0}
-        data-tip={`换行符：${lineEnding === 'crlf' ? 'Windows 换行符 (CRLF)' : 'Unix 换行符 (LF)'}（点击切换）`}
-        aria-label="切换换行符"
+        data-tip={t('换行符：{name}（点击切换）', { name: lineEnding === 'crlf' ? t('Windows 换行符 (CRLF)') : t('Unix 换行符 (LF)') })}
+        aria-label={t('切换换行符')}
         onClick={() => onSetLineEnding(lineEnding === 'lf' ? 'crlf' : 'lf')}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -219,7 +221,7 @@ export function Statusbar({
         id="footer-word-count"
         role="button"
         tabIndex={0}
-        data-tip="字数统计"
+        data-tip={t('字数统计')}
         onClick={() => {
           setPanelOpen((v) => !v)
           setEncodingOpen(false)
@@ -233,7 +235,7 @@ export function Statusbar({
         }}
       >
         <span id="footer-word-count-label">
-          {selection ? `选中 ${selection.words} 词` : `${stats.words} 词`}
+          {selection ? t('选中 {n} 词', { n: selection.words }) : t('{n} 词', { n: stats.words })}
         </span>
       </div>
       {encodingOpen && (
@@ -242,10 +244,10 @@ export function Statusbar({
           id="footer-encoding-info"
           className="dropdown-menu"
           role="menu"
-          aria-label="字符集"
+          aria-label={t('字符集')}
         >
           <li className="menuitem-group-label" role="presentation">
-            字符集（保存时生效）
+            {t('字符集（保存时生效）')}
           </li>
           {ENCODINGS.map((item) => (
             <li key={item.id} role="none">
@@ -267,7 +269,7 @@ export function Statusbar({
                 }}
               >
                 <span className="footer-encoding-check" aria-hidden="true" />
-                <span>{item.menuLabel}</span>
+                <span>{item.menuLabel === 'GB18030（GBK）' ? t('GB18030（GBK）') : item.menuLabel}</span>
               </a>
             </li>
           ))}
@@ -276,7 +278,7 @@ export function Statusbar({
       {panelOpen && (
         <ul ref={panelRef} id="footer-word-count-info" className="dropdown-menu">
           <li>
-            <span className="footer-word-count-info-line">字数统计</span>
+            <span className="footer-word-count-info-line">{t('字数统计')}</span>
           </li>
           <li className="divider" />
           <li>
@@ -284,19 +286,19 @@ export function Statusbar({
               <tbody>
                 <tr>
                   <td>{readMinutes(stats.words)}</td>
-                  <td>分钟</td>
+                  <td>{t('分钟')}</td>
                 </tr>
                 <tr>
                   <td>{stats.lines}</td>
-                  <td>行</td>
+                  <td>{t('行')}</td>
                 </tr>
                 <tr>
                   <td>{stats.words}</td>
-                  <td>词</td>
+                  <td>{t('词')}</td>
                 </tr>
                 <tr>
                   <td>{stats.chars}</td>
-                  <td>字符</td>
+                  <td>{t('字符')}</td>
                 </tr>
               </tbody>
             </table>
@@ -305,18 +307,18 @@ export function Statusbar({
             <>
               <li className="divider" />
               <li>
-                <span className="footer-word-count-info-line">选中部分</span>
+                <span className="footer-word-count-info-line">{t('选中部分')}</span>
               </li>
               <li>
                 <table>
                   <tbody>
                     <tr>
                       <td>{selection.words}</td>
-                      <td>词</td>
+                      <td>{t('词')}</td>
                     </tr>
                     <tr>
                       <td>{selection.chars}</td>
-                      <td>字符</td>
+                      <td>{t('字符')}</td>
                     </tr>
                   </tbody>
                 </table>

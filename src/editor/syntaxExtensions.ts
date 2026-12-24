@@ -17,6 +17,7 @@ import {
   syntaxRemarkPlugins,
   type SyntaxSwitches,
 } from './syntaxRemark.ts'
+import { t } from '../i18n.ts'
 
 export type { SyntaxSwitches }
 
@@ -208,7 +209,7 @@ export const metaBlockView = $view(metaBlockSchema.node, () => (initialNode: any
 })
 
 /** KaTeX 模块按需加载（文档里有公式才拉这个 chunk） */
-type KatexModule = { render: (value: string, el: HTMLElement, opts: object) => void }
+type KatexModule = { render: (value: string, el: HTMLElement, opts: Record<string, unknown>) => void }
 let katexPromise: Promise<KatexModule> | null = null
 function loadKatex(): Promise<KatexModule> {
   if (!katexPromise) {
@@ -268,7 +269,7 @@ export const mathBlockView = $view(mathBlockSchema.node, () => katexView(true))
 let mermaidSeq = 0
 let mermaidReady = false
 type MermaidModule = {
-  initialize: (opts: object) => void
+  initialize: (opts: Record<string, unknown>) => void
   render: (id: string, code: string) => Promise<{ svg: string }>
 }
 let mermaidPromise: Promise<MermaidModule> | null = null
@@ -359,7 +360,7 @@ function mermaidDeco(nodeStart: number, after: number, code: string): Decoration
       const timer = setTimeout(() => {
         if (!div.querySelector('svg')) {
           div.classList.add('mermaid-error')
-          div.textContent = '图表渲染超时——请截图反馈'
+          div.textContent = t('图表渲染超时——请截图反馈')
         }
       }, 4000)
       void renderMermaidSvg(code)
@@ -368,7 +369,7 @@ function mermaidDeco(nodeStart: number, after: number, code: string): Decoration
           clearTimeout(timer)
           if (!el) {
             div.classList.add('mermaid-error')
-            div.textContent = '图表渲染失败：SVG 解析不出来——请截图反馈'
+            div.textContent = t('图表渲染失败：SVG 解析不出来——请截图反馈')
             return
           }
           div.replaceChildren(el)
@@ -376,7 +377,7 @@ function mermaidDeco(nodeStart: number, after: number, code: string): Decoration
         .catch((e: unknown) => {
           clearTimeout(timer)
           div.classList.add('mermaid-error')
-          div.textContent = `图表渲染失败：${String(e).slice(0, 200)}`
+          div.textContent = t('图表渲染失败：{message}', { message: String(e).slice(0, 200) })
         })
       return div
     },
@@ -449,7 +450,7 @@ function fenceDiagramDeco(pos: number, code: string, lang: string): Decoration {
         })
         .catch((e: unknown) => {
           div.classList.add('mermaid-error')
-          div.textContent = `图表渲染失败：${String(e).slice(0, 120)}`
+          div.textContent = t('图表渲染失败：{message}', { message: String(e).slice(0, 120) })
         })
       return div
     },

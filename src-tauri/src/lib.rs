@@ -8,7 +8,7 @@ use base64::Engine;
 use tauri::{Emitter, Manager};
 
 mod menu;
-use menu::{build_menu, update_menu};
+use menu::{build_menu, set_menu_language, update_menu};
 
 // 注意：Tauri 同步 command 跑在主线程上。磁盘 IO / 网络请求的命令必须标 `(async)`
 // 才会进线程池，否则会卡住文件对话框、菜单和界面重绘（启动 2 秒后的 check_update
@@ -2240,9 +2240,9 @@ pub fn run() {
         .manage(WatchState(Mutex::new(None)))
         // 原生菜单：建好挂到窗口上，句柄存进 state 供 update_menu 改状态
         .setup(|app| {
-            let (menu, state) = build_menu(app.handle())?;
+            let (menu, state) = build_menu(app.handle(), "zh")?;
             app.set_menu(menu)?;
-            app.manage(state);
+            app.manage(Mutex::new(state));
             // 无边框窗口不画原生菜单栏（顶部导航栏弹出子菜单、快捷键照样可用）；不隐藏的话
             // Windows 会把菜单栏直接画在客户区顶上，和自绘顶部导航栏叠在一起
             if let Some(win) = app.get_webview_window("main") {
@@ -2276,6 +2276,7 @@ pub fn run() {
             read_snapshot,
             clear_snapshot,
             update_menu,
+            set_menu_language,
             pandoc_status,
             themes_dir,
             list_user_themes,

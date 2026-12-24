@@ -14,8 +14,8 @@ export type Select2<T extends string | number> = T
 
 export interface AppSettings {
   general: {
-    /** 界面语言：system / zh / en —— 仅保留字段，界面目前固定简体中文（面板里禁用标注） */
-    language: string
+    /** 界面语言：system 跟随系统 / zh 简体中文 / en English */
+    language: 'system' | 'zh' | 'en'
     /** 启动时：restore 恢复上次打开的文件和文件夹 / new 新建一个文档 / folder 打开指定文件夹 */
     onLaunch: 'restore' | 'new' | 'folder'
     launchFolder: string
@@ -24,7 +24,7 @@ export interface AppSettings {
     autoSaveDelay: number
     saveOnSwitch: boolean
     recoverDrafts: boolean
-    /** 保留版本历史（未实现，面板里禁用标注） */
+    /** 保留版本历史（保存时留存上一版内容） */
     keepHistory: boolean
     historyLimit: number
     saveRecent: boolean

@@ -2,6 +2,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
 import type { TextEncoding } from '../encoding'
+import { t } from '../i18n'
 
 const MD_FILTERS = [{ name: 'Markdown', extensions: ['md', 'markdown'] }]
 /** 导出 HTML 用；saveFileDialog 默认还是 Markdown 过滤器 */
@@ -171,6 +172,11 @@ export function saveFileDialog(
 }
 
 /** 同步原生菜单的勾选 / 可用 / 最近使用的文件（Rust 侧 src-tauri/src/menu.rs 的 update_menu） */
+/** 切换原生菜单语言（zh / en）；重建菜单后调用 updateMenu 会同步到新句柄 */
+export function setMenuLanguage(lang: string): Promise<void> {
+  return invoke('set_menu_language', { lang })
+}
+
 export function updateMenu(state: {
   canEdit: boolean
   themeId: string
@@ -300,7 +306,7 @@ function isUpdateInfo(v: unknown): v is UpdateInfo {
 
 export function checkUpdate(url: string): Promise<UpdateInfo> {
   return invoke<unknown>('check_update', { url }).then((v) => {
-    if (!isUpdateInfo(v)) throw new Error('检查更新失败：返回的版本信息格式不正确')
+    if (!isUpdateInfo(v)) throw new Error(t('检查更新失败：返回的版本信息格式不正确'))
     return v
   })
 }

@@ -117,9 +117,10 @@ async function openApp({
   viewport = { width: 1200, height: 800 },
   docText, // 可选：换成自定义文档（性能基线用大文档）
   prefs,   // 可选：预置 localStorage（偏好开关）
+  locale = 'zh-CN', // 默认按中文环境启动（语言设置默认跟随系统）
 } = {}) {
   const browser = await chromium.launch()
-  const page = await browser.newPage({ viewport })
+  const page = await browser.newPage({ viewport, locale })
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e.message).slice(0, 200)))
   await page.addInitScript(stubScript({ docText, prefs }))

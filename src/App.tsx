@@ -9,6 +9,8 @@ import type { SourceEditorHandle } from './editor/SourceEditor'
 import { EDITOR_KEYS, eventKey } from './shortcuts'
 import { AboutPanel, HistoryPanel, PrefsPanel, ShortcutsPanel } from './panels'
 import { useSettings, getSettings } from './settings'
+import { useI18n, resolveLang, applyDocumentLang, localizeError } from './i18n'
+import { setMenuLanguage } from './ipc'
 import { addHtmlOutline } from './exportOutline'
 import { SearchPanel } from './SearchPanel'
 import { EMPTY_SEARCH, type SearchOpts } from './search'
@@ -270,6 +272,7 @@ export default function App() {
   const [focusMode, setFocusMode] = useState(() => localStorage.getItem('inkmark.focusMode') === '1')
   // ── 偏好设置（src/settings.ts，复刻 Inkora 0.3.1 除「外观」外的全部分类）──
   const settings = useSettings()
+  const { t: tr } = useI18n()
   const spellCheck = settings.editor.spellCheck
   const preferRelativeImage = settings.image.preferRelative
   const codeLineNumbers = settings.editor.codeLineNumbers
@@ -383,11 +386,11 @@ export default function App() {
     lineEnding !== savedLineEnding ||
     encoding !== savedEncoding
   stateDirtyRef.current = dirty
-  const fileName = doc.path ? basename(doc.path) : '未命名文档'
+  const fileName = doc.path ? basename(doc.path) : tr('未命名文档')
   let recoveredLabel = ''
   if (recovered) {
     if (recovered.tabs && recovered.tabs.length > 1) {
-      recoveredLabel = `（${recovered.tabs.length} 个标签页）`
+      recoveredLabel = tr('（{n} 个标签页）', { n: recovered.tabs.length })
     } else {
       const recoveredPath = recovered.path ?? recovered.tabs?.[0]?.path ?? ''
       if (recoveredPath) recoveredLabel = `（${basename(recoveredPath)}）`
@@ -468,7 +471,7 @@ export default function App() {
   }, [applyPendingHit])
 
   const showError = useCallback((e: unknown) => {
-    setError(e instanceof Error ? e.message : String(e))
+    setError(localizeError(e instanceof Error ? e.message : String(e)))
   }, [])
 
   /** 内容或行尾序列与已保存版本不同都算脏 */
@@ -1266,7 +1269,7 @@ export default function App() {
       if (getSettings().image.insertAction === 'upload') {
         const command = getSettings().image.uploadCommand.trim()
         if (!command) {
-          showError('请先在偏好设置 → 图像 → 上传命令中填写上传命令')
+          showError(tr('请先在偏好设置 → 图像 → 上传命令中填写上传命令'))
           return
         }
         const url = await uploadImage(command, { src })
@@ -1344,7 +1347,7 @@ export default function App() {
       隐藏外壳靠 CSS 的 @media print（侧栏/状态栏/面板），不需要先改 DOM。 */
   const exportPdf = useCallback(async () => {
     if (mode === 'source') {
-      showError('导出 PDF 需要先退出源代码模式（Ctrl+/）')
+      showError(tr('导出 PDF 需要先退出源代码模式（Ctrl+/）'))
       return
     }
     try {
@@ -1448,7 +1451,7 @@ export default function App() {
               ? hasUnsavedChanges(await freshMarkdown())
               : existing.dirty
           if (tabDirty) {
-            showError('目标文件已在其他标签页打开且有未保存修改，请先保存或关闭后再导入')
+            showError(tr('目标文件已在其他标签页打开且有未保存修改，请先保存或关闭后再导入'))
             return
           }
         }
@@ -1464,7 +1467,7 @@ export default function App() {
         const msg = String(e)
         showError(
           msg.includes('PANDOC_MISSING')
-            ? '需要安装 Pandoc 以继续…（导入功能需要 Pandoc ≥ v2.0，装完重启 inkmark）'
+            ? tr('需要安装 Pandoc 以继续…（导入功能需要 Pandoc ≥ v2.0，装完重启 inkmark）')
             : msg,
         )
       }
@@ -1495,7 +1498,7 @@ export default function App() {
         // 文案取自 Typora zh-Hans locale（Panel.json）
         showError(
           msg.includes('PANDOC_MISSING')
-            ? '需要安装 Pandoc 以继续…（导入和部分导出功能需要安装 Pandoc ≥ v2.0，装完重启 inkmark）'
+            ? tr('需要安装 Pandoc 以继续…（导入和部分导出功能需要安装 Pandoc ≥ v2.0，装完重启 inkmark）')
             : msg,
         )
       }
@@ -1506,7 +1509,7 @@ export default function App() {
   const exportImage = useCallback(async () => {
     const el = document.querySelector('#write .milkdown') as HTMLElement | null
     if (!el) {
-      showError('导出图片需要先退出源代码模式（Ctrl+/）')
+      showError(tr('导出图片需要先退出源代码模式（Ctrl+/）'))
       return
     }
     try {
@@ -1629,7 +1632,7 @@ export default function App() {
     async (withStyles: boolean) => {
       const body = wysiwygRef.current?.toHTML()
       if (body == null) {
-        showError('导出需要先退出源代码模式（Ctrl+/）')
+        showError(tr('导出需要先退出源代码模式（Ctrl+/）'))
         return
       }
       try {
@@ -1759,7 +1762,7 @@ export default function App() {
     async (file: File): Promise<string | null> => {
       const ext = IMG_EXT[file.type as keyof typeof IMG_EXT]
       if (!ext) {
-        showError(`不支持的图片类型：${file.type || '未知'}`)
+        showError(tr('不支持的图片类型：{type}', { type: file.type || tr('未知') }))
         return null
       }
       try {
@@ -1768,7 +1771,7 @@ export default function App() {
         if (getSettings().image.insertAction === 'upload') {
           const command = getSettings().image.uploadCommand.trim()
           if (!command) {
-            showError('请先在偏好设置 → 图像 → 上传命令中填写上传命令')
+            showError(tr('请先在偏好设置 → 图像 → 上传命令中填写上传命令'))
             return null
           }
           return await uploadImage(command, { data, name })
@@ -2055,6 +2058,7 @@ export default function App() {
     settings.editor.autoPairBrackets,
     settings.editor.codeWrap,
     settings.markdown.strict,
+    settings.general.language,
   ])
   useEffect(() => {
     localStorage.setItem('inkmark.typewriterMode', typewriterMode ? '1' : '0')
@@ -2076,6 +2080,26 @@ export default function App() {
   useEffect(() => {
     void getCurrentWindow().setTitle(`${fileName}${dirty ? ' *' : ''} — inkmark`)
   }, [fileName, dirty])
+
+  // 界面语言切换：同步 <html lang>、重建原生菜单文案（前端自绘菜单随 useI18n 重渲染）
+  useEffect(() => {
+    applyDocumentLang()
+    void setMenuLanguage(resolveLang())
+      .then(() =>
+        updateMenu({
+          canEdit: mode === 'wysiwyg',
+          themeId,
+          sidebarVisible,
+          sidebarTab,
+          sourceMode: mode === 'source',
+          focusMode,
+          typewriterMode,
+          recentFiles: settings.general.saveRecent ? recentFiles : [],
+        }),
+      )
+      .catch(() => {})
+    // 只在语言变化时重建原生菜单；其他状态由上面的 updateMenu effect 同步
+  }, [settings.general.language])
 
 
   /** 大纲点击：跳到第 index 个标题（两种模式各自定位） */
@@ -2485,7 +2509,7 @@ export default function App() {
               }
             }}
           >
-            {error}（点击关闭）
+            {error}{tr('（点击关闭）')}
           </div>
         )}
             <Suspense
@@ -2559,7 +2583,7 @@ export default function App() {
             role="dialog"
             aria-modal="true"
           >
-            <button type="button" className="panel-modal-close" title="关闭" onClick={() => setDialog(null)}>
+            <button type="button" className="panel-modal-close" title={tr('关闭')} onClick={() => setDialog(null)}>
               ✕
             </button>
             <div className="panel-modal-body">
@@ -2578,9 +2602,9 @@ export default function App() {
             {dialog === 'shortcuts' && <ShortcutsPanel />}
             {dialog === 'link' && (
               <div className="megamenu-menu-panel">
-                <h1>链接</h1>
+                <h1>{tr('链接')}</h1>
                 <div className="pref-row">
-                  <div className="pref-row-label">地址</div>
+                  <div className="pref-row-label">{tr('地址')}</div>
                   <div className="pref-row-value">
                     <input
                       className="form-control"
@@ -2601,7 +2625,7 @@ export default function App() {
                   </div>
                 </div>
                 <p className="preference-item-hint">
-                  选中文字后确认：把选中的文字变成链接；没有选中：插入一个文字就是地址的链接。
+                  {tr('选中文字后确认：把选中的文字变成链接；没有选中：插入一个文字就是地址的链接。')}
                 </p>
               </div>
             )}
@@ -2638,23 +2662,23 @@ export default function App() {
         />
       )}
       {updateStatus === 'checking' && (
-        <div className="update-toast">正在检查更新…</div>
+        <div className="update-toast">{tr('正在检查更新…')}</div>
       )}
       {updateStatus === 'latest' && (
         <button type="button" className="update-toast" onClick={() => setUpdateStatus('idle')}>
-          已是最新版本（{version}）
+          {tr('已是最新版本（{version}）', { version })}
         </button>
       )}
 
       {pendingAction && (
         <div className="modal-overlay">
           <div className="modal">
-            <p>是否保存对「{fileName}」的修改？</p>
+            <p>{tr('是否保存对「{name}」的修改？', { name: fileName })}</p>
             <div className="modal-buttons">
-              <button type="button" onClick={() => void handleModal(true)}>保存</button>
-              <button type="button" onClick={() => void handleModal(false)}>不保存</button>
+              <button type="button" onClick={() => void handleModal(true)}>{tr('保存')}</button>
+              <button type="button" onClick={() => void handleModal(false)}>{tr('不保存')}</button>
               <button type="button" className="modal-cancel" onClick={() => setPendingAction(null)}>
-                取消
+                {tr('取消')}
               </button>
             </div>
           </div>
@@ -2663,11 +2687,11 @@ export default function App() {
       {conflict && (
         <div className="modal-overlay">
           <div className="modal">
-            <p>「{fileName}」已被其他程序修改，要重新加载吗？</p>
+            <p>{tr('「{name}」已被其他程序修改，要重新加载吗？', { name: fileName })}</p>
             <div className="modal-buttons">
-              <button type="button" onClick={() => void reloadFromDisk()}>重新加载</button>
+              <button type="button" onClick={() => void reloadFromDisk()}>{tr('重新加载')}</button>
               <button type="button" className="modal-cancel" onClick={() => void keepLocal()}>
-                保留本地
+                {tr('保留本地')}
               </button>
             </div>
           </div>
@@ -2677,12 +2701,12 @@ export default function App() {
         <div className="modal-overlay">
           <div className="modal">
             <p>
-              检测到上次未保存的内容{recoveredLabel}，要恢复吗？
+              {tr('检测到上次未保存的内容{label}，要恢复吗？', { label: recoveredLabel })}
             </p>
             <div className="modal-buttons">
-              <button type="button" onClick={() => void restoreSnapshot()}>恢复</button>
+              <button type="button" onClick={() => void restoreSnapshot()}>{tr('恢复')}</button>
               <button type="button" className="modal-cancel" onClick={discardSnapshot}>
-                丢弃
+                {tr('丢弃')}
               </button>
             </div>
           </div>

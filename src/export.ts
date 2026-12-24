@@ -11,6 +11,7 @@
 import katex from 'katex'
 import katexCss from 'katex/dist/katex.css?inline'
 import { renderFenceSvg, renderMermaidSvg } from './editor/syntaxExtensions.ts'
+import { t } from './i18n.ts'
 
 /** 会被渲染成图的围栏语言（与编辑器里的图表 widget 一致） */
 const DIAGRAM_LANGS = ['mermaid', 'flow', 'sequence']
@@ -67,7 +68,7 @@ export async function renderExportBody(
       } catch (e) {
         host.classList.add('mermaid-error')
         const note = doc.createElement('div')
-        note.textContent = `图表渲染失败：${String(e).slice(0, 120)}`
+        note.textContent = t('图表渲染失败：{message}', { message: String(e).slice(0, 120) })
         // 失败也保留原始代码块，别把导出文件里的图源弄丢
         host.replaceChildren(note, pre.cloneNode(true))
       }

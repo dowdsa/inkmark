@@ -4,6 +4,7 @@ import { Outline } from './Outline'
 import { basename, dirname, isSameOrInside, samePath } from './paths'
 import { isImeComposing } from './ime.ts'
 import type { FileNode, SearchHit } from './ipc'
+import { useI18n } from './i18n'
 
 /**
  * 侧边栏（参照 resources/window.html 的 #typora-sidebar）：
@@ -200,6 +201,7 @@ function TreeChildren({
   onOpenFile: (p: string) => void
   activePath: string | null
 }) {
+  const { t } = useI18n()
   const { childrenOf, loadedDirs } = useTree()
   const kids = childrenOf(parentPath)
   const loaded = loadedDirs.some((p) => samePath(p, parentPath))
@@ -207,7 +209,7 @@ function TreeChildren({
     <>
       {kids.length === 0 && !loaded && (
         <div className="empty-file-placehoder tree-empty" style={{ paddingLeft: depth * 16 + 8 }}>
-          加载中…
+          {t('加载中')}
         </div>
       )}
       {kids.map((n) => (
@@ -273,6 +275,7 @@ export function Sidebar({
   onSearch,
   onOpenHit,
 }: SidebarProps) {
+  const { t } = useI18n()
   const resizing = useRef(false)
   // 右键菜单 / 重命名 / 删除确认
   const [ctxMenu, setCtxMenu] = useState<{ path: string; x: number; y: number } | null>(null)
@@ -373,8 +376,8 @@ export function Sidebar({
             .active-tab-files #info-panel-tab-file{font-weight:700} 与 4px 下划线只认它。
             文件夹搜索框内嵌在「文件」栏文件列上方，打开文件夹时才显示 */}
         <div className="info-panel-tab-wrapper ty-tab-wrapper">
-          <Tab id="info-panel-tab-file" label="文件" onTab={() => onTab('files')} />
-          <Tab id="info-panel-tab-outline" label="大纲" onTab={() => onTab('outline')} />
+          <Tab id="info-panel-tab-file" label={t('文件', undefined, 'Files')} onTab={() => onTab('files')} />
+          <Tab id="info-panel-tab-outline" label={t('大纲')} onTab={() => onTab('outline')} />
         </div>
         <div className="sidebar-content" id="sidebar-content">
           {tab === 'files' && (
@@ -398,14 +401,14 @@ export function Sidebar({
                   <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M1.8 4.2a1 1 0 0 1 1-1h3.1l1.5 1.8h6.8a1 1 0 0 1 1 1v6.3a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1V4.2z" />
                   </svg>
-                  <span>打开文件夹…</span>
+                  <span>{t('打开文件夹…')}</span>
                 </button>
               ) : (
                 <>
                   <input
                     id="file-library-search-input"
                     className="form-control sidebar-file-search"
-                    placeholder="搜索当前文件夹"
+                    placeholder={t('搜索当前文件夹')}
                     spellCheck={false}
                     value={searchQuery}
                     onChange={(e) => onSearch(e.target.value)}
@@ -426,11 +429,11 @@ export function Sidebar({
                         </div>
                       ))}
                       {searchHits.length > 0 && searchTruncated && (
-                        <div className="empty-file-placehoder">结果不全：最多扫描 500 个文件、返回 200 条命中</div>
+                        <div className="empty-file-placehoder">{t('结果不全：最多扫描 500 个文件、返回 200 条命中')}</div>
                       )}
                     </div>
                   ) : busy ? (
-                    <div className="empty-file-placehoder">加载中</div>
+                    <div className="empty-file-placehoder">{t('加载中')}</div>
                   ) : (
                     tree
                       .filter((n) => samePath(dirname(n.path), folder))
@@ -480,17 +483,17 @@ export function Sidebar({
               >
                 <li>
                   <a role="menuitem" onClick={() => { setRenaming(ctxMenu.path); setCtxMenu(null) }}>
-                    重命名
+                    {t('重命名')}
                   </a>
                 </li>
                 <li>
                   <a role="menuitem" onClick={() => { setDeleting(ctxMenu.path); setCtxMenu(null) }}>
-                    删除
+                    {t('删除')}
                   </a>
                 </li>
                 <li>
                   <a role="menuitem" onClick={() => { onReveal(ctxMenu.path); setCtxMenu(null) }}>
-                    在文件管理器中显示
+                    {t('在文件管理器中显示')}
                   </a>
                 </li>
               </ul>
@@ -502,12 +505,12 @@ export function Sidebar({
           createPortal(
             <div className="modal-overlay" onMouseDown={() => setDeleting(null)}>
               <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
-                <p>是否要删除 {basename(deleting)}？</p>
-                <p className="preference-item-hint">您可以从回收站恢复文件。</p>
+                <p>{t('是否要删除 {name}？', { name: basename(deleting) })}</p>
+                <p className="preference-item-hint">{t('您可以从回收站恢复文件。')}</p>
                 <div className="modal-buttons">
-                  <button onClick={confirmDelete}>删除</button>
+                  <button onClick={confirmDelete}>{t('删除')}</button>
                   <button className="modal-cancel" onClick={() => setDeleting(null)}>
-                    取消
+                    {t('取消')}
                   </button>
                 </div>
               </div>

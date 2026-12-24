@@ -3,6 +3,8 @@
  * 用原生 <details>/<summary> 做折叠（不注入任何脚本，导出文件更安全）。
  * 初始状态：twoLevels = 前两级展开，expanded = 全部展开，collapsed = 全部折叠。
  */
+import { t } from './i18n'
+
 export type OutlineMode = 'twoLevels' | 'expanded' | 'collapsed'
 
 interface OutlineItem {
@@ -68,7 +70,7 @@ export function addHtmlOutline(
         return `<li><details${open ? ' open' : ''}><summary>${link}</summary><ul>${render(it.children)}</ul></details></li>`
       })
       .join('')
-  const outline = `<aside id="export-outline"><div class="outline-title">大纲</div><ul>${render(top)}</ul></aside>`
+  const outline = `<aside id="export-outline"><div class="outline-title">${t('大纲')}</div><ul>${render(top)}</ul></aside>`
   return {
     html: `<div class="export-layout">${outline}<main id="export-content"><div id="write">${root.innerHTML}</div></main></div>`,
     css: OUTLINE_CSS,

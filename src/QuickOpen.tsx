@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { basename, dirname, relativePath } from './paths.ts'
 import { isImeComposing } from './ime.ts'
+import { useI18n } from './i18n'
 
 /**
  * 快速打开（Ctrl+P）：Typora 的 Open Quickly。
@@ -40,6 +41,7 @@ function fuzzyScore(query: string, target: string): number | null {
 const MAX_ROWS = 12
 
 export function QuickOpen({ files, truncated, root, onOpen, onClose }: QuickOpenProps) {
+  const { t } = useI18n()
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -105,7 +107,7 @@ export function QuickOpen({ files, truncated, root, onOpen, onClose }: QuickOpen
         <input
           ref={inputRef}
           className="quick-open-input"
-          placeholder="按名称搜索文件…"
+          placeholder={t('按名称搜索文件…')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -148,8 +150,8 @@ export function QuickOpen({ files, truncated, root, onOpen, onClose }: QuickOpen
               </li>
             )
           })}
-          {matches.length === 0 && <li className="quick-open-empty">无匹配文件</li>}
-          {truncated && <li className="quick-open-empty">文件太多，只显示前 5000 个</li>}
+          {matches.length === 0 && <li className="quick-open-empty">{t('无匹配文件')}</li>}
+          {truncated && <li className="quick-open-empty">{t('文件太多，只显示前 5000 个')}</li>}
         </ul>
       </div>
     </div>

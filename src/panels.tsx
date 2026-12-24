@@ -12,6 +12,7 @@ import {
 } from './ipc'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import type { Theme } from './theme'
+import { useI18n } from './i18n'
 
 /**
  * 菜单里弹出的面板（偏好设置 / 关于 / 快捷键）。
@@ -198,7 +199,6 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-const NOT_YET = '尚未实现'
 
 function GeneralPane({
   s,
@@ -209,6 +209,7 @@ function GeneralPane({
   hasPath: boolean
   onOpenHistory?: () => void
 }) {
+  const { t } = useI18n()
   const g = s.general
   const pickFolder = async () => {
     try {
@@ -221,20 +222,20 @@ function GeneralPane({
   }
   return (
     <>
-      <Group title="启动">
-        <Row label="启动时">
+      <Group title={t('启动')}>
+        <Row label={t('启动时')}>
           <Select
             value={g.onLaunch}
             onChange={(v) => updateSettings({ general: { onLaunch: v } })}
             options={[
-              { value: 'restore', label: '恢复上次打开的文件和文件夹' },
-              { value: 'new', label: '新建一个文档' },
-              { value: 'folder', label: '打开指定文件夹' },
+              { value: 'restore', label: t('恢复上次打开的文件和文件夹') },
+              { value: 'new', label: t('新建一个文档') },
+              { value: 'folder', label: t('打开指定文件夹') },
             ]}
           />
         </Row>
         {g.onLaunch === 'folder' && (
-          <Row label="文件夹">
+          <Row label={t('文件夹')}>
             <div className="pref-inline-row">
               <TextCommit
                 value={g.launchFolder}
@@ -242,69 +243,68 @@ function GeneralPane({
                 onCommit={(v) => updateSettings({ general: { launchFolder: v } })}
               />
               <button type="button" className="pref-btn" onClick={() => void pickFolder()}>
-                选择…
+                {t('选择…')}
               </button>
             </div>
           </Row>
         )}
-        <Row label="语言" hint={`${NOT_YET}：界面目前仅支持简体中文`}>
+        <Row label={t('语言')} hint={t('跟随系统语言；可切换简体中文 / English')}>
           <Select
-            value="system"
-            disabled
-            onChange={() => {}}
+            value={g.language}
+            onChange={(v) => updateSettings({ general: { language: v } })}
             options={[
-              { value: 'system', label: '跟随系统' },
-              { value: 'zh', label: '简体中文' },
-              { value: 'en', label: 'English' },
+              { value: 'system', label: t('跟随系统') },
+              { value: 'zh', label: t('简体中文') },
+              { value: 'en', label: t('English') },
             ]}
           />
         </Row>
       </Group>
 
-      <Group title="保存">
-        <Row label="自动保存" hint="停止输入或切换窗口后自动保存文件。要保留未命名文档，请开启下方的「恢复未保存的草稿」。">
+      <Group title={t('保存')}>
+        <Row label={t('自动保存')} hint={t('停止输入或切换窗口后自动保存文件。要保留未命名文档，请开启下方的「恢复未保存的草稿」。')}>
           <Toggle
             checked={g.autoSave}
-            label="自动保存"
+            label={t('自动保存')}
             onChange={(v) => updateSettings({ general: { autoSave: v } })}
           />
         </Row>
         {g.autoSave && (
-          <Row label="延迟">
+          <Row label={t('延迟')}>
             <NumberInput
               value={Math.round(g.autoSaveDelay / 100) / 10}
               min={0.5}
               max={60}
               step={0.5}
-              unit="秒"
+              unit={t('秒')}
               onChange={(v) => updateSettings({ general: { autoSaveDelay: Math.round(v * 1000) } })}
             />
           </Row>
         )}
-        <Row label="切换标签页时保存" hint="移到其他文档时直接保存，不再询问。">
+        <Row label={t('切换标签页时保存')} hint={t('移到其他文档时直接保存，不再询问。')}>
           <Toggle
             checked={g.saveOnSwitch}
-            label="切换标签页时保存"
+            label={t('切换标签页时保存')}
             onChange={(v) => updateSettings({ general: { saveOnSwitch: v } })}
           />
         </Row>
-        <Row label="恢复未保存的草稿" hint="保留未保存改动的草稿，意外退出后自动恢复。">
+        <Row label={t('恢复未保存的草稿')} hint={t('保留未保存改动的草稿，意外退出后自动恢复。')}>
           <Toggle
             checked={g.recoverDrafts}
-            label="恢复未保存的草稿"
+            label={t('恢复未保存的草稿')}
             onChange={(v) => updateSettings({ general: { recoverDrafts: v } })}
           />
         </Row>
-        <Row label="保留版本历史" hint="每次保存时留存上一版内容到配置目录，可随时恢复">
+        <Row label={t('保留版本历史')} hint={t('每次保存时留存上一版内容到配置目录，可随时恢复')}>
           <Toggle
             checked={g.keepHistory}
-            label="保留版本历史"
+            label={t('保留版本历史')}
             onChange={(v) => updateSettings({ general: { keepHistory: v } })}
           />
         </Row>
         {g.keepHistory && (
           <>
-            <Row label="每个文档保留的版本数">
+            <Row label={t('每个文档保留的版本数')}>
               <NumberInput
                 value={g.historyLimit}
                 min={5}
@@ -312,35 +312,35 @@ function GeneralPane({
                 onChange={(v) => updateSettings({ general: { historyLimit: v } })}
               />
             </Row>
-            <Row label="历史版本" hint="保存时自动留存上一版；可恢复任意历史版本">
+            <Row label={t('历史版本')} hint={t('保存时自动留存上一版；可恢复任意历史版本')}>
               <button
                 type="button"
                 className="pref-btn"
                 disabled={!hasPath}
-                title={hasPath ? undefined : '当前文档尚未保存'}
+                title={hasPath ? undefined : t('当前文档尚未保存')}
                 onClick={onOpenHistory}
               >
-                查看历史版本…
+                {t('查看历史版本…')}
               </button>
             </Row>
           </>
         )}
       </Group>
 
-      <Group title="隐私">
-        <Row label="记录最近打开的文件和文件夹">
+      <Group title={t('隐私')}>
+        <Row label={t('记录最近打开的文件和文件夹')}>
           <Toggle
             checked={g.saveRecent}
-            label="记录最近打开的文件和文件夹"
+            label={t('记录最近打开的文件和文件夹')}
             onChange={(v) => updateSettings({ general: { saveRecent: v } })}
           />
         </Row>
       </Group>
 
-      <Group title="重置">
-        <Row label="将所有偏好设置恢复为默认值">
+      <Group title={t('重置')}>
+        <Row label={t('将所有偏好设置恢复为默认值')}>
           <button type="button" className="pref-btn danger-text" onClick={() => resetSettings()}>
-            恢复默认
+            {t('恢复默认')}
           </button>
         </Row>
       </Group>
@@ -349,128 +349,129 @@ function GeneralPane({
 }
 
 function EditorPane({ s }: { s: AppSettings }) {
+  const { t } = useI18n()
   const e = s.editor
   const setE = (patch: Partial<AppSettings['editor']>) => updateSettings({ editor: patch })
   return (
     <>
-      <Group title="书写">
-        <Row label="在光标附近显示 Markdown 标记" hint="光标所在文字周围以淡色显示 ** / * / ~~ / ` 等标记（所见即所得）">
+      <Group title={t('书写')}>
+        <Row label={t('在光标附近显示 Markdown 标记')} hint={t('光标所在文字周围以淡色显示 ** / * / ~~ / ` 等标记（所见即所得）')}>
           <Toggle
             checked={e.syntaxHints}
-            label="在光标附近显示 Markdown 标记"
+            label={t('在光标附近显示 Markdown 标记')}
             onChange={(v) => setE({ syntaxHints: v })}
           />
         </Row>
-        <Row label="选中文字时显示格式条" hint="选中文字时在选区上方显示粗体/斜体/删除线/行内代码/高亮按钮">
+        <Row label={t('选中文字时显示格式条')} hint={t('选中文字时在选区上方显示粗体/斜体/删除线/行内代码/高亮按钮')}>
           <Toggle
             checked={e.bubbleMenu}
-            label="选中文字时显示格式条"
+            label={t('选中文字时显示格式条')}
             onChange={(v) => setE({ bubbleMenu: v })}
           />
         </Row>
-        <Row label="斜杠菜单" hint="在空行输入 / 打开插入菜单（标题、列表、代码块、表格等）">
-          <Toggle checked={e.slashMenu} label="斜杠菜单" onChange={(v) => setE({ slashMenu: v })} />
+        <Row label={t('斜杠菜单')} hint={t('在空行输入 / 打开插入菜单（标题、列表、代码块、表格等）')}>
+          <Toggle checked={e.slashMenu} label={t('斜杠菜单')} onChange={(v) => setE({ slashMenu: v })} />
         </Row>
-        <Row label="表情自动补全" hint="输入 :smile 时提示表情并插入（源码模式同样可用）">
+        <Row label={t('表情自动补全')} hint={t('输入 :smile 时提示表情并插入（源码模式同样可用）')}>
           <Toggle
             checked={e.emojiAutocomplete}
-            label="表情自动补全"
+            label={t('表情自动补全')}
             onChange={(v) => setE({ emojiAutocomplete: v })}
           />
         </Row>
-        <Row label="自动补全括号和引号" hint="源码模式与代码块内输入括号/引号时自动配对">
+        <Row label={t('自动补全括号和引号')} hint={t('源码模式与代码块内输入括号/引号时自动配对')}>
           <Toggle
             checked={e.autoPairBrackets}
-            label="自动补全括号和引号"
+            label={t('自动补全括号和引号')}
             onChange={(v) => setE({ autoPairBrackets: v })}
           />
         </Row>
-        <Row label="用 Markdown 符号包裹选中文字" hint="选中文字后输入 * ` ~ = 或 $ 直接套用格式">
+        <Row label={t('用 Markdown 符号包裹选中文字')} hint={t('选中文字后输入 * ` ~ = 或 $ 直接套用格式')}>
           <Toggle
             checked={e.autoPairMarkdown}
-            label="用 Markdown 符号包裹选中文字"
+            label={t('用 Markdown 符号包裹选中文字')}
             onChange={(v) => setE({ autoPairMarkdown: v })}
           />
         </Row>
-        <Row label="段落首行缩进">
+        <Row label={t('段落首行缩进')}>
           <Toggle
             checked={e.indentFirstLine}
-            label="段落首行缩进"
+            label={t('段落首行缩进')}
             onChange={(v) => setE({ indentFirstLine: v })}
           />
         </Row>
-        <Row label="打字机模式下光标保持居中">
+        <Row label={t('打字机模式下光标保持居中')}>
           <Toggle
             checked={e.typewriterCenter}
-            label="打字机模式下光标保持居中"
+            label={t('打字机模式下光标保持居中')}
             onChange={(v) => setE({ typewriterCenter: v })}
           />
         </Row>
       </Group>
 
-      <Group title="智能标点">
-        <Row label="智能引号" hint="打字时把直引号转换为弯引号">
-          <Toggle checked={e.smartQuotes} label="智能引号" onChange={(v) => setE({ smartQuotes: v })} />
+      <Group title={t('智能标点')}>
+        <Row label={t('智能引号')} hint={t('打字时把直引号转换为弯引号')}>
+          <Toggle checked={e.smartQuotes} label={t('智能引号')} onChange={(v) => setE({ smartQuotes: v })} />
         </Row>
-        <Row label="智能破折号" hint="把 -- 转为 –，--- 转为 —">
-          <Toggle checked={e.smartDashes} label="智能破折号" onChange={(v) => setE({ smartDashes: v })} />
+        <Row label={t('智能破折号')} hint={t('把 -- 转为 –，--- 转为 —')}>
+          <Toggle checked={e.smartDashes} label={t('智能破折号')} onChange={(v) => setE({ smartDashes: v })} />
         </Row>
-        <Row label="键入时检查拼写">
+        <Row label={t('键入时检查拼写')}>
           <Toggle
             checked={e.spellCheck}
-            label="键入时检查拼写"
+            label={t('键入时检查拼写')}
             onChange={(v) => setE({ spellCheck: v })}
           />
         </Row>
       </Group>
 
-      <Group title="代码块">
-        <Row label="显示行号">
+      <Group title={t('代码块')}>
+        <Row label={t('显示行号')}>
           <Toggle
             checked={e.codeLineNumbers}
-            label="显示行号"
+            label={t('显示行号')}
             onChange={(v) => setE({ codeLineNumbers: v })}
           />
         </Row>
-        <Row label="长行自动换行">
-          <Toggle checked={e.codeWrap} label="长行自动换行" onChange={(v) => setE({ codeWrap: v })} />
+        <Row label={t('长行自动换行')}>
+          <Toggle checked={e.codeWrap} label={t('长行自动换行')} onChange={(v) => setE({ codeWrap: v })} />
         </Row>
-        <Row label="默认语言" hint="新建代码块没有语言时使用">
+        <Row label={t('默认语言')} hint={t('新建代码块没有语言时使用')}>
           <TextCommit
             value={e.defaultCodeLang}
             placeholder="python"
             onCommit={(v) => setE({ defaultCodeLang: v.trim() })}
           />
         </Row>
-        <Row label="沿用上次使用的语言">
+        <Row label={t('沿用上次使用的语言')}>
           <Toggle
             checked={e.rememberCodeLang}
-            label="沿用上次使用的语言"
+            label={t('沿用上次使用的语言')}
             onChange={(v) => setE({ rememberCodeLang: v })}
           />
         </Row>
-        <Row label="缩进宽度">
+        <Row label={t('缩进宽度')}>
           <Select
             value={e.indentSize}
             onChange={(v) => setE({ indentSize: v })}
             options={[
-              { value: 2, label: '2 个空格' },
-              { value: 3, label: '3 个空格' },
-              { value: 4, label: '4 个空格' },
+              { value: 2, label: t('2 个空格') },
+              { value: 3, label: t('3 个空格') },
+              { value: 4, label: t('4 个空格') },
             ]}
           />
         </Row>
       </Group>
 
-      <Group title="复制与保存">
-        <Row label="复制时以 Markdown 源码作为纯文本" hint="复制选区时纯文本写入 Markdown 源码（粘贴到富文本编辑器仍保留格式）">
+      <Group title={t('复制与保存')}>
+        <Row label={t('复制时以 Markdown 源码作为纯文本')} hint={t('复制选区时纯文本写入 Markdown 源码（粘贴到富文本编辑器仍保留格式）')}>
           <Toggle
             checked={e.copyAsMarkdown}
-            label="复制时以 Markdown 源码作为纯文本"
+            label={t('复制时以 Markdown 源码作为纯文本')}
             onChange={(v) => setE({ copyAsMarkdown: v })}
           />
         </Row>
-        <Row label="新文件的换行符">
+        <Row label={t('新文件的换行符')}>
           <Select
             value={e.lineEnding}
             onChange={(v) => setE({ lineEnding: v })}
@@ -480,10 +481,10 @@ function EditorPane({ s }: { s: AppSettings }) {
             ]}
           />
         </Row>
-        <Row label="保存时在文末添加空行">
+        <Row label={t('保存时在文末添加空行')}>
           <Toggle
             checked={e.finalNewline}
-            label="保存时在文末添加空行"
+            label={t('保存时在文末添加空行')}
             onChange={(v) => setE({ finalNewline: v })}
           />
         </Row>
@@ -493,26 +494,27 @@ function EditorPane({ s }: { s: AppSettings }) {
 }
 
 function ImagePane({ s }: { s: AppSettings }) {
+  const { t } = useI18n()
   const im = s.image
   return (
     <>
-      <Group title="插入图片时">
-        <Row label="本地图片">
+      <Group title={t('插入图片时')}>
+        <Row label={t('本地图片')}>
           <Select
             value={im.insertAction}
             onChange={(v) => updateSettings({ image: { insertAction: v } })}
             options={[
-              { value: 'none', label: '保持原位置不动' },
-              { value: 'copyCurrent', label: '复制到文档所在文件夹（./）' },
-              { value: 'copyAssets', label: '复制到 ./assets 文件夹' },
-              { value: 'copyNamedAssets', label: '复制到 ./${filename}.assets 文件夹' },
-              { value: 'custom', label: '复制到指定文件夹' },
-              { value: 'upload', label: '通过命令上传' },
+              { value: 'none', label: t('保持原位置不动') },
+              { value: 'copyCurrent', label: t('复制到文档所在文件夹（./）') },
+              { value: 'copyAssets', label: t('复制到 ./assets 文件夹') },
+              { value: 'copyNamedAssets', label: t('复制到 ./${filename}.assets 文件夹') },
+              { value: 'custom', label: t('复制到指定文件夹') },
+              { value: 'upload', label: t('通过命令上传') },
             ]}
           />
         </Row>
         {im.insertAction === 'custom' && (
-          <Row label="文件夹" hint="相对文档所在目录，或绝对路径。${filename} 是文档名。">
+          <Row label={t('文件夹')} hint={t('相对文档所在目录，或绝对路径。${filename} 是文档名。')}>
             <TextCommit
               value={im.customFolder}
               placeholder="./images/${filename}"
@@ -521,30 +523,30 @@ function ImagePane({ s }: { s: AppSettings }) {
             />
           </Row>
         )}
-        <Row label="优先使用相对路径">
+        <Row label={t('优先使用相对路径')}>
           <Toggle
             checked={im.preferRelative}
-            label="优先使用相对路径"
+            label={t('优先使用相对路径')}
             onChange={(v) => updateSettings({ image: { preferRelative: v } })}
           />
         </Row>
-        <Row label="相对路径以 ./ 开头">
+        <Row label={t('相对路径以 ./ 开头')}>
           <Toggle
             checked={im.addDotSlash}
-            label="相对路径以 ./ 开头"
+            label={t('相对路径以 ./ 开头')}
             onChange={(v) => updateSettings({ image: { addDotSlash: v } })}
           />
         </Row>
-        <Row label="转义图片路径中的空格">
+        <Row label={t('转义图片路径中的空格')}>
           <Toggle
             checked={im.autoEscape}
-            label="转义图片路径中的空格"
+            label={t('转义图片路径中的空格')}
             onChange={(v) => updateSettings({ image: { autoEscape: v } })}
           />
         </Row>
       </Group>
-      <Group title="图片上传">
-        <Row label="上传命令" hint="执行命令上传图片，并把图片路径追加为最后一个参数；从输出里提取 http(s) URL。">
+      <Group title={t('图片上传')}>
+        <Row label={t('上传命令')} hint={t('执行命令上传图片，并把图片路径追加为最后一个参数；从输出里提取 http(s) URL。')}>
           <TextCommit
             value={im.uploadCommand}
             placeholder="picgo upload"
@@ -552,7 +554,7 @@ function ImagePane({ s }: { s: AppSettings }) {
             onCommit={(v) => updateSettings({ image: { uploadCommand: v } })}
           />
         </Row>
-        <Row label="预设">
+        <Row label={t('预设')}>
           <div className="pref-inline-row">
             <button
               type="button"
@@ -583,55 +585,56 @@ function ImagePane({ s }: { s: AppSettings }) {
 }
 
 function MarkdownPane({ s }: { s: AppSettings }) {
+  const { t } = useI18n()
   const m = s.markdown
   const setM = (patch: Partial<AppSettings['markdown']>) => updateSettings({ markdown: patch })
   return (
     <>
-      <p className="pref-note">这里的改动会重新加载已打开的文档，让它们按新规则解析。</p>
-      <Group title="语法支持">
-        <Row label="内联公式">
-          <Toggle checked={m.inlineMath} label="内联公式" onChange={(v) => setM({ inlineMath: v })} />
+      <p className="pref-note">{t('这里的改动会重新加载已打开的文档，让它们按新规则解析。')}</p>
+      <Group title={t('语法支持')}>
+        <Row label={t('内联公式')}>
+          <Toggle checked={m.inlineMath} label={t('内联公式')} onChange={(v) => setM({ inlineMath: v })} />
         </Row>
-        <Row label="下标" hint="H~2~O">
-          <Toggle checked={m.subscript} label="下标" onChange={(v) => setM({ subscript: v })} />
+        <Row label={t('下标')} hint="H~2~O">
+          <Toggle checked={m.subscript} label={t('下标')} onChange={(v) => setM({ subscript: v })} />
         </Row>
-        <Row label="上标" hint="X^2^">
-          <Toggle checked={m.superscript} label="上标" onChange={(v) => setM({ superscript: v })} />
+        <Row label={t('上标')} hint="X^2^">
+          <Toggle checked={m.superscript} label={t('上标')} onChange={(v) => setM({ superscript: v })} />
         </Row>
-        <Row label="高亮" hint="==key==">
-          <Toggle checked={m.highlight} label="高亮" onChange={(v) => setM({ highlight: v })} />
+        <Row label={t('高亮')} hint="==key==">
+          <Toggle checked={m.highlight} label={t('高亮')} onChange={(v) => setM({ highlight: v })} />
         </Row>
-        <Row label="表情短代码" hint=":smile:">
-          <Toggle checked={m.emoji} label="表情短代码" onChange={(v) => setM({ emoji: v })} />
+        <Row label={t('表情短代码')} hint=":smile:">
+          <Toggle checked={m.emoji} label={t('表情短代码')} onChange={(v) => setM({ emoji: v })} />
         </Row>
-        <Row label="图表" hint="mermaid / flow / sequence 代码块">
-          <Toggle checked={m.diagrams} label="图表" onChange={(v) => setM({ diagrams: v })} />
+        <Row label={t('图表')} hint="mermaid / flow / sequence 代码块">
+          <Toggle checked={m.diagrams} label={t('图表')} onChange={(v) => setM({ diagrams: v })} />
         </Row>
-        <Row label="自动把网址转换为链接">
-          <Toggle checked={m.autoLink} label="自动把网址转换为链接" onChange={(v) => setM({ autoLink: v })} />
+        <Row label={t('自动把网址转换为链接')}>
+          <Toggle checked={m.autoLink} label={t('自动把网址转换为链接')} onChange={(v) => setM({ autoLink: v })} />
         </Row>
-        <Row label="公式块自动编号">
+        <Row label={t('公式块自动编号')}>
           <Toggle
             checked={m.mathNumbering}
-            label="公式块自动编号"
+            label={t('公式块自动编号')}
             onChange={(v) => setM({ mathNumbering: v })}
           />
         </Row>
       </Group>
-      <Group title="换行">
-        <Row label="严格模式" hint="按 CommonMark 规范：单个换行渲染为空格（源码仍保留原换行）">
-          <Toggle checked={m.strict} label="严格模式" onChange={(v) => setM({ strict: v })} />
+      <Group title={t('换行')}>
+        <Row label={t('严格模式')} hint={t('按 CommonMark 规范：单个换行渲染为空格（源码仍保留原换行）')}>
+          <Toggle checked={m.strict} label={t('严格模式')} onChange={(v) => setM({ strict: v })} />
         </Row>
-        <Row label="保留单换行符" hint="关闭后单个换行渲染为空格；源码仍保留原换行">
+        <Row label={t('保留单换行符')} hint={t('关闭后单个换行渲染为空格；源码仍保留原换行')}>
           <Toggle
             checked={m.preserveLineBreaks}
-            label="保留单换行符"
+            label={t('保留单换行符')}
             onChange={(v) => setM({ preserveLineBreaks: v })}
           />
         </Row>
       </Group>
-      <Group title="写入文件的 Markdown">
-        <Row label="标题样式">
+      <Group title={t('写入文件的 Markdown')}>
+        <Row label={t('标题样式')}>
           <Select
             value={m.headingStyle}
             onChange={(v) => setM({ headingStyle: v })}
@@ -641,7 +644,7 @@ function MarkdownPane({ s }: { s: AppSettings }) {
             ]}
           />
         </Row>
-        <Row label="无序列表符号">
+        <Row label={t('无序列表符号')}>
           <Select
             value={m.bulletMarker}
             onChange={(v) => setM({ bulletMarker: v })}
@@ -658,6 +661,7 @@ function MarkdownPane({ s }: { s: AppSettings }) {
 }
 
 function ExportPane({ s, themes }: { s: AppSettings; themes: Theme[] }) {
+  const { t } = useI18n()
   const ex = s.export
   const setEx = (patch: Partial<AppSettings['export']>) => updateSettings({ export: patch })
   const [hasPandoc, setHasPandoc] = useState<boolean | null>(null)
@@ -674,32 +678,32 @@ function ExportPane({ s, themes }: { s: AppSettings; themes: Theme[] }) {
   }, [ex.pandocPath])
   return (
     <>
-      <Group title="通用">
-        <Row label="导出使用的主题">
+      <Group title={t('通用')}>
+        <Row label={t('导出使用的主题')}>
           <Select
             value={ex.exportTheme}
             onChange={(v) => setEx({ exportTheme: v })}
             options={[
-              { value: 'current', label: '与编辑器一致' },
-              ...themes.map((t) => ({ value: t.id, label: t.label })),
+              { value: 'current', label: t('与编辑器一致') },
+              ...themes.map((th) => ({ value: th.id, label: t(th.label) })),
             ]}
           />
         </Row>
-        <Row label="导出完成后">
+        <Row label={t('导出完成后')}>
           <Select
             value={ex.afterExport}
             onChange={(v) => setEx({ afterExport: v })}
             options={[
-              { value: 'reveal', label: '在文件管理器中显示文件' },
-              { value: 'open', label: '打开文件' },
-              { value: 'none', label: '不执行任何操作' },
+              { value: 'reveal', label: t('在文件管理器中显示文件') },
+              { value: 'open', label: t('打开文件') },
+              { value: 'none', label: t('不执行任何操作') },
             ]}
           />
         </Row>
       </Group>
 
-      <Group title="PDF">
-        <Row label="纸张大小">
+      <Group title={t('PDF')}>
+        <Row label={t('纸张大小')}>
           <Select
             value={ex.pdfPageSize}
             onChange={(v) => setEx({ pdfPageSize: v })}
@@ -709,17 +713,17 @@ function ExportPane({ s, themes }: { s: AppSettings; themes: Theme[] }) {
             }))}
           />
         </Row>
-        <Row label="方向">
+        <Row label={t('方向')}>
           <Select
             value={ex.pdfLandscape ? 'landscape' : 'portrait'}
             onChange={(v) => setEx({ pdfLandscape: v === 'landscape' })}
             options={[
-              { value: 'portrait', label: '纵向' },
-              { value: 'landscape', label: '横向' },
+              { value: 'portrait', label: t('纵向') },
+              { value: 'landscape', label: t('横向') },
             ]}
           />
         </Row>
-        <Row label="页边距">
+        <Row label={t('页边距')}>
           <NumberInput
             value={ex.pdfMargin}
             min={0}
@@ -728,50 +732,50 @@ function ExportPane({ s, themes }: { s: AppSettings; themes: Theme[] }) {
             onChange={(v) => setEx({ pdfMargin: v })}
           />
         </Row>
-        <Row label="页眉" hint={`${NOT_YET}：Windows 原生导出不支持页眉页脚`}>
+        <Row label={t('页眉')} hint={t('尚未实现：Windows 原生导出不支持页眉页脚')}>
           <TextCommit value={ex.pdfHeader} placeholder="${title}" mono disabled onCommit={() => {}} />
         </Row>
-        <Row label="页脚">
+        <Row label={t('页脚')}>
           <TextCommit value={ex.pdfFooter} placeholder="${pageNo} / ${totalPages}" mono disabled onCommit={() => {}} />
         </Row>
-        <Row label="每个一级标题另起一页">
+        <Row label={t('每个一级标题另起一页')}>
           <Toggle
             checked={ex.pdfPageBreakH1}
-            label="每个一级标题另起一页"
+            label={t('每个一级标题另起一页')}
             onChange={(v) => setEx({ pdfPageBreakH1: v })}
           />
         </Row>
       </Group>
 
-      <Group title="HTML 与图片">
-        <Row label="在 HTML 中内嵌本地图片" hint="让导出的文件可以独立使用。">
+      <Group title={t('HTML 与图片')}>
+        <Row label={t('在 HTML 中内嵌本地图片')} hint={t('让导出的文件可以独立使用。')}>
           <Toggle
             checked={ex.htmlEmbedImages}
-            label="在 HTML 中内嵌本地图片"
+            label={t('在 HTML 中内嵌本地图片')}
             onChange={(v) => setEx({ htmlEmbedImages: v })}
           />
         </Row>
-        <Row label="保留大纲侧边栏" hint="导出带样式的 HTML 后，读者可随时显示或隐藏大纲。">
+        <Row label={t('保留大纲侧边栏')} hint={t('导出带样式的 HTML 后，读者可随时显示或隐藏大纲。')}>
           <Toggle
             checked={ex.htmlOutline}
-            label="保留大纲侧边栏"
+            label={t('保留大纲侧边栏')}
             onChange={(v) => setEx({ htmlOutline: v })}
           />
         </Row>
         {ex.htmlOutline && (
-          <Row label="大纲初始状态">
+          <Row label={t('大纲初始状态')}>
             <Select
               value={ex.htmlOutlineMode}
               onChange={(v) => setEx({ htmlOutlineMode: v })}
               options={[
-                { value: 'twoLevels', label: '大纲视图（可折叠）' },
-                { value: 'expanded', label: '全部展开' },
-                { value: 'collapsed', label: '全部折叠' },
+                { value: 'twoLevels', label: t('大纲视图（可折叠）') },
+                { value: 'expanded', label: t('全部展开') },
+                { value: 'collapsed', label: t('全部折叠') },
               ]}
             />
           </Row>
         )}
-        <Row label="图片分辨率">
+        <Row label={t('图片分辨率')}>
           <Select
             value={ex.imageScale}
             onChange={(v) => setEx({ imageScale: v })}
@@ -784,20 +788,20 @@ function ExportPane({ s, themes }: { s: AppSettings; themes: Theme[] }) {
         </Row>
       </Group>
 
-      <Group title="Pandoc">
+      <Group title={t('Pandoc')}>
         <Row
           label="Pandoc"
           hint={
             hasPandoc == null
               ? undefined
               : hasPandoc
-                ? '已找到。可以导出 Word、EPUB、LaTeX 等格式。'
-                : '未找到。Word 导出需要安装 Pandoc；EPUB、LaTeX 等格式同样需要。'
+                ? t('已找到。可以导出 Word、EPUB、LaTeX 等格式。')
+                : t('未找到。Word 导出需要安装 Pandoc；EPUB、LaTeX 等格式同样需要。')
           }
         >
           <span className="pref-inline-row">
             <span className={`pref-badge ${hasPandoc ? 'ok' : 'warn'}`}>
-              {hasPandoc == null ? '检测中…' : hasPandoc ? '已安装' : '未安装'}
+              {hasPandoc == null ? t('检测中…') : hasPandoc ? t('已安装') : t('未安装')}
             </span>
             {!hasPandoc && (
               <button
@@ -805,12 +809,12 @@ function ExportPane({ s, themes }: { s: AppSettings; themes: Theme[] }) {
                 className="pref-btn"
                 onClick={() => void openUrl('https://pandoc.org/installing.html').catch(() => {})}
               >
-                获取 Pandoc
+                {t('获取 Pandoc')}
               </button>
             )}
           </span>
         </Row>
-        <Row label="Pandoc 路径" hint="留空则自动从 PATH 查找。">
+        <Row label={t('Pandoc 路径')} hint={t('留空则自动从 PATH 查找。')}>
           <TextCommit
             value={ex.pandocPath}
             placeholder="/opt / homebrew / bin / pandoc"
@@ -824,12 +828,13 @@ function ExportPane({ s, themes }: { s: AppSettings; themes: Theme[] }) {
 }
 
 function FilesPane({ s }: { s: AppSettings }) {
+  const { t } = useI18n()
   const f = s.files
   const setF = (patch: Partial<AppSettings['files']>) => updateSettings({ files: patch })
   return (
     <>
-      <Group title="新文件">
-        <Row label="默认扩展名">
+      <Group title={t('新文件')}>
+        <Row label={t('默认扩展名')}>
           <Select
             value={f.defaultExt}
             onChange={(v) => setF({ defaultExt: v })}
@@ -841,20 +846,20 @@ function FilesPane({ s }: { s: AppSettings }) {
           />
         </Row>
       </Group>
-      <Group title="文件侧边栏">
-        <Row label="显示">
+      <Group title={t('文件侧边栏')}>
+        <Row label={t('显示')}>
           <Select
             value={f.filter}
             onChange={(v) => setF({ filter: v })}
             options={[
-              { value: 'markdown', label: '仅 Markdown 文件' },
-              { value: 'all', label: '所有文件' },
-              { value: 'custom', label: '匹配 Glob 的文件' },
+              { value: 'markdown', label: t('仅 Markdown 文件') },
+              { value: 'all', label: t('所有文件') },
+              { value: 'custom', label: t('匹配 Glob 的文件') },
             ]}
           />
         </Row>
         {f.filter === 'custom' && (
-          <Row label="Glob 表达式" hint="例如 **/*.{md,txt} 或 docs/**">
+          <Row label={t('Glob 表达式')} hint={t('例如 **/*.{md,txt} 或 docs/**')}>
             <TextCommit
               value={f.glob}
               placeholder="**/*.{md,markdown,txt}"
@@ -863,34 +868,34 @@ function FilesPane({ s }: { s: AppSettings }) {
             />
           </Row>
         )}
-        <Row label="显示隐藏文件">
+        <Row label={t('显示隐藏文件')}>
           <Toggle
             checked={f.showHidden}
-            label="显示隐藏文件"
+            label={t('显示隐藏文件')}
             onChange={(v) => setF({ showHidden: v })}
           />
         </Row>
-        <Row label="文件夹优先">
-          <Toggle checked={f.foldersFirst} label="文件夹优先" onChange={(v) => setF({ foldersFirst: v })} />
+        <Row label={t('文件夹优先')}>
+          <Toggle checked={f.foldersFirst} label={t('文件夹优先')} onChange={(v) => setF({ foldersFirst: v })} />
         </Row>
-        <Row label="排序方式">
+        <Row label={t('排序方式')}>
           <div className="pref-inline-row">
             <Select
               value={f.sort}
               onChange={(v) => setF({ sort: v })}
               options={[
-                { value: 'natural', label: '名称（自然顺序）' },
-                { value: 'name', label: '名称' },
-                { value: 'mtime', label: '修改时间' },
-                { value: 'ctime', label: '创建时间' },
+                { value: 'natural', label: t('名称（自然顺序）') },
+                { value: 'name', label: t('名称') },
+                { value: 'mtime', label: t('修改时间') },
+                { value: 'ctime', label: t('创建时间') },
               ]}
             />
             <Select
               value={f.sortDir}
               onChange={(v) => setF({ sortDir: v })}
               options={[
-                { value: 'asc', label: '升序' },
-                { value: 'desc', label: '降序' },
+                { value: 'asc', label: t('升序') },
+                { value: 'desc', label: t('降序') },
               ]}
             />
           </div>
@@ -911,12 +916,13 @@ export function PrefsPanel({
   onOpenShortcuts?: () => void
   onOpenHistory?: () => void
 }) {
+  const { t } = useI18n()
   const s = useSettings()
   const [cat, setCat] = useState<PrefCat>('general')
   return (
     <div className="pref-panel">
-      <aside className="pref-nav" role="tablist" aria-label="偏好设置分类">
-        <div className="pref-nav-title">偏好设置</div>
+      <aside className="pref-nav" role="tablist" aria-label={t('偏好设置分类')}>
+        <div className="pref-nav-title">{t('偏好设置')}</div>
         {PREFS_NAV.map(([id, label]) => (
           <button
             key={id}
@@ -928,7 +934,7 @@ export function PrefsPanel({
             className={`pref-nav-item ${cat === id ? 'active' : ''}`}
             onClick={() => setCat(id)}
           >
-            {label}
+            {t(label, undefined, id === 'files' ? 'Files' : undefined)}
           </button>
         ))}
         <span className="pref-nav-grow" />
@@ -938,7 +944,7 @@ export function PrefsPanel({
           className="pref-nav-item pref-nav-extra"
           onClick={onOpenShortcuts}
         >
-          快捷键
+          {t('快捷键')}
         </button>
       </aside>
       <div className="pref-content" role="tabpanel" aria-labelledby={`pref-nav-${cat}`}>
@@ -961,6 +967,7 @@ export function HistoryPanel({
   path: string | null
   onRestore: (content: string) => void
 }) {
+  const { t } = useI18n()
   const [items, setItems] = useState<HistoryVersion[] | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -1000,15 +1007,15 @@ export function HistoryPanel({
   }
   return (
     <div className="megamenu-menu-panel history-panel">
-      <h1>历史版本</h1>
+      <h1>{t('历史版本')}</h1>
       <p className="pref-note">
-        {path ? `当前文档：${path}` : '当前文档尚未保存，没有历史版本。'}
+        {path ? t('当前文档：{path}', { path }) : t('当前文档尚未保存，没有历史版本。')}
       </p>
       {error && <div className="pref-note history-error">{error}</div>}
       {!path ? null : items == null ? (
-        <div className="pref-note">正在读取历史版本…</div>
+        <div className="pref-note">{t('正在读取历史版本…')}</div>
       ) : items.length === 0 ? (
-        <div className="pref-note">还没有历史版本。再次保存后，上一版内容会出现在这里。</div>
+        <div className="pref-note">{t('还没有历史版本。再次保存后，上一版内容会出现在这里。')}</div>
       ) : (
         <div className="history-list">
           {items.map((it) => (
@@ -1025,7 +1032,7 @@ export function HistoryPanel({
                 disabled={busyId != null}
                 onClick={() => void restore(it.id)}
               >
-                {busyId === it.id ? '恢复中…' : '恢复此版本'}
+                {busyId === it.id ? t('恢复中…') : t('恢复此版本')}
               </button>
             </div>
           ))}
@@ -1063,6 +1070,7 @@ function fallbackPlatform(): string {
 }
 
 export function AboutPanel() {
+  const { t } = useI18n()
   const [platform, setPlatform] = useState(fallbackPlatform)
   useEffect(() => {
     let alive = true
@@ -1078,17 +1086,17 @@ export function AboutPanel() {
 
   return (
     <div className="about-panel" id="about-content">
-      <h1>关于</h1>
+      <h1>{t('关于')}</h1>
       <div className="about-hero">
         {/* 宽高都给：只给 width 时高度被解析成 122px（方图被竖向压扁） */}
         <img className="about-icon" src={appIcon} width={84} height={84} alt="inkmark" />
         <div className="about-name">inkmark</div>
-        <div className="about-tagline">对标 Typora 的自用桌面 Markdown 编辑器</div>
+        <div className="about-tagline">{t('对标 Typora 的自用桌面 Markdown 编辑器')}</div>
       </div>
       {/* 平台与版本号同一行；版本号恢复胶囊样式（版本 0.1.4） */}
       <div className="about-meta-row">
         <span className="about-platform" id="about-platform">{platform}</span>
-        <span className="about-version">版本 {version}</span>
+        <span className="about-version">{t('版本 {version}', { version })}</span>
       </div>
       <p className="about-note">© 2026 inkmark</p>
     </div>
@@ -1096,21 +1104,22 @@ export function AboutPanel() {
 }
 
 export function ShortcutsPanel() {
+  const { t } = useI18n()
   const rows: [string, string][] = [
-    ['Ctrl+O / Ctrl+S / Ctrl+Shift+S / Ctrl+N', '打开 / 保存 / 另存为 / 新建'],
-    ['Ctrl+/', '切换源代码模式'],
-    ['Ctrl+Shift+L', '显示／隐藏侧边栏'],
-    ['Ctrl+Shift+1 / 2 / 3', '大纲 / 文件'],
-    ['Ctrl+B / Ctrl+I', '粗体 / 斜体'],
-    ['Ctrl+1…6 / Ctrl+0', '一到六级标题 / 正文'],
-    ['Ctrl+Shift+Q / Ctrl+Shift+K', '引用 / 代码块'],
-    ['Ctrl+T', '表格'],
-    ['Ctrl+Z / Ctrl+Shift+Z', '撤销 / 重做'],
-    ['Alt+F 等', '打开对应菜单（文件/编辑/段落/格式/视图/主题/帮助）'],
+    ['Ctrl+O / Ctrl+S / Ctrl+Shift+S / Ctrl+N', t('打开 / 保存 / 另存为 / 新建')],
+    ['Ctrl+/', t('切换源代码模式')],
+    ['Ctrl+Shift+L', t('显示／隐藏侧边栏')],
+    ['Ctrl+Shift+1 / 2 / 3', t('大纲 / 文件')],
+    ['Ctrl+B / Ctrl+I', t('粗体 / 斜体')],
+    ['Ctrl+1…6 / Ctrl+0', t('一到六级标题 / 正文')],
+    ['Ctrl+Shift+Q / Ctrl+Shift+K', t('引用 / 代码块')],
+    ['Ctrl+T', t('表格')],
+    ['Ctrl+Z / Ctrl+Shift+Z', t('撤销 / 重做')],
+    [t('Alt+F 等'), t('打开对应菜单（文件/编辑/段落/格式/视图/主题/帮助）')],
   ]
   return (
     <div className="megamenu-menu-panel">
-      <h1>快捷键</h1>
+      <h1>{t('快捷键')}</h1>
       <table className="table table-striped table-hover about-help-table">
         <tbody>
           {rows.map(([k, v]) => (

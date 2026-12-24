@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { basename } from './paths'
+import { useI18n } from './i18n'
 import {
   MENU_KEYS,
   MENU_LABELS,
@@ -144,6 +145,7 @@ export function Titlebar({
   onRequestClose,
   onError,
 }: TitlebarProps) {
+  const { t } = useI18n()
   const [maximized, setMaximized] = useState(false)
   // 自绘下拉菜单：哪个顶层菜单开着 + 面板左缘位置 + 展开的子菜单路径
   const [openNav, setOpenNav] = useState<MenuKey | null>(null)
@@ -223,7 +225,7 @@ export function Titlebar({
   return (
     <>
       <header className="app-navbar stopselect" id="app-navbar" ref={navbarRef} data-tauri-drag-region>
-        <nav className="menu-nav" role="menubar" aria-label="应用菜单">
+        <nav className="menu-nav" role="menubar" aria-label={t('应用菜单')}>
           {MENU_KEYS.map((id) => (
             <button
               key={id}
@@ -236,7 +238,7 @@ export function Titlebar({
               aria-expanded={openNav === id}
               onClick={(e) => toggleNav(id, e)}
             >
-              {MENU_LABELS[id]}
+              {t(MENU_LABELS[id])}
             </button>
           ))}
         </nav>
@@ -245,8 +247,8 @@ export function Titlebar({
             type="button"
             className="tb-btn"
             id="tb-search"
-            title="查找（Ctrl+F）"
-            aria-label="查找"
+            title={t('查找（Ctrl+F）')}
+            aria-label={t('查找')}
             onClick={() => onMenu('find')}
           >
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
@@ -258,8 +260,8 @@ export function Titlebar({
             type="button"
             className={`tb-btn ${sourceMode ? 'on' : ''}`}
             id="tb-source"
-            title="源代码模式（Ctrl+/）"
-            aria-label="源代码模式"
+            title={t('源代码模式（Ctrl+/）')}
+            aria-label={t('源代码模式')}
             aria-pressed={sourceMode}
             onClick={() => onMenu('toggle-source')}
           >
@@ -268,7 +270,7 @@ export function Titlebar({
             </svg>
           </button>
           <div className="tb-window-controls">
-            <button type="button" className="tb-win-btn" id="tb-min" title="最小化" aria-label="最小化" onClick={act(() => getCurrentWindow().minimize())}>
+            <button type="button" className="tb-win-btn" id="tb-min" title={t('最小化')} aria-label={t('最小化')} onClick={act(() => getCurrentWindow().minimize())}>
               <svg width="11" height="11" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1">
                 <path d="M0.5 5.5h9" />
               </svg>
@@ -277,8 +279,8 @@ export function Titlebar({
               type="button"
               className="tb-win-btn"
               id="tb-max"
-              title={maximized ? '向下还原' : '最大化'}
-              aria-label={maximized ? '向下还原' : '最大化'}
+              title={maximized ? t('向下还原') : t('最大化')}
+              aria-label={maximized ? t('向下还原') : t('最大化')}
               onClick={toggleMaximize}
             >
               {maximized ? (
@@ -292,7 +294,7 @@ export function Titlebar({
                 </svg>
               )}
             </button>
-            <button type="button" className="tb-win-btn tb-close" id="tb-close" title="关闭" aria-label="关闭" onClick={onRequestClose}>
+            <button type="button" className="tb-win-btn tb-close" id="tb-close" title={t('关闭')} aria-label={t('关闭')} onClick={onRequestClose}>
               <svg width="11" height="11" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round">
                 <path d="M0.7 0.7l8.6 8.6M9.3 0.7L0.7 9.3" />
               </svg>
@@ -303,29 +305,29 @@ export function Titlebar({
 
       <div className="app-tabbar stopselect" id="app-tabbar" data-tauri-drag-region>
         <div className="tab-strip" id="tab-strip" data-tauri-drag-region>
-          {tabs.map((t) => (
+          {tabs.map((tab) => (
             <div
-              key={t.id}
-              className={`tab-item ${t.id === activeId ? 'active' : ''}`}
+              key={tab.id}
+              className={`tab-item ${tab.id === activeId ? 'active' : ''}`}
               role="tab"
-              aria-selected={t.id === activeId}
-              title={t.path ?? '未命名'}
-              onClick={() => onSwitch(t.id)}
+              aria-selected={tab.id === activeId}
+              title={tab.path ?? t('未命名')}
+              onClick={() => onSwitch(tab.id)}
               onAuxClick={(e) => {
-                if (e.button === 1) onClose(t.id) // 中键关闭
+                if (e.button === 1) onClose(tab.id) // 中键关闭
               }}
             >
               <TabFileIcon />
               <span className="tab-item-title">
-                {t.path ? basename(t.path) : '未命名'}
-                {t.dirty ? ' ●' : ''}
+                {tab.path ? basename(tab.path) : t('未命名')}
+                {tab.dirty ? ' ●' : ''}
               </span>
               <span
                 className="tab-item-close"
-                title="关闭"
+                title={t('关闭')}
                 onClick={(e) => {
                   e.stopPropagation()
-                  onClose(t.id)
+                  onClose(tab.id)
                 }}
               >
                 <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
@@ -334,7 +336,7 @@ export function Titlebar({
               </span>
             </div>
           ))}
-          <button type="button" className="tab-item tab-new" title="新建标签页" aria-label="新建标签页" onClick={onNew}>
+          <button type="button" className="tab-item tab-new" title={t('新建标签页')} aria-label={t('新建标签页')} onClick={onNew}>
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
               <path d="M8 3.2v9.6M3.2 8h9.6" />
             </svg>

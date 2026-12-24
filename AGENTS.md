@@ -44,6 +44,7 @@ src/App.tsx                 唯一状态中枢：多标签文档/模式/侧栏/�
 src/Menubar.tsx             ← 已删除（HTML 菜单栏是过渡方案，现在用系统原生菜单）
 src/panels.tsx              偏好设置（左分类导航：通用/编辑器/图像/Markdown/导出/文件 + 快捷键）/ 关于 弹窗面板
 src/settings.ts             偏好设置 schema + 默认值 + localStorage（inkmark.settings.v1）+ 旧键迁移 + useSettings/getSettings/updateSettings
+src/i18n.ts                 界面语言（zh / en，默认跟随系统）：中文 key + EN 字典、useI18n()、localizeError、applyDocumentLang
 src/exportOutline.ts        导出 HTML 的 <details> 大纲侧边栏（无脚本）
 src/SearchPanel.tsx         #md-searchpanel（照抄 Typora 的 id/class）
 src/Statusbar.tsx           状态栏（卡片底部）：左 侧栏开关 + 文件目录（点击打开）；右 字数/LF-CRLF/字符集/齿轮(偏好设置)
@@ -174,7 +175,8 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     数据在 `src/settings.ts`（`inkmark.settings.v1`，结构镜像 Inkora 的 settings.json：general/editor/image/markdown/export/files），
     首次运行从旧版分散键（`inkmark.spellcheck` / `inkmark.codeIndent` / `inkmark.syntax.*` 等）迁移。组件用 `useSettings()` 订阅，非 React 模块用 `getSettings()`。
   - **已接线（真生效）**：
-    通用：启动时(restore/new/folder)+启动文件夹+选择；自动保存+延迟(0.5–60s，替代旧 autosaveMs)；切换标签页时保存(saveOnSwitch，switchTabRaw 里 saveIfDirtyRef)；
+    通用：**语言（system 跟随系统 / zh 简体中文 / en English）**：`src/i18n.ts` 中文文案作 key + EN 字典；`useI18n()` 订阅 settings 让 React 组件即时重渲染；非 React 模块用 `t()` 现读；`<html lang>` 同步；切换时调 Rust `set_menu_language(lang)` 重建原生菜单（menu.rs 全量中英标签），自绘菜单/偏好/状态栏/弹窗/斜杠/表情提示同步切换；Rust 常见错误由 `localizeError` 映射；
+    启动时(restore/new/folder)+启动文件夹+选择；自动保存+延迟(0.5–60s，替代旧 autosaveMs)；切换标签页时保存(saveOnSwitch，switchTabRaw 里 saveIfDirtyRef)；
     恢复未保存的草稿(快照读写总开关，关掉会清快照)；记录最近打开的文件和文件夹；恢复默认；
     **保留版本历史**（keepHistory + historyLimit）：保存前把上一版内容经 Rust `save_history_version` 存到 `app_config_dir/history/<路径哈希>/<时间戳>.md`，
     按 limit 只留最近 N 版；`list_history_versions` / `read_history_version` + `HistoryPanel`（偏好设置 → 通用 → 查看历史版本…）可列出并恢复，恢复后内容算未保存。
@@ -202,7 +204,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     每个一级标题另起一页（根节点类 `inkmark-pdf-pagebreak-h1` + @media print h1 break-before）。
     文件：默认扩展名（新建文件保存过滤器首选项 defaultSaveFilters）；文件侧边栏 显示(仅 Markdown/全部/Glob) + Glob 表达式 + 显示隐藏文件 + 文件夹优先 + 排序方式(自然/名称/修改/创建) + 升序降序
     → Rust `read_dir_tree(path, opts: Option<TreeOptions>)`（glob 匹配 + 元数据时间排序）；设置改了重读文件树。
-  - **仍占位禁用（标「尚未实现」）**：语言（界面仅简体中文；需整站/原生菜单 i18n）、PDF 页眉/页脚（WebView2 PrintToPdf 只暴露 HeaderTitle/FooterUri，不支持 ${pageNo}/${totalPages} 自定义模板）。
+  - **仍占位禁用（标「尚未实现」）**：PDF 页眉/页脚（WebView2 PrintToPdf 只暴露 HeaderTitle/FooterUri，不支持 ${pageNo}/${totalPages} 自定义模板；完整方案见对话记录/CDP Page.printToPDF 或后处理）。语言切换已实现（zh / en / 跟随系统）。
   - 原「外观（主题网格）」分类按用户要求（除外观）移除；主题切换仍在「主题」菜单。
 - **弹窗（2026-12-24）**：菜单「帮助」只有 快捷键 / 关于… / 检查更新…（**「许可与出处」已取消**）；
   关于面板 `.about-panel` 居中布局（图标 84px、名称、标语、**一行元信息 `.about-meta-row`：平台（当前系统：Rust `system_info` 命令 → `std::env::consts::OS/ARCH`，显示如 `Windows · x64`；拿不到退回 UA 判断）+ 版本胶囊 `.about-version`（`版本 0.1.4`，恢复之前胶囊样式）**，
@@ -373,7 +375,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     **改样式必须改后面那一份**，改前面那份会被静默覆盖。
 17. **菜单 id 要四处手工对齐**：`src-tauri/src/menu.rs` 的 `mod id` ↔ `src/App.tsx` 的 `onMenu()` ↔
     `src/shortcuts.ts` 的 `EDITOR_KEYS` ↔ `src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键表（第四份是纯文案，最容易被忘）。
-18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **158 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
+18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **168 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
     `docs/REGRESSION.md` 与 `scripts/ui-probe/README.md` 已不再写条数，将来要写就用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）。
     **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：缩放、自动保存计时、
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
@@ -446,7 +448,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     「优先相对路径」只在图片位于文档目录内时生效（`../` 开头仍复制进 assets/）。
 32. **其它审计修复**：侧栏顶层过滤用 `samePath`；文件夹搜索 250ms 去抖 + 丢弃过期结果；Windows 大小写改名允许；
     PDF 导出在源码模式禁用并提示；导出 HTML 图表渲染失败保留源码；删掉死代码（printDoc/zoomLevel/matchLine/未用 SVG）。
-33. **测试**：Rust 23 个单测（含编码写回、显式字符集与缓存迁移、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 35 条（含 YAML front matter round-trip、headings 跳过 frontmatter、路径 UNC/大小写、NSIS、capabilities scope）；探针 158 条（含 frontmatter 元数据块+保存回写、图表/更新弹窗/状态栏/字符集/侧栏拖宽/空栏入口）。
+33. **测试**：Rust 23 个单测（含编码写回、显式字符集与缓存迁移、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 35 条（含 YAML front matter round-trip、headings 跳过 frontmatter、路径 UNC/大小写、NSIS、capabilities scope）；探针 168 条（含 frontmatter 元数据块+保存回写、图表/更新弹窗/状态栏/字符集/侧栏拖宽/空栏入口）。
 
 **2026-10-12 二次审计修复（pre-push / 探针 / cargo test 覆盖）**
 34. **本地图片真正能显示**：Markdown 图片保留相对 src，编辑器里经 `resolveImagePath` + `convertFileSrc` 按当前文档目录转 asset URL；启用 `assetProtocol`（scope `**`）。同时修了 remark 把无 title 图片解析成 `null`、Milkdown imageSchema 只收 string 导致整张图被丢掉的原生 bug（`normalizeImageTitles`）。

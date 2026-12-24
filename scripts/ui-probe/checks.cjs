@@ -1456,6 +1456,125 @@ const { openApp, checker } = require('./harness.cjs')
       await pf.close()
     }
 
+
+    // ⑦f 语言切换：偏好设置 → 通用 → 语言；中文 ↔ English，默认跟随系统
+    const i18nApp = await openApp({ chromium })
+    try {
+      const ip = i18nApp.page
+      await i18nApp.loadDemo()
+      c.ok(
+        '语言默认跟随系统：中文环境（zh-CN）下界面为简体中文，<html lang=zh-CN>',
+        await ip.evaluate(() =>
+          document.querySelector('#menu-file')?.textContent === '文件' &&
+          document.querySelector('.info-panel-tab-title')?.textContent === '文件' &&
+          document.documentElement.lang === 'zh-CN',
+        ),
+      )
+      await i18nApp.menu('preferences')
+      await ip.click('#pref-nav-general')
+      await ip.waitForTimeout(150)
+      const langSel = ip.locator('.pref-row:has-text("语言") select')
+      c.ok('偏好设置·语言选择已启用（不再禁用/标注尚未实现）', !(await langSel.isDisabled()))
+      await langSel.selectOption('en')
+      await ip.waitForTimeout(350)
+      const enState = await ip.evaluate(() => ({
+        menus: [...document.querySelectorAll('.menu-nav-item')].map((x) => x.textContent),
+        tab: document.querySelector('.info-panel-tab-title')?.textContent,
+        words: document.querySelector('#footer-word-count-label')?.textContent,
+        lang: document.documentElement.lang,
+        nav: [...document.querySelectorAll('.pref-nav-item')].map((x) => x.textContent),
+        prefTitle: document.querySelector('.pref-nav-title')?.textContent,
+        prefText: document.querySelector('.pref-content')?.textContent ?? '',
+        stored: JSON.parse(localStorage.getItem('inkmark.settings.v1') || '{}')?.general?.language,
+        menuCalls: window.__calls.filter((c) => c[0] === 'set_menu_language').map((c) => c[1]?.lang),
+      }))
+      c.ok(
+        '切换 English：自绘菜单/侧栏 tab/状态栏/偏好导航即时变英文，<html lang=en>，并通知原生菜单重建',
+        enState.menus.join('|') === 'File|Edit|Paragraph|Format|View|Themes|Help' &&
+          enState.tab === 'Files' && enState.words.endsWith(' words') &&
+          enState.lang === 'en' && enState.nav[0] === 'General' &&
+          enState.nav[5] === 'Files' && enState.prefTitle === 'Preferences' &&
+          enState.prefText.includes('On launch') && enState.stored === 'en' &&
+          enState.menuCalls.includes('en'),
+        JSON.stringify(enState),
+      )
+      // 英文下切到其它分类，检查偏好文案（编辑器）与历史/关于/快捷键
+      await ip.click('#pref-nav-editor')
+      await ip.waitForTimeout(150)
+      const editorEn = await ip.evaluate(() => document.querySelector('.pref-content')?.textContent ?? '')
+      c.ok('English 偏好设置·编辑器分类为英文文案', editorEn.includes('Show Markdown markers near the cursor') && editorEn.includes('Auto Save') === false && editorEn.includes('Wrap long lines'))
+      await ip.keyboard.press('Escape')
+      await ip.waitForTimeout(200)
+      await i18nApp.menu('about')
+      const aboutEn = await ip.evaluate(() => document.querySelector('.pref-content, .about-panel')?.textContent ?? '')
+      c.ok('English 关于面板文案（关于 / 版本 / 标语）', (await i18nApp.text('.about-panel h1')) === 'About' && aboutEn.includes('Version 0.1.4'))
+      await ip.keyboard.press('Escape')
+      await ip.waitForTimeout(200)
+      // 搜索/快速打开/更新弹窗等浮层也用当前语言
+      await i18nApp.menu('find')
+      await ip.waitForTimeout(300)
+      c.ok(
+        'English 下查找面板与输入框文案为英文',
+        await ip.evaluate(() => {
+          const p = document.querySelector('#md-searchpanel')
+          return Boolean(p && p.textContent.includes('Find') && p.textContent.includes('Replace') && p.querySelector('#search-panel-input')?.getAttribute('placeholder') === 'Find')
+        }),
+      )
+      await ip.keyboard.press('Escape')
+      await ip.waitForTimeout(200)
+      // 切回简体中文
+      await i18nApp.menu('preferences')
+      await ip.click('#pref-nav-general')
+      await ip.waitForTimeout(150)
+      await ip.locator('.pref-row:has-text("Language") select').selectOption('zh')
+      await ip.waitForTimeout(350)
+      c.ok(
+        '切回简体中文：菜单/偏好/状态栏恢复中文，<html lang=zh-CN>',
+        await ip.evaluate(() =>
+          document.querySelector('#menu-file')?.textContent === '文件' &&
+          document.querySelector('.pref-nav-title')?.textContent === '偏好设置' &&
+          document.documentElement.lang === 'zh-CN' &&
+          window.__calls.filter((c) => c[0] === 'set_menu_language').map((c) => c[1]?.lang).includes('zh'),
+        ),
+      )
+      await ip.keyboard.press('Escape')
+      await ip.waitForTimeout(200)
+      c.ok('语言切换无 pageerror', i18nApp.realErrors().length === 0, i18nApp.realErrors().join(' | ').slice(0, 200))
+    } finally {
+      await i18nApp.close()
+    }
+
+    // ⑦g 默认跟随系统：英文环境（en-US）首次启动即英文；可手动切中文
+    const sysApp = await openApp({ chromium, locale: 'en-US' })
+    try {
+      const sp = sysApp.page
+      c.ok(
+        '默认跟随系统：英文环境（en-US）首次启动界面为 English（File / Files / words）',
+        await sp.evaluate(() =>
+          document.querySelector('#menu-file')?.textContent === 'File' &&
+          document.querySelector('.info-panel-tab-title')?.textContent === 'Files' &&
+          document.documentElement.lang === 'en',
+        ),
+      )
+      await sysApp.menu('preferences')
+      await sp.click('#pref-nav-general')
+      await sp.waitForTimeout(150)
+      await sp.locator('.pref-row:has-text("Language") select').selectOption('zh')
+      await sp.waitForTimeout(300)
+      c.ok(
+        '英文系统下手动切换简体中文立即生效',
+        await sp.evaluate(() =>
+          document.querySelector('#menu-file')?.textContent === '文件' &&
+          document.querySelector('.info-panel-tab-title')?.textContent === '文件' &&
+          document.documentElement.lang === 'zh-CN',
+        ),
+      )
+      await sp.keyboard.press('Escape')
+    } finally {
+      await sysApp.close()
+    }
+
+
   } catch (e) {
     // finally 里的 process.exit 会把异常吞掉（曾经 masking 了一个右键点击失败），必须显式记一笔
     c.ok('探针自身无异常', false, String(e).slice(0, 300))

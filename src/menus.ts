@@ -1,5 +1,6 @@
 import type { Theme } from './theme'
 import { basename } from './paths'
+import { t } from './i18n'
 
 /**
  * 顶部功能导航栏的自绘下拉菜单（2026-12-24：菜单风格跟随 UI，不再弹系统原生菜单）。
@@ -65,130 +66,130 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
     case 'file': {
       const recent: MenuEntry[] = s.recentFiles.length
         ? s.recentFiles.map((p) => item(`recent:${p}`, basename(p)))
-        : [item('', '（空）', undefined, true)]
+        : [item('', t('（空）'), undefined, true)]
       return [
-        item('new', '新建', 'Ctrl+N'),
-        item('open', '打开…', 'Ctrl+O'),
-        item('open-folder', '打开文件夹', 'Ctrl+Shift+O'),
-        item('open-quickly', '快速打开…', 'Ctrl+P'),
+        item('new', t('新建'), 'Ctrl+N'),
+        item('open', t('打开…'), 'Ctrl+O'),
+        item('open-folder', t('打开文件夹'), 'Ctrl+Shift+O'),
+        item('open-quickly', t('快速打开…'), 'Ctrl+P'),
         {
           kind: 'submenu',
-          label: '导入',
+          label: t('导入'),
           items: [
-            item('import-docx', 'Word (.docx)…'),
-            item('import-latex', 'LaTeX (.tex)…'),
-            item('import-html', 'HTML…'),
-            item('import-epub', 'EPUB…'),
+            item('import-docx', t('Word (.docx)…')),
+            item('import-latex', t('LaTeX (.tex)…')),
+            item('import-html', t('HTML…')),
+            item('import-epub', t('EPUB…')),
           ],
         },
         sep,
-        { kind: 'submenu', label: '最近使用的文件', items: recent },
+        { kind: 'submenu', label: t('最近使用的文件'), items: recent },
         sep,
-        item('save', '保存', 'Ctrl+S'),
-        item('save-as', '另存为…', 'Ctrl+Shift+S'),
+        item('save', t('保存'), 'Ctrl+S'),
+        item('save-as', t('另存为…'), 'Ctrl+Shift+S'),
         sep,
         {
           kind: 'submenu',
-          label: '导出',
+          label: t('导出'),
           items: [
-            item('export-html', 'HTML', undefined, !editable),
-            item('export-html-plain', 'HTML（不含样式）', undefined, !editable),
+            item('export-html', t('HTML'), undefined, !editable),
+            item('export-html-plain', t('HTML（不含样式）'), undefined, !editable),
             sep,
-            item('export-pdf', 'PDF…', undefined, !editable),
-            item('export-image', '图片（PNG）…', undefined, !editable),
+            item('export-pdf', t('PDF…'), undefined, !editable),
+            item('export-image', t('图片（PNG）…'), undefined, !editable),
             sep,
-            item('export-word', 'Word (.docx)…'),
-            item('export-epub', 'EPUB…'),
-            item('export-latex', 'LaTeX (.tex)…'),
+            item('export-word', t('Word (.docx)…')),
+            item('export-epub', t('EPUB…')),
+            item('export-latex', t('LaTeX (.tex)…')),
           ],
         },
-        item('print', '打印'),
+        item('print', t('打印')),
         sep,
-        item('preferences', '偏好设置…', 'Ctrl+,'),
+        item('preferences', t('偏好设置…'), 'Ctrl+,'),
         sep,
-        item('close', '关闭', 'Ctrl+W'),
+        item('close', t('关闭'), 'Ctrl+W'),
       ]
     }
     case 'edit':
       return [
-        item('undo', '撤销', 'Ctrl+Z'),
-        item('redo', '重做', 'Ctrl+Shift+Z'),
+        item('undo', t('撤销'), 'Ctrl+Z'),
+        item('redo', t('重做'), 'Ctrl+Shift+Z'),
         sep,
-        item('select-all', '全选', 'Ctrl+A'),
+        item('select-all', t('全选'), 'Ctrl+A'),
         sep,
-        item('find', '查找…', 'Ctrl+F'),
-        item('find-replace', '查找与替换…', 'Ctrl+H'),
+        item('find', t('查找…'), 'Ctrl+F'),
+        item('find-replace', t('查找与替换…'), 'Ctrl+H'),
       ]
     case 'paragraph':
       return [
-        item('heading-1', '一级标题', 'Ctrl+1', !editable),
-        item('heading-2', '二级标题', 'Ctrl+2', !editable),
-        item('heading-3', '三级标题', 'Ctrl+3', !editable),
-        item('heading-4', '四级标题', 'Ctrl+4', !editable),
-        item('heading-5', '五级标题', 'Ctrl+5', !editable),
-        item('heading-6', '六级标题', 'Ctrl+6', !editable),
+        item('heading-1', t('一级标题'), 'Ctrl+1', !editable),
+        item('heading-2', t('二级标题'), 'Ctrl+2', !editable),
+        item('heading-3', t('三级标题'), 'Ctrl+3', !editable),
+        item('heading-4', t('四级标题'), 'Ctrl+4', !editable),
+        item('heading-5', t('五级标题'), 'Ctrl+5', !editable),
+        item('heading-6', t('六级标题'), 'Ctrl+6', !editable),
         sep,
-        item('paragraph', '正文', 'Ctrl+0', !editable),
+        item('paragraph', t('正文'), 'Ctrl+0', !editable),
         sep,
-        item('blockquote', '引用', 'Ctrl+Shift+Q', !editable),
-        item('code-block', '代码块', 'Ctrl+Shift+K', !editable),
+        item('blockquote', t('引用'), 'Ctrl+Shift+Q', !editable),
+        item('code-block', t('代码块'), 'Ctrl+Shift+K', !editable),
         sep,
-        item('bullet-list', '无序列表', 'Ctrl+Shift+]', !editable),
-        item('ordered-list', '有序列表', 'Ctrl+Shift+[', !editable),
+        item('bullet-list', t('无序列表'), 'Ctrl+Shift+]', !editable),
+        item('ordered-list', t('有序列表'), 'Ctrl+Shift+[', !editable),
         sep,
-        item('table', '表格', 'Ctrl+T', !editable),
-        item('hr', '水平线', undefined, !editable),
+        item('table', t('表格'), 'Ctrl+T', !editable),
+        item('hr', t('水平线'), undefined, !editable),
       ]
     case 'format':
       return [
-        item('strong', '粗体', 'Ctrl+B', !editable),
-        item('emphasis', '斜体', 'Ctrl+I', !editable),
-        item('strikethrough', '删除线', 'Alt+Shift+5', !editable),
-        item('inline-code', '行内代码', 'Ctrl+`', !editable),
+        item('strong', t('粗体'), 'Ctrl+B', !editable),
+        item('emphasis', t('斜体'), 'Ctrl+I', !editable),
+        item('strikethrough', t('删除线'), 'Alt+Shift+5', !editable),
+        item('inline-code', t('行内代码'), 'Ctrl+`', !editable),
         sep,
-        item('link', '链接…', 'Ctrl+K', !editable),
-        item('image', '图片…', 'Ctrl+Shift+I', !editable),
+        item('link', t('链接…'), 'Ctrl+K', !editable),
+        item('image', t('图片…'), 'Ctrl+Shift+I', !editable),
         sep,
-        item('clear-format', '清除格式', 'Ctrl+\\', !editable),
+        item('clear-format', t('清除格式'), 'Ctrl+\\', !editable),
       ]
     case 'view':
       return [
-        item('toggle-sidebar', '显示／隐藏侧边栏', 'Ctrl+Shift+L', false, s.sidebarVisible),
+        item('toggle-sidebar', t('显示／隐藏侧边栏'), 'Ctrl+Shift+L', false, s.sidebarVisible),
         item(
           'show-outline',
-          '大纲',
+          t('大纲'),
           'Ctrl+Shift+1',
           false,
           s.sidebarVisible && s.sidebarTab === 'outline',
         ),
         item(
           'show-files',
-          '文件列表',
+          t('文件列表'),
           'Ctrl+Shift+2',
           false,
           s.sidebarVisible && s.sidebarTab === 'files',
         ),
         sep,
-        item('toggle-source', '源代码模式', 'Ctrl+/', false, s.sourceMode),
+        item('toggle-source', t('源代码模式'), 'Ctrl+/', false, s.sourceMode),
         sep,
-        item('focus-mode', '专注模式', 'F8', false, s.focusMode),
-        item('typewriter-mode', '打字机模式', 'F9', false, s.typewriterMode),
+        item('focus-mode', t('专注模式'), 'F8', false, s.focusMode),
+        item('typewriter-mode', t('打字机模式'), 'F9', false, s.typewriterMode),
         sep,
-        item('zoom-in', '放大', 'Ctrl+Shift+='),
-        item('zoom-out', '缩小', 'Ctrl+Shift+-'),
-        item('zoom-reset', '实际大小', 'Ctrl+Shift+0'),
+        item('zoom-in', t('放大'), 'Ctrl+Shift+='),
+        item('zoom-out', t('缩小'), 'Ctrl+Shift+-'),
+        item('zoom-reset', t('实际大小'), 'Ctrl+Shift+0'),
       ]
     case 'theme':
       return [
-        ...s.themes.map((t) => item(`theme:${t.id}`, t.label, undefined, false, t.id === s.themeId)),
+        ...s.themes.map((th) => item(`theme:${th.id}`, t(th.label), undefined, false, th.id === s.themeId)),
         sep,
-        item('open-theme-folder', '打开主题文件夹'),
+        item('open-theme-folder', t('打开主题文件夹')),
       ]
     case 'help':
       return [
-        item('shortcuts', '快捷键'),
-        item('about', '关于…'),
-        item('check-update', '检查更新…'),
+        item('shortcuts', t('快捷键')),
+        item('about', t('关于…')),
+        item('check-update', t('检查更新…')),
       ]
   }
 }

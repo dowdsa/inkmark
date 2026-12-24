@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { UpdateInfo } from './ipc'
+import { useI18n } from './i18n'
 
 type Props = {
   info: UpdateInfo
@@ -33,6 +34,7 @@ function parseNotes(notes: string): NoteSection[] {
 }
 
 export function UpdateDialog({ info, currentVersion, onDownload, onSkip, onClose }: Props) {
+  const { t } = useI18n()
   const closeRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const sections = info.notes ? parseNotes(info.notes) : []
@@ -73,15 +75,15 @@ export function UpdateDialog({ info, currentVersion, onDownload, onSkip, onClose
         aria-labelledby="update-dialog-title"
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <button ref={closeRef} className="update-close" onClick={onClose} aria-label="关闭" title="关闭">
+        <button ref={closeRef} className="update-close" onClick={onClose} aria-label={t('关闭')} title={t('关闭')}>
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
             <path d="m4 4 8 8m0-8-8 8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
           </svg>
         </button>
-        <h2 id="update-dialog-title">发现新版本 {info.version}</h2>
-        <p className="update-version">当前版本 {currentVersion}</p>
-        <h3 className="update-notes-title">更新日志</h3>
-        <div className="update-notes" role="region" aria-label="更新日志" tabIndex={0}>
+        <h2 id="update-dialog-title">{t('发现新版本 {version}', { version: info.version })}</h2>
+        <p className="update-version">{t('当前版本 {version}', { version: currentVersion })}</p>
+        <h3 className="update-notes-title">{t('更新日志')}</h3>
+        <div className="update-notes" role="region" aria-label={t('更新日志')} tabIndex={0}>
           {sections.length > 0 ? (
             sections.map((section, i) => (
               <section key={i}>
@@ -96,13 +98,13 @@ export function UpdateDialog({ info, currentVersion, onDownload, onSkip, onClose
               </section>
             ))
           ) : (
-            <p className="update-notes-empty">此版本没有提供更新日志。</p>
+            <p className="update-notes-empty">{t('此版本没有提供更新日志。')}</p>
           )}
         </div>
         <div className="update-actions">
-          <button className="update-later" onClick={onClose}>稍后提醒</button>
-          <button className="update-skip" onClick={onSkip}>跳过此版本</button>
-          <button className="update-download" onClick={onDownload}>前往下载</button>
+          <button className="update-later" onClick={onClose}>{t('稍后提醒')}</button>
+          <button className="update-skip" onClick={onSkip}>{t('跳过此版本')}</button>
+          <button className="update-download" onClick={onDownload}>{t('前往下载')}</button>
         </div>
       </div>
     </div>
