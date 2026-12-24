@@ -44,7 +44,6 @@ src/App.tsx                 唯一状态中枢：多标签文档/模式/侧栏/�
 src/Menubar.tsx             ← 已删除（HTML 菜单栏是过渡方案，现在用系统原生菜单）
 src/panels.tsx              偏好设置（左分类导航：通用/编辑器/图像/Markdown/导出/文件 + 快捷键）/ 关于 弹窗面板
 src/settings.ts             偏好设置 schema + 默认值 + localStorage（inkmark.settings.v1）+ 旧键迁移 + useSettings/getSettings/updateSettings
-src/typingSound.ts          打字音效（WebAudio 合成键帽声，无需资源文件）
 src/exportOutline.ts        导出 HTML 的 <details> 大纲侧边栏（无脚本）
 src/SearchPanel.tsx         #md-searchpanel（照抄 Typora 的 id/class）
 src/Statusbar.tsx           状态栏（卡片底部）：左 侧栏开关 + 文件目录（点击打开）；右 字数/LF-CRLF/字符集/齿轮(偏好设置)
@@ -180,7 +179,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     **保留版本历史**（keepHistory + historyLimit）：保存前把上一版内容经 Rust `save_history_version` 存到 `app_config_dir/history/<路径哈希>/<时间戳>.md`，
     按 limit 只留最近 N 版；`list_history_versions` / `read_history_version` + `HistoryPanel`（偏好设置 → 通用 → 查看历史版本…）可列出并恢复，恢复后内容算未保存。
     编辑器：自动补全括号和引号（源码模式 closeBrackets + 代码块）；用 Markdown 符号包裹选中文字（WYSIWYG `*`→emphasis、`` ` ``→inlineCode、`~`→**strike_through**（Milkdown 实际 mark 名，不是 strikethrough）、`=`→mark、`$`→math_inline）；
-    智能引号/智能破折号（MarkdownEditor 的 inputAssistPlugin handleTextInput，跳过代码块/行内代码）；键入时检查拼写；打字音效；打字机模式下光标保持居中（typewriter 插件开关）；
+    智能引号/智能破折号（MarkdownEditor 的 inputAssistPlugin handleTextInput，跳过代码块/行内代码）；键入时检查拼写；打字机模式下光标保持居中（typewriter 插件开关）；
     **语法标记**（syntaxHints）：`assistPlugins.ts` 的 `syntaxHintsPlugin` 只加 Decoration.widget，光标在粗体/斜体/删除线/行内代码/高亮/上下标/链接/标题时显示淡色 `**` `*` `~~` `` ` `` `==` `~` `^` `[]()` `# `（不进入文档/导出）；
     **格式条**（bubbleMenu）：选中非空文字时在选区上方显示 B/I/S/`</>`/== 按钮，直接 toggle PM mark（点击不丢选区）；
     **斜杠菜单**（slashMenu）：空段落/空白后输入 `/` 弹出 正文/标题1-3/无序/有序/引用/代码块/表格/分割线，过滤后回车/点击走 `runExec` 同一套菜单命令；

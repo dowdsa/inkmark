@@ -53,7 +53,6 @@ search.ts[CG6T]: F:查找匹配规则（纯文本层）：字面/正则、大小
 settings.ts[CG8M]: F:偏好设置数据层：AppSettings schema（6 分类）、默认值、localStorage inkmark.settings.v1、旧键迁移、useSettings/updateSettings/resetSettings | R:code:src/panels.tsx,code:src/App.tsx,code:src/editor/MarkdownEditor.tsx | A:AppSettings,DEFAULT_SETTINGS,getSettings,updateSettings,resetSettings,useSettings | S:用 useSyncExternalStore 订阅；merge 深合并；首次无 settings.v1 才 migrateLegacy；getSettings 在非 React 模块现读最新；reset 回默认；新增字段必须有默认值；设置变更由 App 重挂编辑器或 assist refresh 生效
 shortcuts.ts[CG6T]: F:编辑器快捷键表：键到命令 id 的映射（与 menu.rs 的 mod id 同一批）与 eventKey 归一化 | R:code:src-tauri/src/menu.rs,code:src/App.tsx | A:EDITOR_KEYS,eventKey | S:改 menu.rs 的菜单 id 要同步这里与 App.tsx 的 onMenu；数字键用 e.code（Shift+5 会变 %）
 theme.ts[CU6T]: F:主题系统：内置两套 + 用户主题（?inline 写唯一 style#inkmark-theme）、themeCss/themePreviewDoc | R:code:src/styles/theme-github.css,code:src/styles/theme-night.css,code:src/ipc/index.ts | A:applyTheme,applyThemeTransient,currentThemeId,allThemes,themeCss,themePreviewDoc | S:主题 style 必须晚于 content.css/chrome.css/App.css 注入；id 保持 github/night；applyTheme 写偏好，applyThemeTransient 启动不写 localStorage；ipc 导入带 .ts 扩展
-typingSound.ts[CU4T]: F:打字音效：WebAudio 合成短键帽点击声，懒建 AudioContext 复用 | R:code:src/App.tsx | A:playTypingSound | S:不用音频资源；需用户手势后 resume；随机噪声+带通+包络；异常静默
 vite-env.d.ts[FG1T]: F:Vite 客户端类型引用（vite/client） | R:- | A:- | S:-
 zoom.ts[CU5T]: F:缩放：webview 的 setZoom 幂等档位（0.5–3），持久化在 localStorage | R:code:src/App.tsx,code:src/ipc/index.ts | A:initZoom,zoomIn,zoomOut,zoomReset | S:用 webview 的 zoom 而不是改 #write font-size（外壳不跟着动）
 

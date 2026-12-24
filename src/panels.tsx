@@ -399,9 +399,6 @@ function EditorPane({ s }: { s: AppSettings }) {
             onChange={(v) => setE({ indentFirstLine: v })}
           />
         </Row>
-        <Row label="打字音效" hint="打字时播放机械键盘音效">
-          <Toggle checked={e.typingSound} label="打字音效" onChange={(v) => setE({ typingSound: v })} />
-        </Row>
         <Row label="打字机模式下光标保持居中">
           <Toggle
             checked={e.typewriterCenter}

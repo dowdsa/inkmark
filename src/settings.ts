@@ -36,7 +36,6 @@ export interface AppSettings {
     smartQuotes: boolean
     smartDashes: boolean
     spellCheck: boolean
-    typingSound: boolean
     typewriterCenter: boolean
     codeLineNumbers: boolean
     codeWrap: boolean
@@ -119,7 +118,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
     smartQuotes: false,
     smartDashes: false,
     spellCheck: true,
-    typingSound: false,
     typewriterCenter: true,
     codeLineNumbers: false,
     codeWrap: true,

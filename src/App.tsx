@@ -9,7 +9,6 @@ import type { SourceEditorHandle } from './editor/SourceEditor'
 import { EDITOR_KEYS, eventKey } from './shortcuts'
 import { AboutPanel, HistoryPanel, PrefsPanel, ShortcutsPanel } from './panels'
 import { useSettings, getSettings } from './settings'
-import { playTypingSound } from './typingSound'
 import { addHtmlOutline } from './exportOutline'
 import { SearchPanel } from './SearchPanel'
 import { EMPTY_SEARCH, type SearchOpts } from './search'
@@ -2038,20 +2037,6 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('inkmark.focusMode', focusMode ? '1' : '0')
   }, [focusMode])
-
-  // 打字音效（偏好设置 → 编辑器）：在正文/源码编辑器里敲键时播放合成的键帽点击声
-  useEffect(() => {
-    if (!settings.editor.typingSound) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return
-      if (e.key.length !== 1 && !['Backspace', 'Enter', 'Tab'].includes(e.key)) return
-      const t = e.target as HTMLElement | null
-      if (!t?.closest('#write, .source-editor')) return
-      playTypingSound()
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [settings.editor.typingSound])
 
   // 编辑器创建期配置（行号/缩进/语法开关）改了要重挂编辑器才生效（同 Typora「重启后生效」）；
   // 跳过首次挂载，免得和启动时的快照恢复抢
