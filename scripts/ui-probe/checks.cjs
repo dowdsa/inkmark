@@ -305,7 +305,7 @@ const { openApp, checker } = require('./harness.cjs')
         getComputedStyle(h1).textAlign === 'center' &&
         !!icon && Math.abs((icon.left + icon.right) / 2 - (pr.left + pr.right) / 2) <= 4 &&
         text.includes('inkmark') && platform?.textContent === 'Linux · x64' &&
-        ver?.textContent === '版本 0.1.4' &&
+        ver?.textContent === '版本 0.2.0' &&
         parseFloat(getComputedStyle(ver).borderTopLeftRadius) >= 20 &&
         !!prR && !!vrR && Math.abs((prR.top + prR.bottom) / 2 - (vrR.top + vrR.bottom) / 2) <= 2 &&
         vrR.left >= prR.right && vrR.left - prR.right <= 20 &&
@@ -1686,7 +1686,7 @@ const { openApp, checker } = require('./harness.cjs')
       await ip.waitForTimeout(200)
       await i18nApp.menu('about')
       const aboutEn = await ip.evaluate(() => document.querySelector('.pref-content, .about-panel')?.textContent ?? '')
-      c.ok('English 关于面板文案（关于 / 版本 / 标语）', (await i18nApp.text('.about-panel h1')) === 'About' && aboutEn.includes('Version 0.1.4'))
+      c.ok('English 关于面板文案（关于 / 版本 / 标语）', (await i18nApp.text('.about-panel h1')) === 'About' && aboutEn.includes('Version 0.2.0'))
       await ip.keyboard.press('Escape')
       await ip.waitForTimeout(200)
       // 搜索/快速打开/更新弹窗等浮层也用当前语言

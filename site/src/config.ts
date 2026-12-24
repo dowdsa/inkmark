@@ -2,7 +2,7 @@
 export const FEEDBACK_API = '/api/feedback'
 
 export const RELEASE = {
-  version: '0.1.4',
+  version: '0.2.0',
   size: '5.48 MiB',
   md5: 'b2401160ecfeb6bedc6055bc81d875ae',
   url: './download/inkmark_0.1.4_x64-setup.exe',

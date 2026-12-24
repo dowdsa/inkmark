@@ -13,9 +13,39 @@ export type ChangelogRelease = {
 // 新版本在最上面；改这里后跑 npm run site:build 会自动预渲染进静态 HTML。
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: '0.2.0',
+    date: '2026-12-25',
+    current: true,
+    groups: [
+      {
+        label: '新增',
+        items: [
+          '界面按参考图重做：自绘标题栏、浅蓝灰画布、白色圆角正文卡片、胶囊标签与文件树、卡片底部状态栏',
+          '偏好设置完整补齐：语言切换（跟随系统 / 简体中文 / English）、版本历史恢复、语法标记提示、选中格式条、斜杠菜单、表情自动补全、复制为 Markdown 源码、自动链接、严格 / 保留单换行、图片上传命令与 PicGo 预设',
+          '应用内更新：弹窗内下载进度条，强制 HTTPS + MD5 + 大小校验；Windows / AppImage 支持「重启更新」，Linux deb / macOS 显示「打开安装包」',
+          'PDF 页眉 / 页脚三平台原生导出：Windows 使用模板，Linux / macOS 用 overlay；支持 ${title} / ${pageNo} / ${totalPages} / ${date} / ${url}',
+        ],
+      },
+      {
+        label: '改进',
+        items: [
+          '启动性能：首屏初始 JS 从 2.6MB 降到 0.36MB；隐藏窗口启动 + 启动骨架 + 编辑器 / 公式 / 图表懒加载',
+          '偏好设置控件右对齐；滚动条统一 6px 无箭头并避开卡片圆角',
+          '更新下载防并发与误关弹窗；待落盘图片 %20 / ./ 路径归一、重名后同步编辑器；外部改动延迟比对 mtime 防漏；非法 GB18030 文件拒读；移除打字音效',
+        ],
+      },
+      {
+        label: '修复',
+        items: [
+          '全仓审计修复：外部修改覆盖、非法编码损坏、更新包校验 / 并发、待落盘图片错路径、后台反馈列表刷新、死代码清理',
+          'pi-lens 工作区 error / warning 清零（测试类型配置、IME keyCode、structuredClone、导入扩展名等）',
+        ],
+      },
+    ],
+  },
+  {
     version: '0.1.4',
     date: '2026-12-24',
-    current: true,
     groups: [
       {
         label: '新增',

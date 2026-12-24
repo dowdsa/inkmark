@@ -1106,7 +1106,7 @@ export function AboutPanel() {
         <div className="about-name">inkmark</div>
         <div className="about-tagline">{t('对标 Typora 的自用桌面 Markdown 编辑器')}</div>
       </div>
-      {/* 平台与版本号同一行；版本号恢复胶囊样式（版本 0.1.4） */}
+      {/* 平台与版本号同一行；版本号恢复胶囊样式（版本 0.2.0） */}
       <div className="about-meta-row">
         <span className="about-platform" id="about-platform">{platform}</span>
         <span className="about-version">{t('版本 {version}', { version })}</span>
