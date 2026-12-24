@@ -260,6 +260,25 @@ const { openApp, checker } = require('./harness.cjs')
         btn.top >= modal.top && btn.bottom <= modal.bottom && btn.right <= modal.right && btn.top - modal.top < 40
     })
     c.ok('偏好设置：仅右侧内容区滚动（左导航固定），关闭按钮仍固定在弹窗右上角', pinned && closePinned)
+    // 偏好设置版式：控件右对齐铺满右侧；滚动条与正文一致（6px、无箭头）
+    await page.click('#pref-nav-general')
+    await page.waitForTimeout(150)
+    const prefLayout = await page.evaluate(() => {
+      const content = document.querySelector('.pref-content')
+      const cs = getComputedStyle(content)
+      const innerRight = content.getBoundingClientRect().right - parseFloat(cs.paddingRight) - (content.offsetWidth - content.clientWidth)
+      const control = document.querySelector('.pref-row .pref-row-value select, .pref-row .pref-row-value input, .pref-row .pref-row-value button, .pref-row .pref-row-value .pref-toggle')
+      const r = control?.getBoundingClientRect()
+      const body = document.querySelector('.write-scroll')
+      return {
+        gap: r ? Math.round((innerRight - r.right) * 10) / 10 : 999,
+        scrollbar: getComputedStyle(content, '::-webkit-scrollbar').width,
+        bodyScrollbar: body ? getComputedStyle(body, '::-webkit-scrollbar').width : '',
+        button: getComputedStyle(content, '::-webkit-scrollbar-button').display,
+      }
+    })
+    c.ok('偏好设置：控件右对齐铺满右侧（不再挤在左半边）', prefLayout.gap >= -1 && prefLayout.gap <= 6, JSON.stringify(prefLayout))
+    c.ok('偏好设置：滚动条与正文一致（6px 无箭头）', prefLayout.scrollbar === '6px' && prefLayout.scrollbar === prefLayout.bodyScrollbar && prefLayout.button === 'none', JSON.stringify(prefLayout))
     await page.keyboard.press('Escape')
     await page.waitForTimeout(300)
     c.ok('Esc 关掉弹窗（keydown 闭包必须拿到最新的 dialog 状态）', !(await app.has('.panel-modal')))

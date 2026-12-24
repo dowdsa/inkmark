@@ -739,12 +739,14 @@
 }
 
 
-/* 侧栏与正文滚动条：隐藏上下箭头按钮，缩窄为 6px（Chromium/WebView2 伪元素） */
+/* 侧栏、正文与偏好设置内容滚动条：隐藏上下箭头按钮，缩窄为 6px（Chromium/WebView2 伪元素） */
 /* 正文滚动条在卡片里的 .write-scroll（源码模式 .source-scroll）；.typora-content 不再滚动 */
 .sidebar-content::-webkit-scrollbar,
 .write-scroll::-webkit-scrollbar,
 .source-scroll::-webkit-scrollbar,
-.outline-content::-webkit-scrollbar {
+.outline-content::-webkit-scrollbar,
+.pref-content::-webkit-scrollbar,
+.pref-nav::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
@@ -752,7 +754,9 @@
 .sidebar-content::-webkit-scrollbar-button,
 .write-scroll::-webkit-scrollbar-button,
 .source-scroll::-webkit-scrollbar-button,
-.outline-content::-webkit-scrollbar-button {
+.outline-content::-webkit-scrollbar-button,
+.pref-content::-webkit-scrollbar-button,
+.pref-nav::-webkit-scrollbar-button {
   display: none;
   width: 0;
   height: 0;
@@ -762,17 +766,23 @@
 .write-scroll::-webkit-scrollbar-track,
 .source-scroll::-webkit-scrollbar-track,
 .outline-content::-webkit-scrollbar-track,
+.pref-content::-webkit-scrollbar-track,
+.pref-nav::-webkit-scrollbar-track,
 .sidebar-content::-webkit-scrollbar-corner,
 .write-scroll::-webkit-scrollbar-corner,
 .source-scroll::-webkit-scrollbar-corner,
-.outline-content::-webkit-scrollbar-corner {
+.outline-content::-webkit-scrollbar-corner,
+.pref-content::-webkit-scrollbar-corner,
+.pref-nav::-webkit-scrollbar-corner {
   background: transparent;
 }
 
 .sidebar-content::-webkit-scrollbar-thumb,
 .write-scroll::-webkit-scrollbar-thumb,
 .source-scroll::-webkit-scrollbar-thumb,
-.outline-content::-webkit-scrollbar-thumb {
+.outline-content::-webkit-scrollbar-thumb,
+.pref-content::-webkit-scrollbar-thumb,
+.pref-nav::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--control-text-color, #8a8f98) 38%, transparent);
   border-radius: 99px;
 }
@@ -780,7 +790,9 @@
 .sidebar-content::-webkit-scrollbar-thumb:hover,
 .write-scroll::-webkit-scrollbar-thumb:hover,
 .source-scroll::-webkit-scrollbar-thumb:hover,
-.outline-content::-webkit-scrollbar-thumb:hover {
+.outline-content::-webkit-scrollbar-thumb:hover,
+.pref-content::-webkit-scrollbar-thumb:hover,
+.pref-nav::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--control-text-color, #8a8f98) 62%, transparent);
 }
 

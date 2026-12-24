@@ -204,6 +204,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     每个一级标题另起一页（根节点类 `inkmark-pdf-pagebreak-h1` + @media print h1 break-before）。
     文件：默认扩展名（新建文件保存过滤器首选项 defaultSaveFilters）；文件侧边栏 显示(仅 Markdown/全部/Glob) + Glob 表达式 + 显示隐藏文件 + 文件夹优先 + 排序方式(自然/名称/修改/创建) + 升序降序
     → Rust `read_dir_tree(path, opts: Option<TreeOptions>)`（glob 匹配 + 元数据时间排序）；设置改了重读文件树。
+  - **偏好设置版式（2026-12-24 用户反馈）**：右侧行控件 `justify-content:flex-end` 贴右对齐（不再全部挤在左半边）；`.pref-content` / `.pref-nav` 滚动条复用 6px 无箭头规则。
   - **三平台原生导出 PDF（无对话框）**：`pdf_export_native` 桌面三平台为 true，偏好设置页眉/页脚输入框全平台可用（`PdfOptions{header,footer,title,pageSize,landscape,marginMm}`，支持 `${title}/${pageNo}/${totalPages}/${date}/${url}`）。
     - Windows：`print_to_pdf` 无页眉页脚用 `ICoreWebView2_7::PrintToPdf`；有页眉页脚走 WebView2 CDP `CallDevToolsProtocolMethod("Page.printToPDF")`（`pdf_header_footer_template` 把占位符转 header/footerTemplate 的 class），CDP 失败回退原生 PrintToPdf 默认页眉页脚；导出前把 `document.title` 暂设为文件名让 `${title}` 正确、导出后还原。
     - Linux：WebKitGTK `PrintOperation` + GTK「Print to File」虚拟打印机（`output-uri` + `pdf`，`gtk::PaperSize::new_custom`、margin 用 PageSetup Mm，不弹 GTK 对话框）。
@@ -382,7 +383,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     **改样式必须改后面那一份**，改前面那份会被静默覆盖。
 17. **菜单 id 要四处手工对齐**：`src-tauri/src/menu.rs` 的 `mod id` ↔ `src/App.tsx` 的 `onMenu()` ↔
     `src/shortcuts.ts` 的 `EDITOR_KEYS` ↔ `src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键表（第四份是纯文案，最容易被忘）。
-18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **175 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
+18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **177 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
     `docs/REGRESSION.md` 与 `scripts/ui-probe/README.md` 已不再写条数，将来要写就用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）。
     **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：缩放、自动保存计时、
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
@@ -455,7 +456,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     「优先相对路径」只在图片位于文档目录内时生效（`../` 开头仍复制进 assets/）。
 32. **其它审计修复**：侧栏顶层过滤用 `samePath`；文件夹搜索 250ms 去抖 + 丢弃过期结果；Windows 大小写改名允许；
     PDF 导出在源码模式禁用并提示；导出 HTML 图表渲染失败保留源码；删掉死代码（printDoc/zoomLevel/matchLine/未用 SVG）。
-33. **测试**：Rust 30 个单测（含 PDF 页眉页脚模板转换、overlay 合并、占位符/日期、编码写回、显式字符集与缓存迁移、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 38 条（含 YAML front matter round-trip、headings 跳过 frontmatter、路径 UNC/大小写、NSIS、capabilities scope）；探针 175 条（含 frontmatter 元数据块+保存回写、图表/更新弹窗/状态栏/字符集/侧栏拖宽/空栏入口）。
+33. **测试**：Rust 30 个单测（含 PDF 页眉页脚模板转换、overlay 合并、占位符/日期、编码写回、显式字符集与缓存迁移、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 38 条（含 YAML front matter round-trip、headings 跳过 frontmatter、路径 UNC/大小写、NSIS、capabilities scope）；探针 177 条（含 frontmatter 元数据块+保存回写、图表/更新弹窗/状态栏/字符集/侧栏拖宽/空栏入口）。
 
 **2026-10-12 二次审计修复（pre-push / 探针 / cargo test 覆盖）**
 34. **本地图片真正能显示**：Markdown 图片保留相对 src，编辑器里经 `resolveImagePath` + `convertFileSrc` 按当前文档目录转 asset URL；启用 `assetProtocol`（scope `**`）。同时修了 remark 把无 title 图片解析成 `null`、Milkdown imageSchema 只收 string 导致整张图被丢掉的原生 bug（`normalizeImageTitles`）。
@@ -495,7 +496,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 56. **侧栏空态与文件树字号（2026-12-23）**：不再显示「没有打开的文件夹 / 没有文件 / 空文件夹 / 大纲内容为空 / 先打开一个文件夹 / 输入关键字 / 没有匹配的文件」这些空提示；文件栏未打开文件夹时改为显示 `.sidebar-open-folder` 按钮（文件夹图标 + 「打开文件夹…」，点它走 `onOpenFolder`）；加载中与搜索截断提示保留。文件树条目字号从 15px 降到 14px（`.file-node-content`），搜索输入与 footer 不变。
 57. **YAML front matter 渲染（2026-12-23）**：引入 `micromark-extension-frontmatter` + `mdast-util-frontmatter`（MIT）在 `syntaxRemark.ts` 无条件注册（frontmatter() unshift 进 micromarkExtensions，`frontmatterFromMarkdown()`/`frontmatterToMarkdown()` 要**调用**工厂再入数组）；Milkdown schema `meta_block`（`parseMarkdown` 匹配 mdast `yaml`，`toMarkdown` 写回 `yaml`，node view 渲染 `<pre class="md-meta-block">`，选中去掉 ProseMirror 蓝框）；CSS 在 content.css。`headings.ts` 跳过开头 frontmatter 防 tags 行被当 setext 标题。源码模式可编辑，所见即所得只读（点选不破坏保存）。`format@0.2.2` 用旧 `licenses: [{type:'MIT'}]` 字段，`scripts/license-check.cjs` 已兼容读取。
 58. **查找并入文件栏（2026-12-23）**：`SidebarTab` 去掉 `search`，侧栏只剩「文件/大纲」；文件夹搜索框 `#file-library-search-input` 只放在文件 tab 且 `folder != null` 时显示（位于文件树上方 sticky），输入关键字时结果 `#file-library-search-result` 替换树显示（空结果不显示占位，截断提示保留）。原 `#file-library-search` 查找 tab 已删除。
-59. **滚动条收窄+去箭头（2026-12-23）**：`.sidebar-content` / `.typora-content` / `.outline-content` 的 `::-webkit-scrollbar` 宽高 6px，`::-webkit-scrollbar-button { display:none; width:0; height:0 }` 去掉上下箭头，thumb 走 `--control-text-color` 38%（悬停 62%）圆角，track 透明。
+59. **滚动条收窄+去箭头（2026-12-23；2026-12-24 扩到偏好设置）**：`.sidebar-content` / `.write-scroll` / `.source-scroll` / `.outline-content` / `.pref-content` / `.pref-nav` 的 `::-webkit-scrollbar` 宽高 6px，`::-webkit-scrollbar-button { display:none; width:0; height:0 }` 去掉上下箭头，thumb 走 `--control-text-color` 38%（悬停 62%）圆角，track 透明。
 
 60. **0.1.4 发布（2026-12-24）**：版本号 0.1.4 同步五处（package/lock、Cargo.toml/lock、tauri.conf、latest.json、site config）；七平台安装包已出并更新 `site/public/download/`（旧 0.1.3 包已清）：Windows x64 5,741,773 字节 / `b2401160ecfeb6bedc6055bc81d875ae`、arm64 5,493,428 / `c7d36b1ff3393e41f229501c1a31cadb`、x86 5,516,851 / `9e586a4944097938ad0309865c980c51`；macOS arm64 6,201,434 / `7822e0e9242344235cd383af2a08202a`、x64 6,401,449 / `f605d3d10d133306905aef1874c29f59`（Actions run 51395245237）；Linux AppImage 85,621,240 / `012e240a93d69e45fcfee6e2cc54c181`、deb 6,942,644 / `dc936437ab6dbab73cafec9ede03551e`。`site:build` 与 `site:check -- --deploy` 全通过；本版含更新弹窗、状态栏路径/字符集、侧栏拖宽与查找内嵌、YAML front matter、无 footer/+、细滚动条、opener ACL 与 NSIS 原地升级。
 
