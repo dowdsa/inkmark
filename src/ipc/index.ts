@@ -285,23 +285,49 @@ export function watchFile(path: string): Promise<void> {
   return invoke('watch_file', { path })
 }
 
-/** 检查更新：从指定 URL 拉一个 JSON（{version, url, notes}），失败返回 null */
+/** 单个平台的更新包（latest.json 的 downloads[platformKey]） */
+export interface UpdateDownload {
+  url: string
+  fileName?: string
+  md5?: string
+  size?: number
+}
+
+/** 检查更新：从指定 URL 拉一个 JSON（{version, url, notes, downloads}），失败抛错 */
 export interface UpdateInfo {
   version: string
   url: string
   notes?: string
+  downloads?: Record<string, UpdateDownload>
+}
+
+function isUpdateDownload(v: unknown): v is UpdateDownload {
+  if (typeof v !== 'object' || v === null) return false
+  const o = v as Record<string, unknown>
+  return (
+    typeof o.url === 'string' &&
+    o.url.length > 0 &&
+    (o.fileName == null || typeof o.fileName === 'string') &&
+    (o.md5 == null || typeof o.md5 === 'string') &&
+    (o.size == null || (typeof o.size === 'number' && Number.isFinite(o.size) && o.size >= 0))
+  )
 }
 
 function isUpdateInfo(v: unknown): v is UpdateInfo {
   if (typeof v !== 'object' || v === null) return false
   const o = v as Record<string, unknown>
-  return (
-    typeof o.version === 'string' &&
-    o.version.length > 0 &&
-    typeof o.url === 'string' &&
-    o.url.length > 0 &&
-    (o.notes == null || typeof o.notes === 'string')
-  )
+  if (
+    typeof o.version !== 'string' ||
+    o.version.length === 0 ||
+    typeof o.url !== 'string' ||
+    o.url.length === 0 ||
+    (o.notes != null && typeof o.notes !== 'string')
+  ) {
+    return false
+  }
+  if (o.downloads == null) return true
+  if (typeof o.downloads !== 'object' || Array.isArray(o.downloads)) return false
+  return Object.values(o.downloads as Record<string, unknown>).every(isUpdateDownload)
 }
 
 export function checkUpdate(url: string): Promise<UpdateInfo> {
@@ -309,6 +335,38 @@ export function checkUpdate(url: string): Promise<UpdateInfo> {
     if (!isUpdateInfo(v)) throw new Error(t('检查更新失败：返回的版本信息格式不正确'))
     return v
   })
+}
+
+/** 当前平台/架构对应的更新包键（与 latest.json 的 downloads 对应） */
+export function updateTarget(): Promise<string> {
+  return invoke<string>('update_target')
+}
+
+/** 应用内更新：下载安装包到本地缓存并返回路径；进度通过 inkmark://update-progress 事件上报 */
+export function downloadUpdate(
+  url: string,
+  fileName?: string | null,
+  md5?: string | null,
+  size?: number | null,
+): Promise<string> {
+  return invoke<string>('download_update', {
+    url,
+    fileName: fileName ?? null,
+    md5: md5 ?? null,
+    size: size ?? null,
+  })
+}
+
+/** 启动下载好的更新包并重启应用（Windows 静默原地升级） */
+export function restartUpdate(path: string): Promise<void> {
+  return invoke('restart_update', { path })
+}
+
+export interface UpdateProgress {
+  downloaded: number
+  total: number | null
+  percent: number | null
+  done: boolean
 }
 
 /** 侧栏「重命名」：同目录改名（目标已存在会被 Rust 拒绝） */

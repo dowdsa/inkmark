@@ -124,6 +124,45 @@ for (const variant of variantBlocks) {
   else pass(`${variant.id} 安装包一致（${actualSize.toLocaleString()} 字节，MD5 ${actualMd5}）`)
 }
 
+// ── 4.4 latest.json 应用内更新清单：七个平台包与本地文件一致 ──
+const downloadKeys = [
+  'windows-x64',
+  'windows-arm64',
+  'windows-x86',
+  'macos-arm64',
+  'macos-x64',
+  'linux-appimage',
+  'linux-deb',
+]
+const latestDownloads = latest.downloads && typeof latest.downloads === 'object' ? latest.downloads : {}
+let downloadsOk = true
+for (const key of downloadKeys) {
+  const item = latestDownloads[key]
+  if (!item || !item.url || !item.fileName || !item.md5 || !item.size) {
+    fail(`latest.json 的 downloads 缺少 ${key}（应用内更新无法获取对应安装包）`)
+    downloadsOk = false
+    continue
+  }
+  if (item.url !== `https://inkmark.lhaox.com/download/${item.fileName}`) {
+    fail(`latest.json downloads.${key} 的 url 不是预期绝对地址：${item.url}`)
+    downloadsOk = false
+    continue
+  }
+  const file = path.join(ROOT, 'site/public/download', item.fileName)
+  if (!fs.existsSync(file)) {
+    fail(`latest.json downloads.${key} 指向的安装包不存在：site/public/download/${item.fileName}`)
+    downloadsOk = false
+    continue
+  }
+  const actualMd5 = crypto.createHash('md5').update(fs.readFileSync(file)).digest('hex')
+  const actualSize = fs.statSync(file).size
+  if (actualMd5 !== item.md5 || actualSize !== item.size) {
+    fail(`latest.json downloads.${key} 与文件不一致（文件 ${actualSize} 字节 / ${actualMd5}）`)
+    downloadsOk = false
+  }
+}
+if (downloadsOk) pass(`latest.json 的 downloads 覆盖七个平台包且 MD5/大小一致`)
+
 // ── 4.5 SEO / GEO：必备静态文件与预渲染管线 ──
 for (const file of ['robots.txt', 'sitemap.xml', 'llms.txt', 'llms-full.txt']) {
   if (!fs.existsSync(path.join(ROOT, 'site/public', file))) fail(`site/public/${file} 不存在（SEO/GEO 文件缺失）`)

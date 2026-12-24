@@ -112,11 +112,26 @@ Linux 与 macOS 同样用 `variants` 列出 AppImage/deb 与 Apple Silicon/Intel
 应用里的「检查更新」（启动 2 秒后静默一次 + 帮助菜单手动）读的就是 `site/public/latest.json`：
 
 ```json
-{ "version": "0.1.4", "url": "https://inkmark.lhaox.com/#download", "notes": "这一版改了什么" }
+{
+  "version": "0.1.4",
+  "url": "https://inkmark.lhaox.com/#download",
+  "notes": "这一版改了什么",
+  "downloads": {
+    "windows-x64": {
+      "url": "https://inkmark.lhaox.com/download/inkmark_0.1.4_x64-setup.exe",
+      "fileName": "inkmark_0.1.4_x64-setup.exe",
+      "md5": "b2401160ecfeb6bedc6055bc81d875ae",
+      "size": 5741773
+    }
+  }
+}
 ```
 
-三个字段：`version` 逐段数值比（`0.1.4 > 0.1.1`，比当前版本不高就不提示）、`url` 是模态框「前往下载」打开的地址、
-`notes` 可选。**`url` 必须是完整地址**——清单是应用直接读的，相对路径点了没地方去。
+`version` 逐段数值比（`0.1.4 > 0.1.1`，比当前版本不高就不提示）；`notes` 可选；
+`downloads` 按平台键提供应用内更新包：`windows-x64 / windows-arm64 / windows-x86 / macos-arm64 / macos-x64 / linux-appimage / linux-deb`，
+每项含完整 `url`、`fileName`、`md5`、`size`（字节）。应用点「立即更新」后下载到本地并校验 MD5/大小，完成后「重启更新」；
+`windows-*` 安装器带 `/S /UPDATE /R` 静默原地升级并重启。
+`url` 仍是下载栏目页地址（保留兼容），**必须是完整地址**；`npm run site:check` 会校验 `downloads` 七项与 `site/public/download/` 的真实文件一致。
 
 官网域名为 `https://inkmark.lhaox.com`：`src/App.tsx` 的 `UPDATE_URL` 已指向 `https://inkmark.lhaox.com/latest.json`，
 `site/public/latest.json` 的 `url` 已指向该域名的下载栏目（`/#download`，多架构共用一个入口）。部署后把 `site/dist/` 上传到该域名即可；

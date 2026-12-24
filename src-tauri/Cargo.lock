@@ -2002,6 +2002,7 @@ dependencies = [
  "encoding_rs",
  "gtk",
  "lopdf",
+ "md-5",
  "notify",
  "objc2",
  "objc2-app-kit",

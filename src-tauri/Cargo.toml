@@ -24,6 +24,8 @@ tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
+# 应用内更新：校验下载安装包的 MD5
+md-5 = "0.11"
 encoding_rs = "0.8"
 # 侧栏「删除」移到回收站（Typora：可以从回收站恢复），不是直接抹掉
 trash = "5"

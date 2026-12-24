@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useDeferredValue, useEffect, useLayoutEffe
 import './App.css'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { listen } from '@tauri-apps/api/event'
-import { openPath, openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
+import { openPath, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { version } from '../package.json'
 import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
 import type { SourceEditorHandle } from './editor/SourceEditor'
@@ -28,7 +28,7 @@ import {
 import { normalizeEncoding, type TextEncoding } from './encoding'
 import { QuickOpen } from './QuickOpen'
 import { Titlebar, type TabInfo } from './Titlebar'
-import { UpdateDialog } from './UpdateDialog'
+import { UpdateDialog, type UpdateDownloadState } from './UpdateDialog'
 import type { SyntaxSwitches } from './editor/syntaxExtensions'
 import {
   basename,
@@ -73,6 +73,9 @@ import {
   IMPORT_FILTERS,
   importPandoc,
   checkUpdate,
+  updateTarget,
+  downloadUpdate,
+  restartUpdate,
   openFileWithFilters,
   statMtime,
   themesDir,
@@ -81,7 +84,7 @@ import {
   writeFile,
   writeSnapshot,
 } from './ipc'
-import type { FileNode, SearchHit, Snapshot, SnapshotTab } from './ipc'
+import type { FileNode, SearchHit, Snapshot, SnapshotTab, UpdateInfo, UpdateProgress } from './ipc'
 import { applyTheme, applyThemeTransient, currentThemeId, themeCss } from './theme'
 import type { ThemeId } from './theme'
 
@@ -257,7 +260,13 @@ export default function App() {
   // ── 检查更新 ──
   // 官网（inkmark.lhaox.com）上的检查更新清单
   const UPDATE_URL = 'https://inkmark.lhaox.com/latest.json'
-  const [updateInfo, setUpdateInfo] = useState<{ version: string; url: string; notes?: string } | null>(null)
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
+  const [updateDownload, setUpdateDownload] = useState<UpdateDownloadState>({
+    state: 'idle',
+    downloaded: 0,
+    total: null,
+    percent: null,
+  })
   const [updateStatus, setUpdateStatus] = useState<'idle' | 'checking' | 'latest'>('idle')
   // 查找/替换面板
   const [searchOpen, setSearchOpen] = useState(false)
@@ -1401,16 +1410,16 @@ export default function App() {
         // 加时间戳绕过可能的中间缓存，确保每次拿到最新清单
         const url = `${UPDATE_URL}?t=${Date.now()}`
         if (silent) {
-          // 启动自动检查：跳过的版本不再提示
-          const skipped = localStorage.getItem('inkmark.updateSkipped')
           const info = await checkUpdate(url)
-          if (isNewer(info.version, version) && info.version !== skipped) {
+          if (isNewer(info.version, version)) {
+            setUpdateDownload({ state: 'idle', downloaded: 0, total: null, percent: null })
             setUpdateInfo(info)
           }
         } else {
           setUpdateStatus('checking')
           const info = await checkUpdate(url)
           if (isNewer(info.version, version)) {
+            setUpdateDownload({ state: 'idle', downloaded: 0, total: null, percent: null })
             setUpdateInfo(info)
             setUpdateStatus('idle')
           } else {
@@ -1425,6 +1434,65 @@ export default function App() {
     },
     [version, showError],
   )
+
+  // 应用内更新：下载安装包（Rust 按块 emit 进度），完成后校验 MD5 并保留路径
+  useEffect(() => {
+    const p = listen<UpdateProgress>('inkmark://update-progress', (e) => {
+      setUpdateDownload((prev) => {
+        if (prev.state !== 'downloading') return prev
+        const total = e.payload.total ?? prev.total
+        const percent =
+          e.payload.percent ??
+          (total && total > 0 ? Math.min(100, (e.payload.downloaded / total) * 100) : null)
+        return { ...prev, downloaded: e.payload.downloaded, total, percent }
+      })
+    })
+    return () => {
+      void p.then((f) => f())
+    }
+  }, [])
+
+  const startUpdateDownload = useCallback(async () => {
+    if (!updateInfo || updateDownload.state === 'downloading') return
+    setUpdateDownload({ state: 'downloading', downloaded: 0, total: null, percent: 0 })
+    try {
+      const target = await updateTarget()
+      const asset = updateInfo.downloads?.[target]
+      if (!asset?.url) throw new Error(tr('当前版本没有提供当前平台的更新包下载地址'))
+      const path = await downloadUpdate(asset.url, asset.fileName ?? null, asset.md5 ?? null, asset.size ?? null)
+      setUpdateDownload((prev) => ({
+        ...prev,
+        state: 'done',
+        downloaded: prev.total ?? prev.downloaded,
+        percent: 100,
+        path,
+      }))
+    } catch (e) {
+      setUpdateDownload((prev) => ({
+        ...prev,
+        state: 'error',
+        error: localizeError(e instanceof Error ? e.message : String(e)),
+      }))
+    }
+  }, [updateInfo, updateDownload.state, tr])
+
+  const restartForUpdate = useCallback(async () => {
+    const path = updateDownload.path
+    if (!path) return
+    try {
+      const md = await freshMarkdown()
+      const inactiveDirty = tabsRef.current.some((tab) => tab.id !== activeIdRef.current && tab.dirty)
+      if (hasUnsavedChanges(md) || inactiveDirty) {
+        showError(tr('请先保存所有文档，再重启更新'))
+        return
+      }
+      await clearSnapshot().catch(() => {})
+      await restartUpdate(path)
+      setUpdateInfo(null)
+    } catch (e) {
+      showError(e)
+    }
+  }, [updateDownload.path, freshMarkdown, hasUnsavedChanges, showError, tr])
 
   // 「已是最新版本」提示自动消失（3 秒），不需要点一下
   useEffect(() => {
@@ -2660,14 +2728,9 @@ export default function App() {
         <UpdateDialog
           info={updateInfo}
           currentVersion={version}
-          onDownload={() => {
-            void openUrl(updateInfo.url).catch(showError)
-            setUpdateInfo(null)
-          }}
-          onSkip={() => {
-            localStorage.setItem('inkmark.updateSkipped', updateInfo.version)
-            setUpdateInfo(null)
-          }}
+          download={updateDownload}
+          onDownload={() => void startUpdateDownload()}
+          onRestart={() => void restartForUpdate()}
           onClose={() => setUpdateInfo(null)}
         />
       )}

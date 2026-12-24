@@ -2,11 +2,21 @@ import { useEffect, useRef } from 'react'
 import type { UpdateInfo } from './ipc'
 import { useI18n } from './i18n'
 
+export type UpdateDownloadState = {
+  state: 'idle' | 'downloading' | 'done' | 'error'
+  downloaded: number
+  total: number | null
+  percent: number | null
+  path?: string
+  error?: string
+}
+
 type Props = {
   info: UpdateInfo
   currentVersion: string
+  download: UpdateDownloadState
   onDownload: () => void
-  onSkip: () => void
+  onRestart: () => void
   onClose: () => void
 }
 
@@ -33,7 +43,7 @@ function parseNotes(notes: string): NoteSection[] {
   return sections.filter((s) => s.title || s.items.length)
 }
 
-export function UpdateDialog({ info, currentVersion, onDownload, onSkip, onClose }: Props) {
+export function UpdateDialog({ info, currentVersion, download, onDownload, onRestart, onClose }: Props) {
   const { t } = useI18n()
   const closeRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -101,10 +111,45 @@ export function UpdateDialog({ info, currentVersion, onDownload, onSkip, onClose
             <p className="update-notes-empty">{t('此版本没有提供更新日志。')}</p>
           )}
         </div>
+        {download.state !== 'idle' && (
+          <div className="update-progress">
+            <div
+              className="update-progress-track"
+              role="progressbar"
+              aria-label={t('更新进度')}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={download.percent !== null ? Math.round(download.percent) : undefined}
+            >
+              <div
+                className="update-progress-fill"
+                style={download.percent !== null ? { width: `${Math.max(0, Math.min(100, download.percent))}%` } : undefined}
+              />
+            </div>
+            <div className="update-progress-text">
+              {download.state === 'error'
+                ? t('下载失败：{message}', { message: download.error || '' })
+                : download.state === 'done'
+                  ? t('下载完成，可重启更新')
+                  : download.percent !== null
+                    ? t('正在下载更新… {percent}%', { percent: Math.floor(download.percent) })
+                    : t('正在下载更新…')}
+            </div>
+          </div>
+        )}
         <div className="update-actions">
-          <button className="update-later" onClick={onClose}>{t('稍后提醒')}</button>
-          <button className="update-skip" onClick={onSkip}>{t('跳过此版本')}</button>
-          <button className="update-download" onClick={onDownload}>{t('前往下载')}</button>
+          <button className="update-later" onClick={onClose} disabled={download.state === 'downloading'}>
+            {t('下次提醒')}
+          </button>
+          {download.state === 'done' ? (
+            <button className="update-download update-restart" onClick={onRestart}>
+              {t('重启更新')}
+            </button>
+          ) : (
+            <button className="update-download" onClick={onDownload} disabled={download.state === 'downloading'}>
+              {download.state === 'downloading' ? t('正在更新…') : t('立即更新')}
+            </button>
+          )}
         </div>
       </div>
     </div>

@@ -73,6 +73,29 @@ window.__TAURI_INTERNALS__ = {
     if (cmd === 'import_pandoc') return '# 导入的文档\\n\\n这是 Pandoc 转换结果。';
     if (cmd === 'get_recent_files') return ${recent};
     if (cmd === 'check_update') return window.__updateInfo ?? null;
+    if (cmd === 'update_target') return window.__updateTarget ?? 'linux-deb';
+    if (cmd === 'download_update') {
+      window.__downloadUpdateArgs = args;
+      if (window.__downloadUpdateError) return Promise.reject(new Error(window.__downloadUpdateError));
+      const total = args.size || 1000;
+      const ms = window.__downloadMs ?? 600;
+      const steps = 4;
+      for (let i = 1; i <= steps; i++) {
+        setTimeout(() => window.__emit('inkmark://update-progress', {
+          downloaded: Math.round(total * i / steps),
+          total,
+          percent: (100 * i) / steps,
+          done: i === steps,
+        }), Math.round((ms * i) / steps));
+      }
+      return new Promise((resolve) => {
+        setTimeout(() => resolve(window.__downloadUpdatePath ?? ('/tmp/' + (args.fileName || 'update.bin'))), ms + 60);
+      });
+    }
+    if (cmd === 'restart_update') {
+      window.__restartUpdate = args;
+      return null;
+    }
     if (cmd === 'themes_dir') return '/tmp/inkmark-themes';
     if (cmd === 'list_user_themes') return [
       { id: 'user:demo-theme', label: 'DemoTheme', css: '#write { color: #123456; }' },

@@ -270,15 +270,20 @@ const { openApp, checker } = require('./harness.cjs')
       const control = document.querySelector('.pref-row .pref-row-value select, .pref-row .pref-row-value input, .pref-row .pref-row-value button, .pref-row .pref-row-value .pref-toggle')
       const r = control?.getBoundingClientRect()
       const body = document.querySelector('.write-scroll')
+      const modal = document.querySelector('.panel-modal').getBoundingClientRect()
+      const cr = content.getBoundingClientRect()
       return {
         gap: r ? Math.round((innerRight - r.right) * 10) / 10 : 999,
         scrollbar: getComputedStyle(content, '::-webkit-scrollbar').width,
         bodyScrollbar: body ? getComputedStyle(body, '::-webkit-scrollbar').width : '',
         button: getComputedStyle(content, '::-webkit-scrollbar-button').display,
+        topInset: Math.round(cr.top - modal.top),
+        rightInset: Math.round(modal.right - cr.right),
       }
     })
     c.ok('偏好设置：控件右对齐铺满右侧（不再挤在左半边）', prefLayout.gap >= -1 && prefLayout.gap <= 6, JSON.stringify(prefLayout))
     c.ok('偏好设置：滚动条与正文一致（6px 无箭头）', prefLayout.scrollbar === '6px' && prefLayout.scrollbar === prefLayout.bodyScrollbar && prefLayout.button === 'none', JSON.stringify(prefLayout))
+    c.ok('偏好设置：滚动区域顶部/底部让开圆角、右侧留缝（滚动条不溢出卡片）', prefLayout.topInset >= 10 && prefLayout.rightInset >= 3, JSON.stringify(prefLayout))
     await page.keyboard.press('Escape')
     await page.waitForTimeout(300)
     c.ok('Esc 关掉弹窗（keydown 闭包必须拿到最新的 dialog 状态）', !(await app.has('.panel-modal')))
@@ -1263,15 +1268,28 @@ const { openApp, checker } = require('./harness.cjs')
       await fmApp.close()
     }
 
-    // ⑦d 检查更新弹窗：分组更新日志、键盘关闭、窄窗口不溢出
+    // ⑦d 检查更新弹窗：分组更新日志、应用内下载进度、重启更新、键盘关闭、窄窗口不溢出
     const upd = await openApp({ chromium, viewport: { width: 640, height: 400 } })
     try {
       const up = upd.page
       await up.evaluate(() => {
+        window.__updateTarget = 'linux-deb'
+        window.__downloadUpdatePath = '/tmp/update-test.deb'
+        window.__downloadMs = 500
+        window.__restartUpdate = null
+        window.__downloadUpdateArgs = null
         window.__updateInfo = {
           version: '9.9.9',
           url: 'https://inkmark.lhaox.com/#download',
           notes: '## 新增\n- 新功能一\n- 新功能二\n\n## 修复\n- 修复一',
+          downloads: {
+            'linux-deb': {
+              url: 'https://inkmark.lhaox.com/download/test.deb',
+              fileName: 'test.deb',
+              md5: 'abc',
+              size: 4000,
+            },
+          },
         }
       })
       await upd.menu('check-update')
@@ -1284,8 +1302,62 @@ const { openApp, checker } = require('./harness.cjs')
         return !!r && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight &&
           groups.join(',') === '新增,修复' && items.join(',') === '新功能一,新功能二,修复一'
       }))
+      c.ok('更新弹窗按钮为「下次提醒 / 立即更新」，不显示跳过按钮或初始进度条', await up.evaluate(() => {
+        const later = document.querySelector('.update-later')
+        const download = document.querySelector('.update-download')
+        return later?.textContent === '下次提醒' && download?.textContent === '立即更新' &&
+          !document.querySelector('.update-skip') && !document.querySelector('.update-progress')
+      }))
       await up.keyboard.press('Escape')
       c.ok('更新弹窗按 Esc 可关闭', !(await upd.has('.update-dialog')))
+      // 重新打开：立即更新 → 弹窗内进度条 → 完成后按钮变重启更新 → 点击调用 restart_update
+      await upd.menu('check-update')
+      await up.waitForSelector('.update-dialog')
+      await up.click('.update-download')
+      await up.waitForTimeout(180)
+      const progressMid = await up.evaluate(() => {
+        const bar = document.querySelector('.update-progress')
+        const fill = document.querySelector('.update-progress-fill')
+        const track = document.querySelector('.update-progress-track')
+        return {
+          shown: !!bar,
+          width: fill?.style.width ?? '',
+          role: track?.getAttribute('role'),
+          text: document.querySelector('.update-progress-text')?.textContent ?? '',
+        }
+      })
+      c.ok(
+        '点击「立即更新」：弹窗内出现进度条并随下载事件推进',
+        progressMid.shown && progressMid.role === 'progressbar' &&
+          parseFloat(progressMid.width || '0') > 0 && progressMid.text.includes('正在下载更新'),
+        JSON.stringify(progressMid),
+      )
+      await up.waitForSelector('.update-restart', { timeout: 3000 })
+      const doneState = await up.evaluate(() => {
+        const dialog = document.querySelector('.update-dialog')
+        const r = dialog?.getBoundingClientRect()
+        return {
+          text: document.querySelector('.update-restart')?.textContent,
+          width: document.querySelector('.update-progress-fill')?.style.width,
+          progressText: document.querySelector('.update-progress-text')?.textContent,
+          fits: !!r && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth,
+          args: window.__downloadUpdateArgs,
+        }
+      })
+      c.ok(
+        '下载完成后按钮变为「重启更新」，进度条到 100% 且弹窗不溢出',
+        doneState.text === '重启更新' && doneState.width === '100%' &&
+          doneState.progressText?.includes('下载完成') && doneState.fits &&
+          doneState.args?.url === 'https://inkmark.lhaox.com/download/test.deb' &&
+          doneState.args?.fileName === 'test.deb',
+        JSON.stringify(doneState),
+      )
+      await up.click('.update-restart')
+      await up.waitForTimeout(200)
+      c.ok(
+        '点击「重启更新」调用 restart_update 并传入下载好的安装包路径',
+        await up.evaluate(() => window.__restartUpdate?.path === '/tmp/update-test.deb'),
+      )
       // 已是最新版本提示：3 秒自动消失（不用点一下）
       await up.evaluate(() => { window.__updateInfo = { version: '0.0.1', url: 'https://inkmark.lhaox.com/' } })
       await upd.menu('check-update')

@@ -608,12 +608,27 @@ fn import_pandoc(format: String, source: String, pandoc: Option<String>) -> Resu
     String::from_utf8(out.stdout).map_err(|e| format!("Pandoc 输出不是合法 UTF-8: {e}"))
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct UpdateDownload {
+    url: String,
+    #[serde(default)]
+    file_name: Option<String>,
+    #[serde(default)]
+    md5: Option<String>,
+    #[serde(default)]
+    size: Option<u64>,
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct UpdateInfo {
     version: String,
     url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     notes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    downloads: Option<HashMap<String, UpdateDownload>>,
 }
 
 /// 校验更新 JSON 形状并规范成前端 `UpdateInfo` 期望的字段
@@ -638,6 +653,287 @@ fn check_update(url: String) -> Result<serde_json::Value, String> {
 }
 
 /// 侧栏「重命名」：同目录改名。目标已存在就拒绝，不静默覆盖
+/// 当前平台对应的更新包键（与 latest.json 的 downloads 对应）
+#[tauri::command]
+fn update_target() -> String {
+    let os = std::env::consts::OS;
+    let arch = std::env::consts::ARCH;
+    match os {
+        "windows" => match arch {
+            "aarch64" => "windows-arm64".into(),
+            "x86" => "windows-x86".into(),
+            _ => "windows-x64".into(),
+        },
+        "macos" => match arch {
+            "aarch64" => "macos-arm64".into(),
+            _ => "macos-x64".into(),
+        },
+        "linux" => {
+            if std::env::var_os("APPIMAGE").is_some() {
+                "linux-appimage".into()
+            } else {
+                "linux-deb".into()
+            }
+        }
+        _ => format!("{os}-{arch}"),
+    }
+}
+
+fn sanitize_update_file_name(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_control() || ['/', '\\', ':', '*', '?', '"', '<', '>', '|'].contains(&c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.').trim();
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        "inkmark-update.bin".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn md5_file_hex(path: &Path) -> Result<String, String> {
+    use md5::{Digest, Md5};
+    use std::io::Read;
+    let mut f = fs::File::open(path).map_err(|e| format!("读取更新包失败: {e}"))?;
+    let mut hasher = Md5::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = f
+            .read(&mut buf)
+            .map_err(|e| format!("读取更新包失败: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let digest = hasher.finalize();
+    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn emit_update_progress(app: &tauri::AppHandle, downloaded: u64, total: Option<u64>, done: bool) {
+    let percent = total.and_then(|t| {
+        if t > 0 {
+            Some(((downloaded as f64 / t as f64) * 100.0).min(100.0))
+        } else {
+            None
+        }
+    });
+    let _ = app.emit(
+        "inkmark://update-progress",
+        serde_json::json!({
+            "downloaded": downloaded,
+            "total": total,
+            "percent": percent,
+            "done": done,
+        }),
+    );
+}
+
+/// 下载更新安装包到 app_config_dir/updates，边下边发进度事件，完成后校验 MD5。
+/// 下载完成的包按文件名缓存，重复点击立即更新时若校验一致直接复用。
+#[tauri::command(async)]
+fn download_update(
+    app: tauri::AppHandle,
+    url: String,
+    file_name: Option<String>,
+    md5: Option<String>,
+    size: Option<u64>,
+) -> Result<String, String> {
+    use std::io::{Read, Write};
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("无法定位配置目录: {e}"))?
+        .join("updates");
+    fs::create_dir_all(&dir).map_err(|e| format!("创建更新目录失败: {e}"))?;
+    let raw_name = file_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            let path_part = url.split('?').next().unwrap_or(&url).trim_end_matches('/');
+            path_part
+                .rsplit('/')
+                .next()
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "inkmark-update.bin".to_string());
+    let name = sanitize_update_file_name(&raw_name);
+    let target = dir.join(&name);
+    let expected_md5 = md5
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_lowercase);
+
+    // 已下载过且校验一致 → 直接完成
+    if target.is_file() {
+        let ok = match (&expected_md5, size) {
+            (Some(exp), _) => md5_file_hex(&target)
+                .map(|got| got.eq_ignore_ascii_case(exp))
+                .unwrap_or(false),
+            (None, Some(sz)) => fs::metadata(&target)
+                .map(|m| m.len() == sz)
+                .unwrap_or(false),
+            _ => false,
+        };
+        if ok {
+            let total = size.or_else(|| fs::metadata(&target).ok().map(|m| m.len()));
+            emit_update_progress(&app, total.unwrap_or(0), total, true);
+            return Ok(target.to_string_lossy().into_owned());
+        }
+    }
+
+    let resp = ureq::get(&url)
+        .timeout(std::time::Duration::from_secs(300))
+        .call()
+        .map_err(|e| format!("下载更新包失败: {e}"))?;
+    let content_length = resp
+        .header("Content-Length")
+        .and_then(|v| v.trim().parse::<u64>().ok());
+    let total = content_length.or(size).filter(|&n| n > 0);
+    let part = target.with_file_name(format!("{name}.part"));
+    let _ = fs::remove_file(&part);
+    let mut out = fs::File::create(&part).map_err(|e| format!("写入更新包失败: {e}"))?;
+    let mut reader = resp.into_reader();
+    let mut downloaded: u64 = 0;
+    let mut buf = [0u8; 64 * 1024];
+    let mut last_emit = std::time::Instant::now() - std::time::Duration::from_secs(1);
+    emit_update_progress(&app, 0, total, false);
+    let result = (|| -> Result<(), String> {
+        loop {
+            let n = reader
+                .read(&mut buf)
+                .map_err(|e| format!("下载更新包失败: {e}"))?;
+            if n == 0 {
+                break;
+            }
+            out.write_all(&buf[..n])
+                .map_err(|e| format!("写入更新包失败: {e}"))?;
+            downloaded += n as u64;
+            if last_emit.elapsed() >= std::time::Duration::from_millis(80) {
+                emit_update_progress(&app, downloaded, total, false);
+                last_emit = std::time::Instant::now();
+            }
+        }
+        out.sync_all().map_err(|e| format!("写入更新包失败: {e}"))?;
+        Ok(())
+    })();
+    drop(out);
+    if let Err(e) = result {
+        let _ = fs::remove_file(&part);
+        return Err(e);
+    }
+    if let Some(exp_size) = size.filter(|&n| n > 0) {
+        if downloaded != exp_size {
+            let _ = fs::remove_file(&part);
+            return Err(format!(
+                "更新包大小不符（期望 {exp_size} 字节，实际 {downloaded} 字节）"
+            ));
+        }
+    }
+    if let Some(exp_md5) = expected_md5 {
+        match md5_file_hex(&part) {
+            Ok(actual) if actual.eq_ignore_ascii_case(&exp_md5) => {}
+            Ok(actual) => {
+                let _ = fs::remove_file(&part);
+                return Err(format!(
+                    "更新包校验失败（MD5 期望 {exp_md5}，实际 {actual}）"
+                ));
+            }
+            Err(e) => {
+                let _ = fs::remove_file(&part);
+                return Err(e);
+            }
+        }
+    }
+    if cfg!(windows) {
+        let _ = fs::remove_file(&target);
+    }
+    fs::rename(&part, &target).map_err(|e| {
+        let _ = fs::remove_file(&part);
+        format!("保存更新包失败: {e}")
+    })?;
+    let final_total = total.or(Some(downloaded));
+    emit_update_progress(&app, downloaded, final_total, true);
+    Ok(target.to_string_lossy().into_owned())
+}
+
+/// 启动下载好的安装包并退出当前应用（Windows 静默原地升级；Linux AppImage 自替换；macOS 打开 DMG）。
+#[tauri::command(async)]
+fn restart_update(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    if !Path::new(&path).is_file() {
+        return Err(format!("更新包不存在: {path}"));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new(&path)
+            .args(["/S", "/UPDATE", "/R"])
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .spawn()
+            .map_err(|e| format!("启动更新程序失败: {e}"))?;
+        app.exit(0);
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let lower = path.to_ascii_lowercase();
+        if lower.ends_with(".appimage") {
+            if let Some(appimage) = std::env::var_os("APPIMAGE").map(PathBuf::from) {
+                let tmp = appimage.with_file_name(format!(
+                    "{}.new",
+                    appimage
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("inkmark.AppImage")
+                ));
+                fs::copy(&path, &tmp).map_err(|e| format!("替换 AppImage 失败: {e}"))?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755));
+                }
+                fs::rename(&tmp, &appimage).map_err(|e| {
+                    let _ = fs::remove_file(&tmp);
+                    format!("替换 AppImage 失败: {e}")
+                })?;
+                std::process::Command::new(&appimage)
+                    .spawn()
+                    .map_err(|e| format!("重启应用失败: {e}"))?;
+                app.exit(0);
+                return Ok(());
+            }
+        }
+        // .deb：交给系统安装器打开（需要用户确认，随后手动重启）
+        std::process::Command::new("xdg-open")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| format!("打开安装包失败: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| format!("打开更新包失败: {e}"))?;
+        app.exit(0);
+        return Ok(());
+    }
+    #[allow(unreachable_code)]
+    Err("当前平台不支持应用内更新".into())
+}
+
 #[tauri::command(async)]
 fn rename_path(old: String, new: String) -> Result<(), String> {
     if Path::new(&new).exists() {
@@ -1081,6 +1377,31 @@ mod tests {
         assert!(c2.contains("/InkOverlay2 Do"), "{c2}");
         assert!(fs::metadata(&out).unwrap().len() > base_bytes.len() as u64);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn update_manifest_parses_downloads_and_sanitizes_names() {
+        let value = serde_json::json!({
+            "version": "9.9.9",
+            "url": "https://inkmark.lhaox.com/#download",
+            "notes": "## 新增\n- x",
+            "downloads": {
+                "windows-x64": { "url": "https://inkmark.lhaox.com/download/a.exe", "fileName": "a.exe", "md5": "ABC", "size": 123 }
+            }
+        });
+        let out = parse_update_info(value).unwrap();
+        assert_eq!(out["downloads"]["windows-x64"]["fileName"], "a.exe");
+        assert_eq!(out["downloads"]["windows-x64"]["size"], 123);
+        assert_eq!(sanitize_update_file_name("a/b:c.exe"), "a_b_c.exe");
+        assert_eq!(sanitize_update_file_name(".."), "inkmark-update.bin");
+        assert_eq!(sanitize_update_file_name("  "), "inkmark-update.bin");
+        let tmp = std::env::temp_dir().join(format!("inkmark-md5-{}.bin", std::process::id()));
+        fs::write(&tmp, b"hello").unwrap();
+        assert_eq!(
+            md5_file_hex(&tmp).unwrap(),
+            "5d41402abc4b2a76b9719d911017c592"
+        );
+        let _ = fs::remove_file(&tmp);
     }
 
     #[test]
@@ -3199,7 +3520,10 @@ pub fn run() {
             export_pandoc,
             import_pandoc,
             watch_file,
-            check_update
+            check_update,
+            update_target,
+            download_update,
+            restart_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

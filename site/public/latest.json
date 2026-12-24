@@ -1,5 +1,49 @@
 {
   "version": "0.1.4",
   "url": "https://inkmark.lhaox.com/#download",
-  "notes": "## 新增\n- 更新弹窗重做：按「新增/改进/修复」分组展示更新日志，日志独立滚动、弹窗自适应宽高\n- 状态栏新增字符集切换（UTF-8 / UTF-8 BOM / GB18030），保存时按所选字符集写回\n- 状态栏左下角显示当前文件所在目录与文件名，点击可在文件管理器中打开该目录\n- 文件栏支持文件夹搜索框（打开文件夹后显示在列表上方），搜索命中可点击定位\n- 支持 YAML front matter：title/tags 等渲染为元数据块，保存时原样保留，大纲不混入元数据\n\n## 改进\n- Windows 安装包支持原地升级，不再要求先卸载旧版本\n- 侧栏拖宽改用 CSS 变量直写，拖动更流畅；文件树无横向滚动条，长文件名自动省略，条目字号 14px\n- 文件菜单提供「打开文件夹」入口；移除侧栏底部菜单与新建 + 按钮\n- 侧栏与正文滚动条收窄并隐藏上下箭头\n- 状态栏按钮顺序调整为：字数、换行符、字符集\n\n## 修复\n- 修复点击状态栏目录时 opener 权限与路径 scope 被拒绝的问题\n- 修复 YAML 标题元数据被当作正文、大纲混入 tags 伪标题的问题\n- 修复侧栏空栏目显示「没有打开的文件夹」等占位提示的问题"
+  "notes": "## 新增\n- 更新弹窗重做：按「新增/改进/修复」分组展示更新日志，日志独立滚动、弹窗自适应宽高\n- 状态栏新增字符集切换（UTF-8 / UTF-8 BOM / GB18030），保存时按所选字符集写回\n- 状态栏左下角显示当前文件所在目录与文件名，点击可在文件管理器中打开该目录\n- 文件栏支持文件夹搜索框（打开文件夹后显示在列表上方），搜索命中可点击定位\n- 支持 YAML front matter：title/tags 等渲染为元数据块，保存时原样保留，大纲不混入元数据\n\n## 改进\n- Windows 安装包支持原地升级，不再要求先卸载旧版本\n- 侧栏拖宽改用 CSS 变量直写，拖动更流畅；文件树无横向滚动条，长文件名自动省略，条目字号 14px\n- 文件菜单提供「打开文件夹」入口；移除侧栏底部菜单与新建 + 按钮\n- 侧栏与正文滚动条收窄并隐藏上下箭头\n- 状态栏按钮顺序调整为：字数、换行符、字符集\n\n## 修复\n- 修复点击状态栏目录时 opener 权限与路径 scope 被拒绝的问题\n- 修复 YAML 标题元数据被当作正文、大纲混入 tags 伪标题的问题\n- 修复侧栏空栏目显示「没有打开的文件夹」等占位提示的问题",
+  "downloads": {
+    "windows-x64": {
+      "url": "https://inkmark.lhaox.com/download/inkmark_0.1.4_x64-setup.exe",
+      "fileName": "inkmark_0.1.4_x64-setup.exe",
+      "md5": "b2401160ecfeb6bedc6055bc81d875ae",
+      "size": 5741773
+    },
+    "windows-arm64": {
+      "url": "https://inkmark.lhaox.com/download/inkmark_0.1.4_arm64-setup.exe",
+      "fileName": "inkmark_0.1.4_arm64-setup.exe",
+      "md5": "c7d36b1ff3393e41f229501c1a31cadb",
+      "size": 5493428
+    },
+    "windows-x86": {
+      "url": "https://inkmark.lhaox.com/download/inkmark_0.1.4_x86-setup.exe",
+      "fileName": "inkmark_0.1.4_x86-setup.exe",
+      "md5": "9e586a4944097938ad0309865c980c51",
+      "size": 5516851
+    },
+    "macos-arm64": {
+      "url": "https://inkmark.lhaox.com/download/inkmark_0.1.4_aarch64.dmg",
+      "fileName": "inkmark_0.1.4_aarch64.dmg",
+      "md5": "7822e0e9242344235cd383af2a08202a",
+      "size": 6201434
+    },
+    "macos-x64": {
+      "url": "https://inkmark.lhaox.com/download/inkmark_0.1.4_x64.dmg",
+      "fileName": "inkmark_0.1.4_x64.dmg",
+      "md5": "f605d3d10d133306905aef1874c29f59",
+      "size": 6401449
+    },
+    "linux-appimage": {
+      "url": "https://inkmark.lhaox.com/download/inkmark_0.1.4_amd64.AppImage",
+      "fileName": "inkmark_0.1.4_amd64.AppImage",
+      "md5": "012e240a93d69e45fcfee6e2cc54c181",
+      "size": 85621240
+    },
+    "linux-deb": {
+      "url": "https://inkmark.lhaox.com/download/inkmark_0.1.4_amd64.deb",
+      "fileName": "inkmark_0.1.4_amd64.deb",
+      "md5": "dc936437ab6dbab73cafec9ede03551e",
+      "size": 6942644
+    }
+  }
 }

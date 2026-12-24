@@ -130,7 +130,10 @@ sudo apt update && sudo apt install -y \
 - [x] **检查更新**：启动后 2 秒静默检查 + 帮助菜单「检查更新…」（无加速键）。
       清单地址在 `src/App.tsx` 的 `UPDATE_URL`（已指向 `https://inkmark.lhaox.com/latest.json`），
       由后端 `check_update` 命令代发请求（ureq，10 秒超时，拉不到返回 null）；版本比较是逐段数值比（`isNewer`）。
-      有新版本 → 结构化弹窗（分组展示更新日志、日志区独立滚动、窄窗口自适应；按钮：稍后提醒 / 跳过此版本 / 前往下载），「跳过」写 `localStorage.inkmark.updateSkipped`，静默检查不再提示该版本；
+      有新版本 → 结构化弹窗（分组展示更新日志、日志区独立滚动、窄窗口自适应）；
+      **应用内更新**：按钮「下次提醒 / 立即更新」，点立即更新在弹窗内显示下载进度条（`inkmark://update-progress`），下载完成校验 MD5/大小后按钮变「重启更新」；
+      点重启更新启动安装包并退出（Windows 静默 `/S /UPDATE /R` 原地升级并重启，Linux AppImage 自替换重启，deb/DMG 交系统安装器）；有未保存文档时提示先保存。
+      `latest.json` 的 `downloads` 按七个平台键提供 `url/fileName/md5/size`；
       手动检查另有「正在检查更新…」「已是最新版本（x.y.z）」两条 toast
 - [x] **专注模式补完 + 标题层级角标（2026-10-12）**：压暗规则在许可拆除第二步被删没跟着搬（`--blur-text-color` 有人定义没人用是证据），
       现在 `App.css` 有完整的「非当前块压暗 / 图片与图 `opacity:.3` / 代码块非当前行压暗」；
