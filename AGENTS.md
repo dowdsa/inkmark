@@ -204,7 +204,11 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     每个一级标题另起一页（根节点类 `inkmark-pdf-pagebreak-h1` + @media print h1 break-before）。
     文件：默认扩展名（新建文件保存过滤器首选项 defaultSaveFilters）；文件侧边栏 显示(仅 Markdown/全部/Glob) + Glob 表达式 + 显示隐藏文件 + 文件夹优先 + 排序方式(自然/名称/修改/创建) + 升序降序
     → Rust `read_dir_tree(path, opts: Option<TreeOptions>)`（glob 匹配 + 元数据时间排序）；设置改了重读文件树。
-  - **平台差异**：PDF 页眉/页脚仅 Windows 原生导出支持：`print_to_pdf` 走 WebView2 CDP `CallDevToolsProtocolMethod("Page.printToPDF")`，把 `${title}/${url}/${date}/${pageNo}/${totalPages}` 转成 Chromium header/footerTemplate 的 class（`pdf_header_footer_template`）；CDP 失败回退原生 `PrintToPdf` 默认页眉页脚（HeaderTitle/FooterUri + 去占位符静态文字）；导出前把 `document.title` 暂设为当前文件名让 `${title}` 正确、导出后还原。Linux/macOS 走系统打印对话框，偏好设置里页眉/页脚输入框禁用并提示「仅 Windows 原生导出支持自定义页眉/页脚」。
+  - **三平台原生导出 PDF（无对话框）**：`pdf_export_native` 桌面三平台为 true，偏好设置页眉/页脚输入框全平台可用（`PdfOptions{header,footer,title,pageSize,landscape,marginMm}`，支持 `${title}/${pageNo}/${totalPages}/${date}/${url}`）。
+    - Windows：`print_to_pdf` 无页眉页脚用 `ICoreWebView2_7::PrintToPdf`；有页眉页脚走 WebView2 CDP `CallDevToolsProtocolMethod("Page.printToPDF")`（`pdf_header_footer_template` 把占位符转 header/footerTemplate 的 class），CDP 失败回退原生 PrintToPdf 默认页眉页脚；导出前把 `document.title` 暂设为文件名让 `${title}` 正确、导出后还原。
+    - Linux：WebKitGTK `PrintOperation` + GTK「Print to File」虚拟打印机（`output-uri` + `pdf`，`gtk::PaperSize::new_custom`、margin 用 PageSetup Mm，不弹 GTK 对话框）。
+    - macOS：`WKWebView.printOperationWithPrintInfo` + `NSPrintInfo` 的 `NSPrintSaveJob` / `NSPrintJobSavingURL`（`showsPrintPanel/ProgressPanel=false`，`runOperation` 直接保存）。
+    - Linux/macOS 页眉页脚：WebKit 没有 Chromium header/footerTemplate，统一用 `printpdf`(text_layout) 生成 N 页 overlay（系统字体找 CJK 字体，`${pageNo}` 展开），再用 `lopdf` 把每页做成 Form XObject 叠到 WebKit 输出的每页上（`merge_pdf_overlay`，`title` 由前端传入）。
   - 原「外观（主题网格）」分类按用户要求（除外观）移除；主题切换仍在「主题」菜单。
 - **弹窗（2026-12-24）**：菜单「帮助」只有 快捷键 / 关于… / 检查更新…（**「许可与出处」已取消**）；
   关于面板 `.about-panel` 居中布局（图标 84px、名称、标语、**一行元信息 `.about-meta-row`：平台（当前系统：Rust `system_info` 命令 → `std::env::consts::OS/ARCH`，显示如 `Windows · x64`；拿不到退回 UA 判断）+ 版本胶囊 `.about-version`（`版本 0.1.4`，恢复之前胶囊样式）**，
@@ -252,9 +256,10 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
    按键被系统截走、不会传到 webview；截不到的（Linux 下）由 `src/shortcuts.ts` 的前端表兜底。
 4. **查找的两点差异**：正则只写一半时会静默不匹配（不报错，这是故意的）；点侧栏全局搜索结果时，
    所见即所得模式选中**第一个**匹配，源码模式跳到**准确行**。
-5. **导出图片**走 html2canvas 渲染 DOM，复杂 CSS 可能与屏幕有细微差别；**导出 PDF 在 Windows 上是原生的**
-   （`lib.rs:793` → WebView2 `ICoreWebView2_7::PrintToPdf`，与 Typora 在 Electron 里的 printToPDF 同一个 Chromium 引擎），
-   别再说它走系统打印对话框；Linux 才是仍回退对话框（见 6.5.14）。菜单里「打印」那一项才走 `window.print()`。
+5. **导出图片**走 html2canvas 渲染 DOM，复杂 CSS 可能与屏幕有细微差别；**导出 PDF 三平台都是原生的**
+   （Windows WebView2 `PrintToPdf`/CDP `Page.printToPDF`，Linux WebKitGTK `PrintOperation`→GTK Print to File，
+   macOS `WKWebView.printOperationWithPrintInfo`+`NSPrintSaveJob`；后两者页眉页脚用 printpdf+lopdf overlay），
+   不弹系统打印对话框（见 6.5.14）。菜单里「打印」那一项才走 `window.print()`。
 6. **这台机器上 Vite 的 file watcher 不生效**：改完 CSS/TS 要重启 `npm run dev` 再验，否则你会被旧代码骗。
 7. **验证 UI 的办法**：`npm run probe`——在无头 Chromium 里加载 Vite 页面、给 Tauri IPC 打桩，
    可以截图、量 computed style、注入 `inkmark://menu` 事件验菜单。代码在 `scripts/ui-probe/`，
@@ -365,8 +370,10 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 13. ~~**搜索/索引的截断是静默的**~~ **已修（2026-10-12）**：
     两个命令都返回 `truncated` 标志，侧栏搜索/快速打开会显示「结果不全」；搜索跳过 `node_modules` 并在循环内卡上限；
     目录遍历记录已访问的真实路径，符号链接环不会再卡死。`search_in_folder` 仍用 `read_to_string`，非 UTF-8 文件仍会跳过（未改）。
-14. **Linux / macOS 的「导出 PDF」回退系统打印对话框**（`print_to_pdf` 的 Linux/macOS 分支用 `win.print()`；
-    Linux 的 GTK `set_output_uri` FFI 没做，macOS 的 WebKit 写文件 FFI 也没做）；Windows 分支是原生 PrintToPdf。
+14. ~~**Linux / macOS 的「导出 PDF」回退系统打印对话框**~~ **已修（2026-12-24）**：
+    Linux 用 `webkit2gtk::PrintOperation` + GTK「Print to File」（`gtk` 0.18 `PrintSettings::set` + `output-uri`/`pdf`），
+    macOS 用 `WKWebView.printOperationWithPrintInfo` + `NSPrintInfo`（`NSPrintSaveJob`/`NSPrintJobSavingURL`，不弹面板）；
+    两端自定义页眉页脚用 `printpdf` 生成 overlay、`lopdf` 作为 Form XObject 合并进每页（需系统有可嵌入字体，优先 CJK 字体）。
 15. **`PANDOC_MISSING` 是后端和前端的魔法字符串协议**（`lib.rs:203`、`lib.rs:238` 两处产出，前端 `App.tsx` 用 `msg.includes('PANDOC_MISSING')` 判断），
     且所有错误都是中文展示字符串：改文案会把判断一起改坏，没有错误类型。
 16. **`App.css` 有两套偏好面板规则**（`.pref-row` 在 `:582` 和 `:878` 各一份），另有 `.mermaid-diagram`（`:53`/`:826`）、
@@ -375,7 +382,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     **改样式必须改后面那一份**，改前面那份会被静默覆盖。
 17. **菜单 id 要四处手工对齐**：`src-tauri/src/menu.rs` 的 `mod id` ↔ `src/App.tsx` 的 `onMenu()` ↔
     `src/shortcuts.ts` 的 `EDITOR_KEYS` ↔ `src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键表（第四份是纯文案，最容易被忘）。
-18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **173 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
+18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **175 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
     `docs/REGRESSION.md` 与 `scripts/ui-probe/README.md` 已不再写条数，将来要写就用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）。
     **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：缩放、自动保存计时、
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
@@ -448,7 +455,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     「优先相对路径」只在图片位于文档目录内时生效（`../` 开头仍复制进 assets/）。
 32. **其它审计修复**：侧栏顶层过滤用 `samePath`；文件夹搜索 250ms 去抖 + 丢弃过期结果；Windows 大小写改名允许；
     PDF 导出在源码模式禁用并提示；导出 HTML 图表渲染失败保留源码；删掉死代码（printDoc/zoomLevel/matchLine/未用 SVG）。
-33. **测试**：Rust 28 个单测（含 PDF 页眉页脚模板转换、编码写回、显式字符集与缓存迁移、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 35 条（含 YAML front matter round-trip、headings 跳过 frontmatter、路径 UNC/大小写、NSIS、capabilities scope）；探针 173 条（含 frontmatter 元数据块+保存回写、图表/更新弹窗/状态栏/字符集/侧栏拖宽/空栏入口）。
+33. **测试**：Rust 30 个单测（含 PDF 页眉页脚模板转换、overlay 合并、占位符/日期、编码写回、显式字符集与缓存迁移、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 38 条（含 YAML front matter round-trip、headings 跳过 frontmatter、路径 UNC/大小写、NSIS、capabilities scope）；探针 175 条（含 frontmatter 元数据块+保存回写、图表/更新弹窗/状态栏/字符集/侧栏拖宽/空栏入口）。
 
 **2026-10-12 二次审计修复（pre-push / 探针 / cargo test 覆盖）**
 34. **本地图片真正能显示**：Markdown 图片保留相对 src，编辑器里经 `resolveImagePath` + `convertFileSrc` 按当前文档目录转 asset URL；启用 `assetProtocol`（scope `**`）。同时修了 remark 把无 title 图片解析成 `null`、Milkdown imageSchema 只收 string 导致整张图被丢掉的原生 bug（`normalizeImageTitles`）。

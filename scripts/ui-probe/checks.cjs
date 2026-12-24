@@ -1576,7 +1576,7 @@ const { openApp, checker } = require('./harness.cjs')
 
 
 
-    // ⑦h PDF 页眉/页脚：Windows 原生导出可编辑并随 export_pdf 传入；Linux/macOS 禁用并标注
+    // ⑦h PDF 页眉/页脚：三平台原生导出都可编辑并随 export_pdf 传入
     const pdfApp = await openApp({ chromium })
     try {
       const pp = pdfApp.page
@@ -1622,7 +1622,7 @@ const { openApp, checker } = require('./harness.cjs')
       })
       c.ok(
         'PDF 页眉/页脚：导出把 header/footer 传给 Rust export_pdf，且导出后 document.title 还原',
-        Boolean(pdfCall) && pdfCall.options?.header === '${title}' && pdfCall.options?.footer === '${pageNo} / ${totalPages}' && pdfCall.title === 'inkmark',
+        Boolean(pdfCall) && pdfCall.options?.header === '${title}' && pdfCall.options?.footer === '${pageNo} / ${totalPages}' && typeof pdfCall.options?.title === 'string' && pdfCall.options.title.startsWith('demo-') && pdfCall.title === 'inkmark',
         JSON.stringify(pdfCall),
       )
       c.ok('PDF 页眉/页脚（Windows 路径）无 pageerror', pdfApp.realErrors().length === 0, pdfApp.realErrors().join(' | ').slice(0, 200))
@@ -1632,6 +1632,11 @@ const { openApp, checker } = require('./harness.cjs')
     const pdfLinux = await openApp({ chromium })
     try {
       const lp = pdfLinux.page
+      await pdfLinux.loadDemo()
+      await lp.evaluate(() => {
+        window.__savePath = '/tmp/out-linux.pdf'
+        window.__calls.length = 0
+      })
       await pdfLinux.menu('preferences')
       await lp.click('#pref-nav-export')
       await lp.waitForTimeout(350)
@@ -1644,11 +1649,36 @@ const { openApp, checker } = require('./harness.cjs')
         return { hDisabled: h?.disabled, fDisabled: f?.disabled, hint }
       })
       c.ok(
-        'PDF 页眉/页脚：Linux/macOS 下禁用并提示仅 Windows 原生导出支持',
-        linuxHf.hDisabled === true && linuxHf.fDisabled === true && linuxHf.hint.includes('仅 Windows 原生导出支持自定义页眉/页脚'),
+        'PDF 页眉/页脚：Linux 下输入框可用并提示占位符（原生 WebKitGTK 导出）',
+        linuxHf.hDisabled === false && linuxHf.fDisabled === false &&
+          linuxHf.hint.includes('支持占位符') && linuxHf.hint.includes('${title}'),
         JSON.stringify(linuxHf),
       )
+      const lh = lp.locator('.pref-row:has-text("页眉") input[type="text"]')
+      const lf = lp.locator('.pref-row:has-text("页脚") input[type="text"]')
+      await lh.fill('${title}')
+      await lh.press('Enter')
+      await lf.fill('${pageNo} / ${totalPages}')
+      await lf.press('Enter')
       await lp.keyboard.press('Escape')
+      await lp.waitForTimeout(250)
+      await lp.evaluate(() => {
+        window.__calls.length = 0
+      })
+      await pdfLinux.menu('export-pdf')
+      await lp.waitForTimeout(600)
+      const linuxCall = await lp.evaluate(() => {
+        const c = window.__calls.find((x) => x[0] === 'export_pdf' && x[1]?.path === '/tmp/out-linux.pdf')
+        return c ? { path: c[1].path, options: c[1].options ?? null } : null
+      })
+      c.ok(
+        'PDF 页眉/页脚：Linux 导出把 header/footer/title 传给 Rust export_pdf',
+        Boolean(linuxCall) && linuxCall.options?.header === '${title}' &&
+          linuxCall.options?.footer === '${pageNo} / ${totalPages}' &&
+          typeof linuxCall.options?.title === 'string' && linuxCall.options.title.startsWith('demo-'),
+        JSON.stringify(linuxCall),
+      )
+      c.ok('PDF 页眉/页脚（Linux 路径）无 pageerror', pdfLinux.realErrors().length === 0, pdfLinux.realErrors().join(' | ').slice(0, 200))
     } finally {
       await pdfLinux.close()
     }

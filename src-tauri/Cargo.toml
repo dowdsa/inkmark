@@ -34,6 +34,24 @@ ureq = { version = "2", features = ["json"] }
 
 # 原生「导出 PDF」：按平台直接调引擎的打印到 PDF，而不是弹系统打印对话框。
 # Typora 在 Electron 里用的就是 webContents.printToPDF（Chromium 打印引擎）。
+[target.'cfg(target_os = "linux")'.dependencies]
+# 原生导出 PDF：WebKitGTK 的 PrintOperation 打到 GTK 的「Print to File」虚拟打印机
+gtk = "0.18"
+webkit2gtk = { version = "2.0", features = ["v2_40"] }
+
+# Linux / macOS 共用：PDF 页眉/页脚叠加（printpdf 生成 overlay 页面，lopdf 合成进 WebKit 输出的 PDF）
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+printpdf = { version = "0.14", default-features = false, features = ["text_layout"] }
+lopdf = { version = "0.48", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# 原生导出 PDF：WKWebView.printOperationWithPrintInfo + NSPrintInfo(NSPrintSaveJob)
+objc2 = { version = "0.6.4", features = ["exception", "disable-encoding-assertions"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSURL"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "NSPrintInfo", "NSPrintOperation"] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-app-kit", "WKWebView"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
+
 [target.'cfg(target_os = "windows")'.dependencies]
 webview2-com = "0.39"
 # 只要 HSTRING（windows::core 不需 feature）；版本必须和 tauri 用的那个一致

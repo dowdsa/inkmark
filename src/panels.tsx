@@ -665,23 +665,6 @@ function ExportPane({ s, themes }: { s: AppSettings; themes: Theme[] }) {
   const ex = s.export
   const setEx = (patch: Partial<AppSettings['export']>) => updateSettings({ export: patch })
   const [hasPandoc, setHasPandoc] = useState<boolean | null>(null)
-  const [pdfNative, setPdfNative] = useState<boolean | null>(null)
-  useEffect(() => {
-    let alive = true
-    systemInfo()
-      .then((info) => {
-        if (alive) setPdfNative(info.os === 'windows')
-      })
-      .catch(() => {
-        if (alive) setPdfNative(false)
-      })
-    return () => {
-      alive = false
-    }
-  }, [])
-  const pdfHfDisabled = pdfNative !== true
-  const pdfHfHint =
-    pdfNative === false ? t('仅 Windows 原生导出支持自定义页眉/页脚') : undefined
   useEffect(() => {
     let alive = true
     pandocStatus(ex.pandocPath)
@@ -749,12 +732,14 @@ function ExportPane({ s, themes }: { s: AppSettings; themes: Theme[] }) {
             onChange={(v) => setEx({ pdfMargin: v })}
           />
         </Row>
-        <Row label={t('页眉')} hint={pdfHfHint}>
+        <Row
+          label={t('页眉')}
+          hint={t('支持占位符：${title} / ${pageNo} / ${totalPages} / ${date}')}
+        >
           <TextCommit
             value={ex.pdfHeader}
             placeholder="${title}"
             mono
-            disabled={pdfHfDisabled}
             onCommit={(v) => setEx({ pdfHeader: v })}
           />
         </Row>
@@ -763,7 +748,6 @@ function ExportPane({ s, themes }: { s: AppSettings; themes: Theme[] }) {
             value={ex.pdfFooter}
             placeholder="${pageNo} / ${totalPages}"
             mono
-            disabled={pdfHfDisabled}
             onCommit={(v) => setEx({ pdfFooter: v })}
           />
         </Row>

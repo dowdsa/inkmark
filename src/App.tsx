@@ -1365,6 +1365,7 @@ export default function App() {
             marginMm: ex.pdfMargin,
             header: ex.pdfHeader.trim(),
             footer: ex.pdfFooter.trim(),
+            title: fileName,
           })
         } finally {
           document.title = prevTitle

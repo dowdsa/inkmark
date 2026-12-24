@@ -349,6 +349,8 @@ export interface PdfExportOptions {
   header?: string
   /** 页脚模板（同上） */
   footer?: string
+  /** 文档标题（Linux/macOS overlay 展开 ${title} 用） */
+  title?: string
 }
 
 export function exportPdfNative(path: string, options?: PdfExportOptions): Promise<void> {

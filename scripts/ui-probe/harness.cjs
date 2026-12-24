@@ -88,7 +88,7 @@ window.__TAURI_INTERNALS__ = {
     if (cmd === 'list_history_versions') return window.__historyList ?? [];
     if (cmd === 'read_history_version') return window.__historyContent ?? '# 历史版本\\n\\n来自历史版本的内容';
     if (cmd === 'read_file_base64') return 'aGVsbG8=';
-    if (cmd === 'pdf_export_native') return window.__pdfNative ?? false;
+    if (cmd === 'pdf_export_native') return window.__pdfNative ?? true;
     return null;
   },
 }

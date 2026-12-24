@@ -338,7 +338,6 @@ const EN: Record<string, string> = {
   '页边距': 'Margin',
   '页眉': 'Header',
   '页脚': 'Footer',
-  'Windows 原生导出不支持页眉页脚': 'Windows native export does not support custom headers/footers',
   '每个一级标题另起一页': 'Start a new page for each H1',
   'HTML 与图片': 'HTML & Images',
   '在 HTML 中内嵌本地图片': 'Embed local images in HTML',
@@ -421,6 +420,7 @@ const EN: Record<string, string> = {
   'GB18030（GBK）': 'GB18030 (GBK)',
   '快速打开…': 'Open Quickly…',
   'Alt+F 等': 'Alt+F etc.',
+  '支持占位符：${title} / ${pageNo} / ${totalPages} / ${date}': 'Placeholders: ${title} / ${pageNo} / ${totalPages} / ${date}',
   '检查更新失败：返回的版本信息格式不正确': 'Update check failed: invalid version info returned',
 }
 

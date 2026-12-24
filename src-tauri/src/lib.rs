@@ -1004,6 +1004,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(any(target_os = "windows", test))]
     fn pdf_header_footer_template_converts_placeholders_and_escapes() {
         let tpl = pdf_header_footer_template("${title} <x> & ${pageNo}/${totalPages}");
         assert!(tpl.contains("<span class=\"title\"></span>"), "{tpl}");
@@ -1017,6 +1018,69 @@ mod tests {
         let empty = pdf_header_footer_template("   ");
         assert!(empty.contains("font-size:8px") && empty.ends_with("</div>"));
         assert_eq!(pdf_plain_header_footer("${title} / ${pageNo} 页"), "/ 页");
+    }
+
+    #[test]
+    fn pdf_overlay_placeholders_and_date() {
+        let date = pdf_date_string();
+        assert_eq!(date.len(), 10, "{date}");
+        assert_eq!(date.as_bytes()[4], b'-');
+        assert_eq!(
+            pdf_expand_placeholders(
+                "${title} | ${pageNo}/${totalPages} | ${date} | ${url}\n尾",
+                2,
+                5,
+                "文档",
+                "2026-12-24"
+            ),
+            "文档 | 2/5 | 2026-12-24 |  尾"
+        );
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn pdf_overlay_merges_each_page() {
+        use printpdf::{Mm, PdfDocument, PdfPage, PdfSaveOptions};
+        if find_system_pdf_font().is_none() {
+            return; // 无系统字体的环境跳过（overlay 需要可嵌入字体）
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "inkmark-pdf-overlay-test-{}-{}",
+            std::process::id(),
+            TMP_SEQ.fetch_add(1, AtomicOrdering::Relaxed)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let base = dir.join("base.pdf");
+        let out = dir.join("merged.pdf");
+        let mut doc = PdfDocument::new("base");
+        doc.with_pages(vec![
+            PdfPage::new(Mm(210.0), Mm(297.0), vec![]),
+            PdfPage::new(Mm(210.0), Mm(297.0), vec![]),
+        ]);
+        let base_bytes = doc.save(&PdfSaveOptions::default(), &mut Vec::new());
+        fs::write(&base, &base_bytes).unwrap();
+        let opts = PdfOptions {
+            header: Some("页眉 ${title}".into()),
+            footer: Some("${pageNo} / ${totalPages}".into()),
+            title: Some("测试标题".into()),
+            ..Default::default()
+        };
+        merge_pdf_overlay(
+            base.to_string_lossy().as_ref(),
+            out.to_string_lossy().as_ref(),
+            &opts,
+        )
+        .unwrap();
+        let merged = lopdf::Document::load(&out).unwrap();
+        assert_eq!(merged.get_pages().len(), 2);
+        let page1 = merged.get_pages()[&1];
+        let page2 = merged.get_pages()[&2];
+        let c1 = String::from_utf8_lossy(&merged.get_page_content(page1)).into_owned();
+        let c2 = String::from_utf8_lossy(&merged.get_page_content(page2)).into_owned();
+        assert!(c1.contains("/InkOverlay1 Do"), "{c1}");
+        assert!(c2.contains("/InkOverlay2 Do"), "{c2}");
+        assert!(fs::metadata(&out).unwrap().len() > base_bytes.len() as u64);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1755,9 +1819,7 @@ fn extract_upload_url(stdout: &str) -> Option<String> {
         {
             let rest = &line[idx..];
             let end = rest
-                .find(|c: char| {
-                    c.is_whitespace() || matches!(c, '"' | '\'' | ')' | ']' | '>' | '<' | '`')
-                })
+                .find(|c: char| c.is_whitespace() || "\"')]><`".contains(c))
                 .unwrap_or(rest.len());
             let url = rest[..end]
                 .trim_end_matches(|c: char| matches!(c, '.' | ',' | ';' | ':' | '!'))
@@ -2114,13 +2176,13 @@ fn search_in_folder(root: String, query: String) -> SearchResult {
 
 // ── 原生「导出 PDF」───────────────────────────────────────────────────────
 //
-// Typora 导出 PDF 用的是 Electron 的 webContents.printToPDF（Chromium 的打印引擎），
-// **不是**弹系统打印对话框让你自己选打印机。Tauri 只暴露了 `Webview::print()`（后者），
-// 所以这里用 `with_webview()` 拿平台句柄，直接调引擎自己的打印到 PDF：
-//   Windows：WebView2 的 ICoreWebView2_7::PrintToPdf（同一个 Chromium 引擎，与 Typora 等价）
-//   Linux  ：WebKitGTK 的 PrintOperation + 输出到文件（不弹 GTK 打印对话框）
-// 命令必须是 async：同步命令跑在主线程上，而 with_webview 要把闭包派发到主线程，
-// 在主线程上等回调会直接死锁。
+// Typora 导出 PDF 用 Electron 的 webContents.printToPDF（Chromium 打印引擎），不是系统打印对话框。
+// Tauri 只暴露 `Webview::print()`（弹对话框），所以这里用 `with_webview()` 拿平台句柄直接写文件：
+//   Windows：WebView2 ICoreWebView2_7::PrintToPdf；有页眉页脚时走 CDP Page.printToPDF 自定义模板
+//   Linux  ：WebKitGTK PrintOperation + GTK「Print to File」（output-uri + pdf，不弹 GTK 对话框）
+//   macOS  ：WKWebView.printOperationWithPrintInfo + NSPrintInfo(NSPrintSaveJob + savingURL)
+// Linux/macOS 没有 Chromium header/footerTemplate，页眉页脚用 printpdf+lopdf 叠 PDF overlay。
+// 命令必须是 async：同步命令跑在主线程上，而 with_webview 要把闭包派发到主线程，在主线程上等会死锁。
 
 /// PDF 导出选项（偏好设置 → 导出 → PDF）
 #[derive(serde::Deserialize, Default, Clone)]
@@ -2135,6 +2197,8 @@ pub struct PdfOptions {
     pub header: Option<String>,
     /// 页脚模板（同上）
     pub footer: Option<String>,
+    /// 文档标题（非 Windows overlay 展开 ${title} 用；Windows 用 document.title）
+    pub title: Option<String>,
 }
 
 #[tauri::command]
@@ -2149,13 +2213,8 @@ async fn export_pdf(
     print_to_pdf(&win, &path, options.unwrap_or_default())
 }
 
-/// 当前平台是否支持原生导出 PDF（不弹系统打印对话框）
-#[tauri::command]
-async fn pdf_export_native() -> bool {
-    cfg!(target_os = "windows")
-}
-
 /// 转义页眉/页脚模板里的文本（模板本身是我们生成的 HTML 片段）
+#[cfg(any(target_os = "windows", test))]
 fn pdf_escape_html(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -2172,6 +2231,7 @@ fn pdf_escape_html(s: &str) -> String {
 }
 
 /// 把 ${title} / ${pageNo} 等占位符换成 Chromium 页眉页脚模板认识的 class
+#[cfg(any(target_os = "windows", test))]
 fn pdf_placeholders_to_html(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -2203,6 +2263,7 @@ fn pdf_placeholders_to_html(text: &str) -> String {
 
 /// 组装 Chromium Page.printToPDF 的 headerTemplate / footerTemplate。
 /// 模板必须自带字体大小（不能继承页面 CSS）；空模板也返回一个空 div，避免 Chromium 回落到默认页眉页脚。
+#[cfg(any(target_os = "windows", test))]
 fn pdf_header_footer_template(text: &str) -> String {
     let body = pdf_placeholders_to_html(text.trim());
     format!(
@@ -2211,6 +2272,7 @@ fn pdf_header_footer_template(text: &str) -> String {
 }
 
 /// 原生 WebView2 PrintToPdf 回退用：不支持占位符模板，只保留静态文字（去掉占位符）
+#[cfg(any(target_os = "windows", test))]
 fn pdf_plain_header_footer(text: &str) -> String {
     let mut out = text.to_string();
     for token in [
@@ -2226,7 +2288,6 @@ fn pdf_plain_header_footer(text: &str) -> String {
 }
 
 /// 纸张尺寸（英寸，宽 × 高）
-#[cfg(target_os = "windows")]
 fn pdf_paper_inches(size: &str) -> (f64, f64) {
     match size {
         "A3" => (11.69, 16.54),
@@ -2459,14 +2520,619 @@ fn print_to_pdf(win: &tauri::WebviewWindow, path: &str, opts: PdfOptions) -> Res
     print_to_pdf_legacy(win, path, &opts, false)
 }
 
-// Linux：WebKitGTK 的打印到文件需要 gtk_print_settings_set_output_uri / _output_format，
-// 而 gtk 0.18 的安全绑定把这两个方法裁了（只有 PrintSettings::new()），
-// 要做得走 gtk-sys 的 unsafe FFI。我这边无法运行验证 Linux 的产出，所以先回退到系统打印对话框，
-// 不拿未验证的 FFI 冒充「原生」。Windows 路径（用户实际用的那个）是原生实现。
-// macOS：wry 提供 WKWebView 打印（系统打印对话框）；直接调 WebKit 导出 PDF 需要 ObjC FFI，先走对话框回退。
+// ── Linux / macOS 原生导出 PDF（无对话框）────────────────────────────────
+//
+// Linux：WebKitGTK 的 PrintOperation + GTK「Print to File」虚拟打印机（output-uri + pdf），
+// 走系统 GTK 打印后端直接写文件；需要 `gtk`/`webkit2gtk` 的 Linux 依赖。
+// macOS：WKWebView 的 printOperationWithPrintInfo + NSPrintInfo 的 NSPrintSaveJob，
+// 直接把打印任务保存为 PDF（不弹 NSPrintPanel）。
+// 两端的自定义页眉/页脚都用同一套 PDF overlay：printpdf 生成只含页眉页脚的 N 页 PDF
+// （Page.printToPDF 的 header/footerTemplate 只有 Chromium 有，WebKit 没有），
+// 再用 lopdf 把 overlay 作为 Form XObject 叠到每一页上。
+
+/// 当前 UTC 日期 YYYY-MM-DD（页眉/页脚 ${date} 占位符）
+fn pdf_date_string() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let days = secs.div_euclid(86400);
+    // Howard Hinnant civil_from_days
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let y = y + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+fn pdf_expand_placeholders(
+    text: &str,
+    page_no: usize,
+    total: usize,
+    title: &str,
+    date: &str,
+) -> String {
+    text.replace("${title}", title)
+        .replace("${pageNo}", &page_no.to_string())
+        .replace("${totalPages}", &total.to_string())
+        .replace("${date}", date)
+        .replace("${url}", "")
+        .replace('\r', "")
+        .replace('\n', " ")
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn print_to_pdf(win: &tauri::WebviewWindow, _path: &str, _opts: PdfOptions) -> Result<(), String> {
-    win.print().map_err(|e| e.to_string())
+fn pdf_font_candidate_paths() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut add = |p: &str| {
+        let path = PathBuf::from(p);
+        if path.is_file() && !out.contains(&path) {
+            out.push(path);
+        }
+    };
+    #[cfg(target_os = "linux")]
+    for p in [
+        "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+        "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+        "/usr/share/fonts/truetype/arphic/uming.ttc",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ] {
+        add(p);
+    }
+    #[cfg(target_os = "macos")]
+    for p in [
+        "/System/Library/Fonts/PingFang.ttc",
+        "/System/Library/Fonts/STHeiti Medium.ttc",
+        "/System/Library/Fonts/STHeiti Light.ttc",
+        "/System/Library/Fonts/Hiragino Sans GB.ttc",
+        "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+        "/System/Library/Fonts/Supplemental/Songti.ttc",
+        "/Library/Fonts/Arial Unicode.ttf",
+    ] {
+        add(p);
+    }
+    out
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn find_system_pdf_font() -> Option<PathBuf> {
+    static FOUND: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    FOUND
+        .get_or_init(|| {
+            let direct = pdf_font_candidate_paths();
+            if let Some(p) = direct.first() {
+                return Some(p.clone());
+            }
+            // 兜底：递归找常见字体目录里的第一个 ttf/ttc/otf，优先文件名像中文字体的
+            let mut dirs: Vec<PathBuf> = Vec::new();
+            #[cfg(target_os = "linux")]
+            {
+                dirs.push(PathBuf::from("/usr/share/fonts"));
+                dirs.push(PathBuf::from("/usr/local/share/fonts"));
+                if let Some(home) = std::env::var_os("HOME") {
+                    dirs.push(PathBuf::from(&home).join(".fonts"));
+                    dirs.push(PathBuf::from(&home).join(".local/share/fonts"));
+                }
+            }
+            #[cfg(target_os = "macos")]
+            {
+                dirs.push(PathBuf::from("/System/Library/Fonts"));
+                dirs.push(PathBuf::from("/Library/Fonts"));
+            }
+            let mut files = Vec::new();
+            fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+                if depth > 4 || out.len() > 2000 {
+                    return;
+                }
+                let Ok(rd) = fs::read_dir(dir) else { return };
+                for entry in rd.flatten() {
+                    let p = entry.path();
+                    if p.is_dir() {
+                        walk(&p, depth + 1, out);
+                    } else if p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                        matches!(e.to_ascii_lowercase().as_str(), "ttf" | "ttc" | "otf")
+                    }) {
+                        out.push(p);
+                    }
+                }
+            }
+            for d in &dirs {
+                walk(d, 0, &mut files);
+            }
+            files.sort_by_key(|p| {
+                let name = p
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_lowercase();
+                let rank = if [
+                    "cjk", "wqy", "pingfang", "heiti", "song", "arialuni", "noto", "unifont",
+                ]
+                .iter()
+                .any(|k| name.contains(k))
+                {
+                    0
+                } else {
+                    1
+                };
+                (rank, p.clone())
+            });
+            files.into_iter().next()
+        })
+        .clone()
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn pdf_overlay_approx_width(text: &str, size: f32) -> f32 {
+    text.chars()
+        .map(|c| {
+            if c.is_ascii() {
+                if c == ' ' {
+                    0.28
+                } else {
+                    0.56
+                }
+            } else {
+                1.0
+            }
+        })
+        .sum::<f32>()
+        * size
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn build_pdf_overlay_bytes(
+    page_count: usize,
+    page_w_pt: f32,
+    page_h_pt: f32,
+    header_tpl: &str,
+    footer_tpl: &str,
+    title: &str,
+) -> Result<Vec<u8>, String> {
+    use printpdf::{
+        Color, Mm, Op, ParsedFont, PdfDocument, PdfFontHandle, PdfPage, PdfSaveOptions, Point, Pt,
+        Rgb, TextItem,
+    };
+    let font_path =
+        find_system_pdf_font().ok_or_else(|| "未找到可用于 PDF 页眉页脚的系统字体".to_string())?;
+    let font_bytes = fs::read(&font_path)
+        .map_err(|e| format!("读取 PDF 页眉字体失败 {}: {e}", font_path.display()))?;
+    let mut warns = Vec::new();
+    let parsed = ParsedFont::from_bytes(&font_bytes, 0, &mut warns)
+        .ok_or_else(|| format!("解析 PDF 页眉字体失败 {}", font_path.display()))?;
+    let date = pdf_date_string();
+    let mut doc = PdfDocument::new("inkmark header/footer overlay");
+    let font_id = doc.add_font(&parsed);
+    let w_mm = page_w_pt / 72.0 * 25.4;
+    let h_mm = page_h_pt / 72.0 * 25.4;
+    let size = 8.0_f32;
+    let mut pages = Vec::with_capacity(page_count);
+    for p in 1..=page_count {
+        let mut ops = Vec::new();
+        let header = pdf_expand_placeholders(header_tpl, p, page_count, title, &date);
+        let footer = pdf_expand_placeholders(footer_tpl, p, page_count, title, &date);
+        let mut add_line = |text: &str, baseline_y: f32| {
+            if text.trim().is_empty() {
+                return;
+            }
+            let x = ((page_w_pt - pdf_overlay_approx_width(text, size)) / 2.0).max(10.0);
+            ops.push(Op::StartTextSection);
+            ops.push(Op::SetTextCursor {
+                pos: Point::new(Mm(x / 72.0 * 25.4), Mm(baseline_y / 72.0 * 25.4)),
+            });
+            ops.push(Op::SetFont {
+                font: PdfFontHandle::External(font_id.clone()),
+                size: Pt(size),
+            });
+            ops.push(Op::SetLineHeight { lh: Pt(size) });
+            ops.push(Op::SetFillColor {
+                col: Color::Rgb(Rgb {
+                    r: 0.42,
+                    g: 0.45,
+                    b: 0.5,
+                    icc_profile: None,
+                }),
+            });
+            ops.push(Op::ShowText {
+                items: vec![TextItem::Text(text.to_string())],
+            });
+            ops.push(Op::EndTextSection);
+        };
+        // 页眉基线离顶 26pt（约 9.2mm）；页脚基线离底 16pt（约 5.6mm）
+        add_line(&header, page_h_pt - 26.0);
+        add_line(&footer, 16.0);
+        pages.push(PdfPage::new(Mm(w_mm), Mm(h_mm), ops));
+    }
+    doc.with_pages(pages);
+    Ok(doc.save(&PdfSaveOptions::default(), &mut Vec::new()))
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn import_pdf_object(
+    obj: &lopdf::Object,
+    overlay: &lopdf::Document,
+    base: &mut lopdf::Document,
+    map: &mut std::collections::HashMap<lopdf::ObjectId, lopdf::ObjectId>,
+) -> lopdf::Object {
+    use lopdf::{Dictionary, Object, Stream};
+    match obj {
+        Object::Reference(old) => {
+            let new_id = if let Some(id) = map.get(old) {
+                *id
+            } else {
+                let id = base.add_object(Object::Null);
+                map.insert(*old, id);
+                let imported = overlay
+                    .get_object(*old)
+                    .map(|o| import_pdf_object(o, overlay, base, map))
+                    .unwrap_or(Object::Null);
+                base.objects.insert(id, imported);
+                id
+            };
+            Object::Reference(new_id)
+        }
+        Object::Array(arr) => Object::Array(
+            arr.iter()
+                .map(|x| import_pdf_object(x, overlay, base, map))
+                .collect(),
+        ),
+        Object::Dictionary(dict) => {
+            let mut d = Dictionary::new();
+            for (k, v) in dict.iter() {
+                d.set(k.clone(), import_pdf_object(v, overlay, base, map));
+            }
+            Object::Dictionary(d)
+        }
+        Object::Stream(stream) => {
+            let mut d = Dictionary::new();
+            for (k, v) in stream.dict.iter() {
+                d.set(k.clone(), import_pdf_object(v, overlay, base, map));
+            }
+            Object::Stream(Stream::new(d, stream.content.clone()))
+        }
+        other => other.clone(),
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn merge_pdf_overlay(base_path: &str, out_path: &str, opts: &PdfOptions) -> Result<(), String> {
+    use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
+    let mut base =
+        Document::load(base_path).map_err(|e| format!("读取 WebKit 导出的 PDF 失败: {e}"))?;
+    let base_pages: Vec<ObjectId> = base.get_pages().into_values().collect();
+    if base_pages.is_empty() {
+        return Err("PDF 没有页面".into());
+    }
+    let (mut w_in, mut h_in) = pdf_paper_inches(opts.page_size.as_deref().unwrap_or("A4"));
+    if opts.landscape.unwrap_or(false) {
+        std::mem::swap(&mut w_in, &mut h_in);
+    }
+    let page_w = (w_in * 72.0) as f32;
+    let page_h = (h_in * 72.0) as f32;
+    let header = opts.header.as_deref().unwrap_or("");
+    let footer = opts.footer.as_deref().unwrap_or("");
+    let title = opts.title.as_deref().unwrap_or("");
+    let overlay_bytes =
+        build_pdf_overlay_bytes(base_pages.len(), page_w, page_h, header, footer, title)?;
+    let overlay = Document::load_mem(&overlay_bytes)
+        .map_err(|e| format!("读取页眉页脚 overlay 失败: {e}"))?;
+    let overlay_pages: Vec<ObjectId> = overlay.get_pages().into_values().collect();
+    if overlay_pages.len() != base_pages.len() {
+        return Err(format!(
+            "页眉页脚 overlay 页数不匹配（{} != {}）",
+            overlay_pages.len(),
+            base_pages.len()
+        ));
+    }
+    let mut map = std::collections::HashMap::new();
+    for (i, (bp, op)) in base_pages.iter().zip(overlay_pages.iter()).enumerate() {
+        let overlay_page = overlay
+            .get_dictionary(*op)
+            .map_err(|e| format!("读取 overlay 页面失败: {e}"))?;
+        let content = overlay.get_page_content(*op);
+        let media_box = overlay_page.get(b"MediaBox").cloned().unwrap_or_else(|_| {
+            Object::Array(vec![
+                0.into(),
+                0.into(),
+                (page_w as f64).into(),
+                (page_h as f64).into(),
+            ])
+        });
+        let media_box = import_pdf_object(&media_box, &overlay, &mut base, &mut map);
+        let resources = overlay_page
+            .get(b"Resources")
+            .cloned()
+            .unwrap_or_else(|_| Object::Dictionary(Dictionary::new()));
+        let resources = import_pdf_object(&resources, &overlay, &mut base, &mut map);
+        let mut form_dict = Dictionary::new();
+        form_dict.set("Type", Object::Name(b"XObject".to_vec()));
+        form_dict.set("Subtype", Object::Name(b"Form".to_vec()));
+        form_dict.set("BBox", media_box);
+        form_dict.set("Resources", resources);
+        let form_id = base.add_object(Object::Stream(Stream::new(form_dict, content)));
+
+        let mut res_dict = Dictionary::new();
+        let (direct, ids) = base
+            .get_page_resources(*bp)
+            .map_err(|e| format!("读取页面资源失败: {e}"))?;
+        if let Some(d) = direct {
+            res_dict = d.clone();
+        } else if let Some(id) = ids.first() {
+            res_dict = base
+                .get_dictionary(*id)
+                .map_err(|e| format!("读取页面资源对象失败: {e}"))?
+                .clone();
+        }
+        let mut xdict = match res_dict.get(b"XObject") {
+            Ok(Object::Dictionary(d)) => d.clone(),
+            Ok(Object::Reference(id)) => base.get_dictionary(*id).cloned().unwrap_or_default(),
+            _ => Dictionary::new(),
+        };
+        let name = format!("InkOverlay{}", i + 1);
+        xdict.set(name.as_str(), Object::Reference(form_id));
+        res_dict.set("XObject", Object::Dictionary(xdict));
+        base.get_object_mut(*bp)
+            .map_err(|e| format!("读取页面对象失败: {e}"))?
+            .as_dict_mut()
+            .map_err(|e| format!("页面不是字典: {e}"))?
+            .set("Resources", Object::Dictionary(res_dict));
+        base.add_page_contents(*bp, format!("q /{name} Do Q").into_bytes())
+            .map_err(|e| format!("追加页眉页脚内容失败: {e}"))?;
+    }
+    let tmp = format!(
+        "{out_path}.{}.{}.inkmark-pdf-tmp",
+        std::process::id(),
+        TMP_SEQ.fetch_add(1, AtomicOrdering::Relaxed)
+    );
+    let res: Result<(), String> = base
+        .save(&tmp)
+        .map(|_| ())
+        .map_err(|e| format!("写入合并后的 PDF 失败: {e}"));
+    if let Err(e) = res {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    fs::rename(&tmp, out_path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("保存 PDF 失败 {out_path}: {e}")
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn run_webkitgtk_print_to_pdf(
+    win: &tauri::WebviewWindow,
+    path: String,
+    opts: PdfOptions,
+) -> Result<(), String> {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use webkit2gtk::{PrintOperation, PrintOperationExt};
+
+    let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
+    let page_size = opts.page_size.clone().unwrap_or_else(|| "A4".to_string());
+    let landscape = opts.landscape.unwrap_or(false);
+    let margin_mm = opts.margin_mm.unwrap_or(18.0).clamp(0.0, 50.0);
+    let path_for_closure = path.clone();
+    win.with_webview(move |platform| {
+        let result = (|| -> Result<(), String> {
+            let webview = platform.inner();
+            let abs = std::path::absolute(&path_for_closure)
+                .map_err(|e| format!("解析 PDF 输出路径失败: {e}"))?;
+            let uri = gtk::glib::filename_to_uri(&abs, None)
+                .map_err(|e| format!("转换 PDF 输出 URI 失败: {e}"))?;
+            let (w_in, h_in) = pdf_paper_inches(&page_size);
+            let paper =
+                gtk::PaperSize::new_custom("inkmark-paper", "inkmark", w_in, h_in, gtk::Unit::Inch);
+            let orientation = if landscape {
+                gtk::PageOrientation::Landscape
+            } else {
+                gtk::PageOrientation::Portrait
+            };
+            let settings = gtk::PrintSettings::new();
+            // GTK 的虚拟文件打印机名字随 locale 翻译；用 gettext 取当前语言下的名字
+            let printer = gtk::glib::dgettext(Some("gtk30"), "Print to File");
+            settings.set_printer(printer.as_str());
+            settings.set(gtk::PRINT_SETTINGS_OUTPUT_URI.as_str(), Some(uri.as_str()));
+            settings.set(gtk::PRINT_SETTINGS_OUTPUT_FILE_FORMAT.as_str(), Some("pdf"));
+            settings.set_paper_size(&paper);
+            settings.set_orientation(orientation);
+
+            let setup = gtk::PageSetup::new();
+            setup.set_paper_size(&paper);
+            setup.set_orientation(orientation);
+            setup.set_top_margin(margin_mm, gtk::Unit::Mm);
+            setup.set_bottom_margin(margin_mm, gtk::Unit::Mm);
+            setup.set_left_margin(margin_mm, gtk::Unit::Mm);
+            setup.set_right_margin(margin_mm, gtk::Unit::Mm);
+
+            let op = PrintOperation::new(&webview);
+            op.set_print_settings(&settings);
+            op.set_page_setup(&setup);
+            let failure: Rc<RefCell<Option<String>>> = Rc::default();
+            let f = Rc::clone(&failure);
+            op.connect_failed(move |_, err| {
+                f.borrow_mut()
+                    .get_or_insert_with(|| format!("WebKitGTK 打印到 PDF 失败: {}", err.message()));
+            });
+            let done = tx.clone();
+            let holder: Rc<RefCell<Option<PrintOperation>>> = Rc::new(RefCell::new(Some(op)));
+            let h = Rc::clone(&holder);
+            let f2 = Rc::clone(&failure);
+            if let Some(op) = holder.borrow().as_ref() {
+                op.connect_finished(move |_| {
+                    let result = match f2.borrow_mut().take() {
+                        Some(e) => Err(e),
+                        None => Ok(()),
+                    };
+                    let _ = done.send(result);
+                    // 回调结束后释放 PrintOperation 引用（GObject 在 signal 期间有自引用）
+                    let h2 = Rc::clone(&h);
+                    gtk::glib::idle_add_local_once(move || {
+                        *h2.borrow_mut() = None;
+                    });
+                });
+            }
+            if let Some(op) = holder.borrow().as_ref() {
+                op.print();
+            } else {
+                return Err("创建 WebKitGTK 打印任务失败".into());
+            }
+            Ok(())
+        })();
+        if let Err(e) = result {
+            let _ = tx.send(Err(e));
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    rx.recv_timeout(std::time::Duration::from_secs(120))
+        .map_err(|_| "导出 PDF 超时（120s）".to_string())??;
+    let meta = fs::metadata(&path).map_err(|e| format!("PDF 没有生成: {e}"))?;
+    if meta.len() == 0 {
+        return Err("导出的 PDF 是空文件".to_string());
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn print_to_pdf(win: &tauri::WebviewWindow, path: &str, opts: PdfOptions) -> Result<(), String> {
+    let has_hf = opts.header.as_deref().is_some_and(|s| !s.trim().is_empty())
+        || opts.footer.as_deref().is_some_and(|s| !s.trim().is_empty());
+    if !has_hf {
+        return run_webkitgtk_print_to_pdf(win, path.to_string(), opts);
+    }
+    let base = std::env::temp_dir().join(format!(
+        "inkmark-pdf-base-{}-{}.pdf",
+        std::process::id(),
+        TMP_SEQ.fetch_add(1, AtomicOrdering::Relaxed)
+    ));
+    let base_text = base.to_string_lossy().into_owned();
+    let result = (|| -> Result<(), String> {
+        let _ = fs::remove_file(&base);
+        run_webkitgtk_print_to_pdf(win, base_text.clone(), opts.clone())?;
+        merge_pdf_overlay(&base_text, path, &opts)
+    })();
+    let _ = fs::remove_file(&base);
+    result
+}
+
+#[cfg(target_os = "macos")]
+fn run_wkwebview_print_to_pdf(
+    win: &tauri::WebviewWindow,
+    path: String,
+    opts: PdfOptions,
+) -> Result<(), String> {
+    use objc2::rc::Retained;
+    use objc2::runtime::ProtocolObject;
+    use objc2_app_kit::{
+        NSPaperOrientation, NSPrintInfo, NSPrintJobSavingURL, NSPrintOperation, NSPrintSaveJob,
+    };
+    use objc2_foundation::{NSMutableDictionary, NSString, NSURL};
+    use objc2_web_kit::WKWebView;
+
+    let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
+    let page_size = opts.page_size.clone().unwrap_or_else(|| "A4".to_string());
+    let landscape = opts.landscape.unwrap_or(false);
+    let margin_mm = opts.margin_mm.unwrap_or(18.0).clamp(0.0, 50.0);
+    win.with_webview(move |platform| {
+        let result = (|| -> Result<(), String> {
+            let ptr = platform.inner();
+            if ptr.is_null() {
+                return Err("WKWebView 句柄为空".into());
+            }
+            let webview: &WKWebView = unsafe { &*(ptr as *const WKWebView) };
+            let info = NSPrintInfo::new();
+            info.setUpPrintOperationDefaultValues();
+            unsafe {
+                info.setJobDisposition(NSPrintSaveJob);
+            }
+            let (w_in, h_in) = pdf_paper_inches(&page_size);
+            let margin_pt = margin_mm / 25.4 * 72.0;
+            info.setLeftMargin(margin_pt);
+            info.setRightMargin(margin_pt);
+            info.setTopMargin(margin_pt);
+            info.setBottomMargin(margin_pt);
+            let orientation = if landscape {
+                NSPaperOrientation::Landscape
+            } else {
+                NSPaperOrientation::Portrait
+            };
+            info.setOrientation(orientation);
+            // NSSize: paper size in points; orientation rotates the imageable area.
+            info.setPaperSize(objc2_foundation::NSSize {
+                width: w_in * 72.0,
+                height: h_in * 72.0,
+            });
+            let url = NSURL::fileURLWithPath(&NSString::from_str(&path));
+            let dict: Retained<NSMutableDictionary<_, _>> = unsafe { info.dictionary() };
+            let key: &ProtocolObject<dyn objc2_foundation::NSCopying> =
+                unsafe { ProtocolObject::from_ref(NSPrintJobSavingURL) };
+            unsafe {
+                dict.setObject_forKey(url.as_ref(), key);
+            }
+            let op: Retained<NSPrintOperation> =
+                unsafe { webview.printOperationWithPrintInfo(&info) };
+            op.setShowsPrintPanel(false);
+            op.setShowsProgressPanel(false);
+            op.setCanSpawnSeparateThread(false);
+            let ok = op.runOperation();
+            if ok {
+                Ok(())
+            } else {
+                Err("macOS 打印到 PDF 失败（NSPrintOperation 返回 false）".into())
+            }
+        })();
+        let _ = tx.send(result);
+    })
+    .map_err(|e| e.to_string())?;
+    rx.recv_timeout(std::time::Duration::from_secs(120))
+        .map_err(|_| "导出 PDF 超时（120s）".to_string())??;
+    let meta = fs::metadata(&path).map_err(|e| format!("PDF 没有生成: {e}"))?;
+    if meta.len() == 0 {
+        return Err("导出的 PDF 是空文件".to_string());
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn print_to_pdf(win: &tauri::WebviewWindow, path: &str, opts: PdfOptions) -> Result<(), String> {
+    let has_hf = opts.header.as_deref().is_some_and(|s| !s.trim().is_empty())
+        || opts.footer.as_deref().is_some_and(|s| !s.trim().is_empty());
+    if !has_hf {
+        return run_wkwebview_print_to_pdf(win, path.to_string(), opts);
+    }
+    let base = std::env::temp_dir().join(format!(
+        "inkmark-pdf-base-{}-{}.pdf",
+        std::process::id(),
+        TMP_SEQ.fetch_add(1, AtomicOrdering::Relaxed)
+    ));
+    let base_text = base.to_string_lossy().into_owned();
+    let result = (|| -> Result<(), String> {
+        let _ = fs::remove_file(&base);
+        run_wkwebview_print_to_pdf(win, base_text.clone(), opts.clone())?;
+        merge_pdf_overlay(&base_text, path, &opts)
+    })();
+    let _ = fs::remove_file(&base);
+    result
+}
+
+#[tauri::command]
+async fn pdf_export_native() -> bool {
+    cfg!(any(
+        target_os = "windows",
+        target_os = "linux",
+        target_os = "macos"
+    ))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

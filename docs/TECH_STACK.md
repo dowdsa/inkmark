@@ -142,6 +142,14 @@ read_dir_tree(root) -> FileNode[]        // 二期文件树
 - 内联 KaTeX CSS（`katex/dist/katex.css?inline`）做成单文件；字体文件不在旁边会回退系统字体（MarkText 同样限制）。
 - 思路来源：MarkText `muya/lib/utils/exportHtml.js`（它 markdown→marked 重渲一遍再渲图，我们只做后半段）。
 
+### 3.5.2 原生导出 PDF（三平台无对话框）
+
+- Windows：WebView2 `ICoreWebView2_7::PrintToPdf`（无页眉页脚）；有页眉页脚时用 CDP `Page.printToPDF` 的 `headerTemplate/footerTemplate`，失败回退原生默认页眉页脚。
+- Linux：WebKitGTK `PrintOperation` + GTK「Print to File」虚拟打印机（`gtk::PrintSettings` 的 `output-uri`/`output-file-format=pdf`、`gtk::PaperSize::new_custom`、PageSetup 毫米边距），`print()` 异步执行到临时文件。
+- macOS：`WKWebView.printOperationWithPrintInfo` + `NSPrintInfo`（`NSPrintSaveJob` + `NSPrintJobSavingURL`，关掉打印/进度面板后 `runOperation` 直接存 PDF）。
+- Linux/macOS 页眉页脚：WebKit 无 Chromium 模板能力，用 `printpdf`（`text_layout` 子集化嵌入系统 CJK 字体）生成 N 页 overlay，`lopdf` 把每页作为 Form XObject 叠到每页内容上（`merge_pdf_overlay`）。
+- 依赖仅在 Linux/macOS target 下引入（`gtk`/`webkit2gtk` + `printpdf`/`lopdf`；macOS 另加 `objc2*`），许可检查均通过。
+
 ### 3.5.2 外部改动监听（Rust `notify`）
 
 - MarkText 用 chokidar 常驻监听；Tauri 里的对应物是 Rust 的 `notify`（代码不能直接搬，方案照它的来）。
