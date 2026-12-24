@@ -28,11 +28,11 @@ export const FAQ_ITEMS: { question: string; answer: string }[] = [
   {
     question: '安装包多大？支持哪些 Markdown 语法？',
     answer:
-      'Windows 安装包约 5–6 MiB，macOS DMG 约 6 MiB，Linux 提供 AppImage（约 82 MiB）和 deb（约 7 MiB），以下载区展示的实际大小为准。支持所见即所得与源码模式、表格、任务列表、行内公式（KaTeX）、mermaid / flow / sequence 图表，以及 HTML / PDF / 图片 / Word / LaTeX / EPUB 等导入导出（部分格式依赖 Pandoc）。',
+      'Windows 安装包约 5–6 MiB，macOS DMG 约 7 MiB，Linux 提供 AppImage（约 82 MiB）和 deb（约 7 MiB），以下载区展示的实际大小为准。支持所见即所得与源码模式、表格、任务列表、行内公式（KaTeX）、mermaid / flow / sequence 图表，以及 HTML / PDF / 图片 / Word / LaTeX / EPUB 等导入导出（部分格式依赖 Pandoc）。',
   },
   {
     question: 'inkmark 有哪些好用的编辑与界面特性？',
     answer:
-      '支持多标签页、文件树（文件夹闭合/打开图标）、可折叠大纲与点击跳转、查找替换与文件夹全文搜索、状态栏字数统计和 LF/CRLF 换行符切换、本地图片显示、专注/打字机模式，以及可跟随浅色/深色主题的界面与代码高亮。',
+      '支持自绘标题栏、浅蓝灰画布与白色圆角卡片界面，多标签页、文件树、可折叠大纲与点击跳转、查找替换与文件夹全文搜索、状态栏字数统计 / LF-CRLF / 字符集切换 / 当前文件目录、本地图片显示、专注与打字机模式、浅色/深色主题。偏好设置提供语言切换（跟随系统 / 中文 / English）、版本历史恢复、语法标记提示、格式条、斜杠菜单、表情补全与图片上传命令；应用内更新会下载并校验安装包，Windows 与 AppImage 可重启更新。',
   },
 ]

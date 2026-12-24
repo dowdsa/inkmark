@@ -7,20 +7,22 @@
 ## 功能
 
 - 所见即所得编辑 + 源码模式（Ctrl+/ 切换，光标位置互相同步）
-- 系统原生标题栏 + 原生菜单栏（文件/编辑/段落/格式/视图/主题/帮助，加速键归 OS）
+- 自绘标题栏、浅蓝灰画布、白色圆角正文卡片与胶囊标签；菜单（文件/编辑/段落/格式/视图/主题/帮助）支持主题与界面语言切换
 - 多标签页（新建/打开/快速打开都在新标签，脏标签 ● 标记，关闭逐个确认）
 - 快速打开 Ctrl+P（模糊匹配当前文件夹的 Markdown 文件）
 - 侧栏：文件树（懒加载/自然排序/右键重命名/删除到回收站/拖拽移动；条目 14px）、大纲；未打开文件夹时文件栏提供「打开文件夹…」入口，空栏目不显示占位提示；打开文件夹后文件列上方内嵌「搜索当前文件夹」输入框（结果点击定位）；底部不再有 footer / 新建 + 按钮，滚动条缩窄且无上下箭头
 - YAML front matter：文件开头 `---` 元数据块渲染为 `pre.md-meta-block`（title/tags 等可读，大纲不混入元数据），保存原样写回
 - 查找替换（文档内面板 + 正则/大小写/整词）
+- 偏好设置：语言切换（跟随系统 / 简体中文 / English）、版本历史恢复、语法标记提示、选中格式条、斜杠菜单、表情自动补全、复制为 Markdown 源码、自动链接、严格 / 保留单换行、图片上传命令与 PicGo 预设
 - 主题：内置浅色 / 深色（自写）+ 用户主题（菜单「主题 → 打开主题文件夹」丢 .css 进去）
 - 专注模式（F8）、打字机模式（F9）、缩放（Ctrl+=/-/0）
 - Markdown 扩展语法开关（偏好设置）：高亮 `==x==`、下标 `~x~`、上标 `^x^`、内联公式（KaTeX）、
   图表（mermaid / flow / sequence 代码块，用 npm 的 mermaid / flowchart.js / js-sequence-diagrams）
-- 导出：HTML（含/不含样式，**公式与图表已渲染进去**）、PDF（原生打印引擎）、图片 PNG、
+- 导出：HTML（含/不含样式，**公式与图表已渲染进去**）、PDF（三平台原生引擎，支持自定义页眉 / 页脚占位符）、图片 PNG、
   Word/EPUB/LaTeX（走系统 Pandoc）
 - 导入：Word (.docx) / LaTeX / HTML / EPUB → markdown（Pandoc），Typora 同款
-- 外部改动实时监听（Rust notify）：别的程序改了当前文件会立刻发现，本地干净就自动跟进、有改动就弹冲突
+- 应用内检查更新：弹窗内下载进度条，强制 HTTPS + MD5 + 大小校验；Windows / AppImage 支持重启更新，Linux deb / macOS 打开安装包
+- 外部改动实时监听（Rust notify）：延迟比对 mtime，别的程序改了当前文件会立刻发现，本地干净就自动跟进、有改动就弹冲突
 - 粘贴图片落盘 `./assets/` 并插相对路径；「优先使用相对路径」偏好
 - 崩溃恢复（快照）、外部修改检测、自动保存（可配间隔）
 - 状态栏字数统计（含「选中部分」）、LF / CRLF 换行符切换、字符集切换（UTF-8 / UTF-8 BOM / GB18030），以及当前文件路径（目录 + 文件名，点击目录位置在文件管理器中打开）
@@ -49,7 +51,7 @@ npm run probe              # 无头 Chromium 里的界面行为自查（条数�
 npm test                   # 解析层单测（node 内置 runner，零依赖）
 npm run license:check      # 许可红线：依赖许可 + 专有资源路径 + 版权文本
 npx tsc --noEmit           # 前端类型检查
-cd src-tauri && cargo test # 23 个在跑的 Rust 单测
+cd src-tauri && cargo test # 33 个在跑的 Rust 单测
 npm run build:win          # 交叉编译 Windows 三架构安装包（x64/ARM64/x86）→ 自动投递到 G:\
 npm run build:win:x64      # 只构建 x64
 npm run build:win:arm64    # 只构建 ARM64

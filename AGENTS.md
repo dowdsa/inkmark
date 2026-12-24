@@ -9,7 +9,7 @@
 对标 Typora 的自用桌面 Markdown 编辑器（WYSIWYG）。目标：编辑体验与 Typora 一致，中文 IME 与大文档性能超过 Typora。
 个人自用、无云端、无协作。**当前处于「功能补齐完成（含多标签页/快速打开/扩展语法/图表围栏/Pandoc 导入导出/官网/检查更新）+ 界面按参考界面重做（自绘标题栏/画布卡片/胶囊标签），待人工验收」状态**（2026-12-24）。
 
-- 版本 0.1.4；窗口 1200×800；identifier `com.lianhaoxiong.inkmark`
+- 版本 0.2.0；窗口 1200×800；identifier `com.lianhaoxiong.inkmark`
 - **项目以闭源形式公开提供，保留所有权利**；仓库里没有 LICENSE 文件
 - 远程：`git@gitee.com:lian-haoxiong/inkmark.git`（main）
 
@@ -212,7 +212,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     - Linux/macOS 页眉页脚：WebKit 没有 Chromium header/footerTemplate，统一用 `printpdf`(text_layout) 生成 N 页 overlay（系统字体找 CJK 字体，`${pageNo}` 展开），再用 `lopdf` 把每页做成 Form XObject 叠到 WebKit 输出的每页上（`merge_pdf_overlay`，`title` 由前端传入）。
   - 原「外观（主题网格）」分类按用户要求（除外观）移除；主题切换仍在「主题」菜单。
 - **弹窗（2026-12-24）**：菜单「帮助」只有 快捷键 / 关于… / 检查更新…（**「许可与出处」已取消**）；
-  关于面板 `.about-panel` 居中布局（图标 84px、名称、标语、**一行元信息 `.about-meta-row`：平台（当前系统：Rust `system_info` 命令 → `std::env::consts::OS/ARCH`，显示如 `Windows · x64`；拿不到退回 UA 判断）+ 版本胶囊 `.about-version`（`版本 0.1.4`，恢复之前胶囊样式）**，
+  关于面板 `.about-panel` 居中布局（图标 84px、名称、标语、**一行元信息 `.about-meta-row`：平台（当前系统：Rust `system_info` 命令 → `std::env::consts::OS/ARCH`，显示如 `Windows · x64`；拿不到退回 UA 判断）+ 版本胶囊 `.about-version`（`版本 0.2.0`，恢复之前胶囊样式）**，
   底部 `© 2026 inkmark`；**已去掉 许可/框架/编辑器 行和「界面与主题为自写…」说明行**），弹窗用 `.panel-modal.panel-modal-about`（宽 440px）；
   「已是最新版本」右下角 `update-toast` 3 秒自动消失（`useEffect` 里 `setTimeout(setUpdateStatus('idle'), 3000)`，仍可点击立即关闭）
 - **启动性能（2026-12-24）**：
@@ -469,7 +469,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 
 39. **字数统计面板**：点右下角「N 词」展开，点击空白处或按 Esc 自动收起（判断 `wordCountRef`/`panelRef`，避免点按钮自己先被 document mousedown 关掉）；右下角字数按钮旁新增换行符切换按钮（Unix 换行符 LF / Windows 换行符 CRLF，文案同 Typora Menu.json），不在字数弹窗里；两个按钮间距 10px，悬浮提示用 `data-tip` 自定义向上弹出（不依赖原生 title 的下方气泡）。内部编辑器始终用 LF，读入时 `detectLineEnding` 记住原文件行尾并 `normalizeLineEndings`，保存/另存时 `applyLineEnding` 转换后写盘；切换行尾算脏（`savedLineEnding` 不同），多标签 stash 与崩溃快照都记录 `lineEnding`/`savedLineEnding`。
 
-40. **检查更新**：当前 `site/public/latest.json` 是 `0.1.4`，与桌面端版本一致，所以手动检查只会提示「已是最新版本（0.1.4）」，这是正常结果而非功能失效；真出新版时把清单版本/notes/url/downloads 改高即可弹更新弹窗。`checkUpdate` 现在不再把请求失败或格式错误静默吞成「已是最新」：Rust 报错/形状不对会走 errorbar；请求带时间戳绕过缓存；`showError` 对 Error 取 message 去掉 `Error: ` 前缀。
+40. **检查更新**：当前 `site/public/latest.json` 是 `0.2.0`，与桌面端版本一致，所以手动检查只会提示「已是最新版本（0.2.0）」，这是正常结果而非功能失效；真出新版时把清单版本/notes/url/downloads 改高即可弹更新弹窗。`checkUpdate` 现在不再把请求失败或格式错误静默吞成「已是最新」：Rust 报错/形状不对会走 errorbar；请求带时间戳绕过缓存；`showError` 对 Error 取 message 去掉 `Error: ` 前缀。
     弹窗在 `src/UpdateDialog.tsx`（CSS 在 App.css「更新弹窗」段）：显示新/当前版本与分组更新日志（notes 按 `## 标题` 分组、`- ` 条目成列表，无 notes 显示空状态）；宽 `min(520px, 100%)`、高 `min(680px, 100dvh - 48px)`，只有日志区滚动、标题和按钮固定；初始焦点在关闭按钮、Esc 关闭、Tab 循环。
     **应用内更新（2026-12-25；审计后更新）**：按钮为「下次提醒 / 立即更新」；弹窗清单入口必须在 `downloads` 里提供 `https://` url + 32 位 `md5` + 正数 `size`（前端 `isUpdateDownload` 与 Rust `parse_update_info`/`validate_update_download` 双重校验；缺字段/非 HTTPS 直接拒绝）。`download_update` 用 ureq 下到 `app_config_dir/updates/<fileName>` 的唯一 `<pid>.<seq>.part`，下载完成强制校验大小与 MD5 后原子改名（失败清 part），缓存命中也重新校验；按 80ms 节流 emit `inkmark://update-progress`。下载中弹窗禁止关闭/遮罩/Esc，并用 ref 防止并发重复下载；`doCheckUpdate` 在下载中不重置进度。完成后 Windows / Linux AppImage 按钮为「重启更新」（`restart_update` 启动安装包并 `app.exit(0)`：Windows `/S /UPDATE /R`，AppImage 自替换重启）；Linux deb / macOS 显示「打开安装包」，只交系统安装器打开、应用不退出（`canRestart` 由 `update_target()` 得出）。重启前检查所有文档未保存改动，有脏文档则提示先保存。
 
@@ -516,6 +516,8 @@ Windows 原生菜单的观感确认（我这边看不到）。
 62. **审计修复（2026-12-25）**：①外部改动监听不再 1.5s 忽略所有事件：延迟 200ms 后按 `mtimeRef` 比对，紧跟自己保存的外部写入会弹冲突/跟进；②`read_file` 对含 NUL 或 `GB18030.decode` 出错的文件直接报错，不再缓存 GB18030 后写坏；③pending 图片用 `pendingImageName` 归一 `./`/`%20`，重名落盘后 `remapPendingImagePaths` 同时改写转义引用；`saveToPath` 在路径改写时 `setEditorKey` 重挂编辑器同步实际路径；④更新清单强制 HTTPS + 32 位 MD5 + 正数大小，下载核心抽 `write_and_verify_update` 并用 Rust 单测覆盖校验失败清理；⑤下载期间弹窗禁止关闭并用 ref 防重复下载，Rust part 文件名带 pid+序号；⑥deb/macOS 不再伪装重启：按钮显示「打开安装包」，`restart_update` 打开安装包且不退出应用；⑦admin 反馈列表 effect 仅在 `section==='feedback'` 运行并把 `section` 加入依赖；⑧删除未使用的 `themePreviewDoc`、`subSupTransformer`。
 
 63. **Lens 清理（2026-12-25）**：devDependency 加 `@types/node`（MIT）并新增 `test/tsconfig.json` 让测试文件进 TS 项目；lens 工作区 error/warn 清零（原 23 个测试类型警告 + 18 个 ast-grep 警告）。`keyCode` 统一走 `isImeComposing`；`settings.ts` 用 `structuredClone`；被报的相对导入补 `.ts`；`menus.ts` switch 加 default；`syntaxRemark.ts` 去掉嵌套三元/条件空展开；`vite*.ts` 删除已多余的 `@ts-expect-error`。
+
+64. **0.2.0 发布（2026-12-25）**：版本号 0.2.0 同步五处（package/lock、Cargo.toml/lock、tauri.conf、latest.json、site config）；七平台安装包已出并更新 `site/public/download/`（旧 0.1.4 包已清）：Windows x64 5,853,656 / `9666c6fd352c326255bfaccb00056949`、arm64 5,595,896 / `cd94fa12aa80abc1aa7b03fc6cee9d68`、x86 5,627,470 / `33e2ff2c99b9a0f7dfc2763985389fa3`；macOS arm64 7,101,823 / `0c684c7e5d3256fcd1557cae6696c462`、x64 7,420,064 / `7c2915314fd2cc4308a5292e6dda957c`（Actions run 51649350559）；Linux AppImage 86,632,952 / `f81dd1e7d460c019a104a0a88da25fae`、deb 8,065,054 / `3b15c0d53579cfd8f6d0c6d4b25677ce`。本版含参考界面重做、偏好设置完整补齐（语言切换/版本历史/语法提示/格式条/斜杠/表情/复制源码/自动链接/严格模式/图片上传）、应用内更新与三平台原生 PDF 页眉页脚、审计修复与 lens error/warning 清零；`site:build` 与 `site:check -- --deploy` 全通过。
 
 <!-- aoci:begin -->
 ## AOCI 仓库认知

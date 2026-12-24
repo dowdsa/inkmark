@@ -66,7 +66,7 @@ Redis 不可用时提交会放行（fail-open）并记日志，避免因为限�
   "title": "保存后丢字",
   "content": "复现步骤：输入后切标签再保存，最后几个字没了",
   "contact": "me@example.com",
-  "appVersion": "0.1.4",
+  "appVersion": "0.2.0",
   "platform": "windows",
   "pageUrl": "https://inkmark.lhaox.com/",
   "website": ""

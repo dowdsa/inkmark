@@ -16,14 +16,16 @@ export function buildJsonLd() {
   const featureList = [
     '所见即所得与源码模式',
     '中文输入法与大文档性能优化',
-    '行内公式（KaTeX）',
-    'mermaid / flow / sequence 图表',
+    '自绘标题栏、圆角卡片与胶囊标签界面',
+    '行内公式（KaTeX）与 mermaid / flow / sequence 图表',
     '多标签页与 Ctrl+P 快速打开',
     '文件树、可折叠大纲与查找替换',
-    '状态栏字数统计与 LF/CRLF 换行符切换',
+    '字数统计、LF/CRLF 换行符、字符集切换与当前文件路径',
+    '偏好设置：语言切换、版本历史、语法标记提示、格式条、斜杠菜单、表情补全、图片上传命令',
+    '应用内检查更新：进度条、HTTPS/MD5 校验与 Windows/AppImage 重启更新',
     '本地图片显示、浅色/深色主题与语法高亮',
     '专注模式与打字机模式',
-    '导入导出 HTML / PDF / 图片 / Word / LaTeX / EPUB（Pandoc 可选）',
+    '导入导出 HTML / PDF / 图片 / Word / LaTeX / EPUB（PDF 支持页眉页脚，Pandoc 可选）',
   ]
   return {
     '@context': 'https://schema.org',
@@ -35,7 +37,7 @@ export function buildJsonLd() {
         name: 'inkmark',
         inLanguage: 'zh-CN',
         description:
-          'inkmark 是对标 Typora 的桌面 Markdown 编辑器，主打中文输入与大文档性能，安装包约 5–6MB。',
+          'inkmark 是对标 Typora 的桌面 Markdown 编辑器，主打中文输入与大文档性能，安装包约 5–8MB。',
       },
       {
         '@type': 'SoftwareApplication',
