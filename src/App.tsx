@@ -1355,11 +1355,20 @@ export default function App() {
         const path = await savePdfDialog()
         if (!path) return
         const ex = getSettings().export
-        await exportPdfNative(path, {
-          pageSize: ex.pdfPageSize,
-          landscape: ex.pdfLandscape,
-          marginMm: ex.pdfMargin,
-        })
+        // Chromium 页眉模板里的 ${title} 取 document.title；临时改成当前文件名，导出后还原
+        const prevTitle = document.title
+        document.title = fileName
+        try {
+          await exportPdfNative(path, {
+            pageSize: ex.pdfPageSize,
+            landscape: ex.pdfLandscape,
+            marginMm: ex.pdfMargin,
+            header: ex.pdfHeader.trim(),
+            footer: ex.pdfFooter.trim(),
+          })
+        } finally {
+          document.title = prevTitle
+        }
         await afterExportAction(path)
       } else {
         // Linux/macOS：后端回退系统打印对话框，不先让用户选一个最终不会写入的路径
@@ -1368,7 +1377,7 @@ export default function App() {
     } catch (e) {
       showError(e)
     }
-  }, [mode, showError, afterExportAction])
+  }, [mode, showError, afterExportAction, fileName])
 
   /** 版本比较：a > b 返回 true */
   const isNewer = (a: string, b: string): boolean => {

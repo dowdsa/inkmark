@@ -419,7 +419,6 @@ const EN: Record<string, string> = {
   'HTML': 'HTML',
   '跟随系统语言；可切换简体中文 / English': 'Follow the system language, or choose 简体中文 / English',
   'GB18030（GBK）': 'GB18030 (GBK)',
-  '尚未实现：Windows 原生导出不支持页眉页脚': 'Not implemented yet: Windows native export does not support custom headers/footers',
   '快速打开…': 'Open Quickly…',
   'Alt+F 等': 'Alt+F etc.',
   '检查更新失败：返回的版本信息格式不正确': 'Update check failed: invalid version info returned',

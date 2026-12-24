@@ -1004,6 +1004,22 @@ mod tests {
     }
 
     #[test]
+    fn pdf_header_footer_template_converts_placeholders_and_escapes() {
+        let tpl = pdf_header_footer_template("${title} <x> & ${pageNo}/${totalPages}");
+        assert!(tpl.contains("<span class=\"title\"></span>"), "{tpl}");
+        assert!(tpl.contains("&lt;x&gt; &amp;"), "{tpl}");
+        assert!(tpl.contains("<span class=\"pageNumber\"></span>"), "{tpl}");
+        assert!(tpl.contains("<span class=\"totalPages\"></span>"), "{tpl}");
+        // 未知占位符保留原文；换行转 <br>
+        let unknown = pdf_header_footer_template("a\nb ${foo}");
+        assert!(unknown.contains("a<br>b ${foo}"), "{unknown}");
+        // 空模板也返回带字体大小的空 wrapper，避免 Chromium 用默认页眉
+        let empty = pdf_header_footer_template("   ");
+        assert!(empty.contains("font-size:8px") && empty.ends_with("</div>"));
+        assert_eq!(pdf_plain_header_footer("${title} / ${pageNo} 页"), "/ 页");
+    }
+
+    #[test]
     fn upload_url_extracts_first_http_url() {
         assert_eq!(
             extract_upload_url("uploading...\nhttps://i.example.com/a.png?x=1"),
@@ -2115,6 +2131,10 @@ pub struct PdfOptions {
     pub landscape: Option<bool>,
     /// 页边距（毫米）
     pub margin_mm: Option<f64>,
+    /// 页眉模板（支持 ${title} / ${pageNo} / ${totalPages} / ${date} / ${url}）
+    pub header: Option<String>,
+    /// 页脚模板（同上）
+    pub footer: Option<String>,
 }
 
 #[tauri::command]
@@ -2135,6 +2155,76 @@ async fn pdf_export_native() -> bool {
     cfg!(target_os = "windows")
 }
 
+/// 转义页眉/页脚模板里的文本（模板本身是我们生成的 HTML 片段）
+fn pdf_escape_html(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// 把 ${title} / ${pageNo} 等占位符换成 Chromium 页眉页脚模板认识的 class
+fn pdf_placeholders_to_html(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("${") {
+        out.push_str(&pdf_escape_html(&rest[..start]));
+        let after = &rest[start + 2..];
+        if let Some(end) = after.find('}') {
+            let token = &after[..end];
+            let replacement = match token {
+                "title" => Some("<span class=\"title\"></span>"),
+                "url" => Some("<span class=\"url\"></span>"),
+                "date" => Some("<span class=\"date\"></span>"),
+                "pageNo" => Some("<span class=\"pageNumber\"></span>"),
+                "totalPages" => Some("<span class=\"totalPages\"></span>"),
+                _ => None,
+            };
+            if let Some(r) = replacement {
+                out.push_str(r);
+                rest = &after[end + 1..];
+                continue;
+            }
+        }
+        out.push_str("${");
+        rest = after;
+    }
+    out.push_str(&pdf_escape_html(rest));
+    out.replace("\r\n", "<br>").replace('\n', "<br>")
+}
+
+/// 组装 Chromium Page.printToPDF 的 headerTemplate / footerTemplate。
+/// 模板必须自带字体大小（不能继承页面 CSS）；空模板也返回一个空 div，避免 Chromium 回落到默认页眉页脚。
+fn pdf_header_footer_template(text: &str) -> String {
+    let body = pdf_placeholders_to_html(text.trim());
+    format!(
+        "<div style=\"width:100%;font-size:8px;line-height:1.4;padding:0 10mm;color:#666;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;text-align:center;box-sizing:border-box\">{body}</div>"
+    )
+}
+
+/// 原生 WebView2 PrintToPdf 回退用：不支持占位符模板，只保留静态文字（去掉占位符）
+fn pdf_plain_header_footer(text: &str) -> String {
+    let mut out = text.to_string();
+    for token in [
+        "${title}",
+        "${url}",
+        "${date}",
+        "${pageNo}",
+        "${totalPages}",
+    ] {
+        out = out.replace(token, "");
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// 纸张尺寸（英寸，宽 × 高）
 #[cfg(target_os = "windows")]
 fn pdf_paper_inches(size: &str) -> (f64, f64) {
@@ -2148,8 +2238,124 @@ fn pdf_paper_inches(size: &str) -> (f64, f64) {
     }
 }
 
+/// 用 CDP `Page.printToPDF` 生成 PDF：WebView2 没有暴露 headerTemplate/footerTemplate
+/// 的高级设置接口，但可以通过 DevTools Protocol 直接调用 Chromium 的 printToPDF。
 #[cfg(target_os = "windows")]
-fn print_to_pdf(win: &tauri::WebviewWindow, path: &str, opts: PdfOptions) -> Result<(), String> {
+fn print_to_pdf_cdp(
+    win: &tauri::WebviewWindow,
+    path: &str,
+    opts: &PdfOptions,
+) -> Result<(), String> {
+    use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
+    use windows::core::HSTRING;
+
+    let (mut w, mut h) = pdf_paper_inches(opts.page_size.as_deref().unwrap_or("A4"));
+    let landscape = opts.landscape.unwrap_or(false);
+    if landscape {
+        std::mem::swap(&mut w, &mut h);
+    }
+    let margin_in = opts.margin_mm.unwrap_or(18.0).clamp(0.0, 50.0) / 25.4;
+    let header = opts.header.as_deref().unwrap_or("").trim();
+    let footer = opts.footer.as_deref().unwrap_or("").trim();
+    let params = serde_json::json!({
+        "landscape": landscape,
+        "displayHeaderFooter": true,
+        "printBackground": true,
+        "paperWidth": w,
+        "paperHeight": h,
+        "marginTop": margin_in,
+        "marginBottom": margin_in,
+        "marginLeft": margin_in,
+        "marginRight": margin_in,
+        "headerTemplate": pdf_header_footer_template(header),
+        "footerTemplate": pdf_header_footer_template(footer),
+        "preferCSSPageSize": false,
+    });
+    let params = serde_json::to_string(&params).map_err(|e| format!("序列化 PDF 参数失败: {e}"))?;
+
+    let (tx, rx) = std::sync::mpsc::channel::<Result<String, String>>();
+    win.with_webview(move |platform| {
+        let result = (|| -> Result<(), String> {
+            let core =
+                unsafe { platform.controller().CoreWebView2() }.map_err(|e| e.to_string())?;
+            let done = tx.clone();
+            // completed_callback 宏：闭包收 2 个参数（HRESULT→Result<()>、结果 JSON→String）
+            let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(
+                move |result: windows::core::Result<()>, json: String| {
+                    let _ = done.send(match result {
+                        Ok(()) => Ok(json),
+                        Err(e) => Err(format!("Page.printToPDF 失败: {e}")),
+                    });
+                    Ok(())
+                },
+            ));
+            unsafe {
+                core.CallDevToolsProtocolMethod(
+                    &HSTRING::from("Page.printToPDF"),
+                    &HSTRING::from(params),
+                    &handler,
+                )
+            }
+            .map_err(|e| e.to_string())?;
+            Ok(())
+        })();
+        if let Err(e) = result {
+            let _ = tx.send(Err(e));
+        }
+    })
+    .map_err(|e| e.to_string())?;
+
+    let json = rx
+        .recv_timeout(std::time::Duration::from_secs(120))
+        .map_err(|_| "导出 PDF 超时（120s）".to_string())??;
+    let value: serde_json::Value =
+        serde_json::from_str(&json).map_err(|e| format!("解析 PDF 输出失败: {e}"))?;
+    let data = value.get("data").and_then(|v| v.as_str()).ok_or_else(|| {
+        format!(
+            "PDF 输出缺少 data: {}",
+            json.chars().take(200).collect::<String>()
+        )
+    })?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .map_err(|e| format!("解码 PDF 数据失败: {e}"))?;
+    if !bytes.starts_with(b"%PDF-") {
+        return Err("导出的 PDF 数据无效".into());
+    }
+    write_pdf_bytes(path, &bytes)
+}
+
+#[cfg(target_os = "windows")]
+fn write_pdf_bytes(path: &str, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let tmp = format!(
+        "{path}.{}.{}.inkmark-pdf-tmp",
+        std::process::id(),
+        SEQ.fetch_add(1, AtomicOrdering::Relaxed)
+    );
+    let res = (|| -> Result<(), String> {
+        let mut file = fs::File::create(&tmp).map_err(|e| format!("写入 PDF 失败: {e}"))?;
+        file.write_all(bytes)
+            .map_err(|e| format!("写入 PDF 失败: {e}"))?;
+        file.sync_all().map_err(|e| format!("写入 PDF 失败: {e}"))?;
+        fs::rename(&tmp, path).map_err(|e| format!("保存 PDF 失败: {e}"))?;
+        Ok(())
+    })();
+    if res.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    res
+}
+
+/// 原有实现：ICoreWebView2_7::PrintToPdf（无自定义页眉模板时使用；CDP 不可用时作回退）
+#[cfg(target_os = "windows")]
+fn print_to_pdf_legacy(
+    win: &tauri::WebviewWindow,
+    path: &str,
+    opts: &PdfOptions,
+    native_header_footer: bool,
+) -> Result<(), String> {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2Environment6, ICoreWebView2PrintSettings, ICoreWebView2_7,
         COREWEBVIEW2_PRINT_ORIENTATION_LANDSCAPE, COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT,
@@ -2159,21 +2365,25 @@ fn print_to_pdf(win: &tauri::WebviewWindow, path: &str, opts: PdfOptions) -> Res
 
     let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
     let target = path.to_string();
+    let header_plain = pdf_plain_header_footer(opts.header.as_deref().unwrap_or(""));
+    let footer_plain = pdf_plain_header_footer(opts.footer.as_deref().unwrap_or(""));
+    let page_size = opts.page_size.clone().unwrap_or_else(|| "A4".to_string());
+    let landscape_opt = opts.landscape.unwrap_or(false);
+    let margin_mm = opts.margin_mm.unwrap_or(18.0);
     win.with_webview(move |platform| {
         let result = (|| -> Result<(), String> {
             let core =
                 unsafe { platform.controller().CoreWebView2() }.map_err(|e| e.to_string())?;
             let webview7: ICoreWebView2_7 = core.cast().map_err(|e| e.to_string())?;
-            // 打印设置：纸张/方向/页边距（来自偏好设置；拿不到就退回 WebView2 默认）
             let settings: Option<ICoreWebView2PrintSettings> = (|| {
                 let env6: ICoreWebView2Environment6 = platform.environment().cast().ok()?;
                 let st = unsafe { env6.CreatePrintSettings() }.ok()?;
-                let (mut w, mut h) = pdf_paper_inches(opts.page_size.as_deref().unwrap_or("A4"));
-                let landscape = opts.landscape.unwrap_or(false);
+                let (mut w, mut h) = pdf_paper_inches(&page_size);
+                let landscape = landscape_opt;
                 if landscape {
                     std::mem::swap(&mut w, &mut h);
                 }
-                let margin_in = opts.margin_mm.unwrap_or(18.0).clamp(0.0, 50.0) / 25.4;
+                let margin_in = margin_mm.clamp(0.0, 50.0) / 25.4;
                 unsafe {
                     let _ = st.SetPageWidth(w);
                     let _ = st.SetPageHeight(h);
@@ -2187,11 +2397,22 @@ fn print_to_pdf(win: &tauri::WebviewWindow, path: &str, opts: PdfOptions) -> Res
                         COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT
                     });
                     let _ = st.SetShouldPrintBackgrounds(true);
+                    // 回退：原生默认页眉页脚模板；只支持 HeaderTitle / FooterUri 两个文本
+                    if native_header_footer {
+                        let _ = st.SetShouldPrintHeaderAndFooter(true);
+                        if !header_plain.is_empty() {
+                            let _ = st.SetHeaderTitle(&HSTRING::from(header_plain.clone()));
+                        }
+                        if !footer_plain.is_empty() {
+                            let _ = st.SetFooterUri(&HSTRING::from(footer_plain.clone()));
+                        }
+                    } else {
+                        let _ = st.SetShouldPrintHeaderAndFooter(false);
+                    }
                 }
                 Some(st)
             })();
             let done = tx.clone();
-            // webview2-com 的 completed_callback 宏：闭包收 2 个参数（HRESULT→Result<()>、BOOL→bool）
             let handler = PrintToPdfCompletedHandler::create(Box::new(
                 move |result: windows::core::Result<()>, ok: bool| {
                     let _ = done.send(if ok {
@@ -2202,7 +2423,6 @@ fn print_to_pdf(win: &tauri::WebviewWindow, path: &str, opts: PdfOptions) -> Res
                     Ok(())
                 },
             ));
-            // 第二个参数是打印设置（可选）：None = 默认（A4、默认边距）
             unsafe { webview7.PrintToPdf(&HSTRING::from(&target), settings.as_ref(), &handler) }
                 .map_err(|e| e.to_string())
         })();
@@ -2214,12 +2434,29 @@ fn print_to_pdf(win: &tauri::WebviewWindow, path: &str, opts: PdfOptions) -> Res
 
     rx.recv_timeout(std::time::Duration::from_secs(60))
         .map_err(|_| "导出 PDF 超时（60s）".to_string())??;
-    // 回调只给了 HRESULT，真正的判据是文件有没有落盘
     match fs::metadata(path) {
         Ok(m) if m.len() > 0 => Ok(()),
         Ok(_) => Err("导出的 PDF 是空文件".to_string()),
         Err(e) => Err(format!("PDF 没有生成: {e}")),
     }
+}
+
+#[cfg(target_os = "windows")]
+fn print_to_pdf(win: &tauri::WebviewWindow, path: &str, opts: PdfOptions) -> Result<(), String> {
+    let has_hf = opts.header.as_deref().is_some_and(|s| !s.trim().is_empty())
+        || opts.footer.as_deref().is_some_and(|s| !s.trim().is_empty());
+    if has_hf {
+        match print_to_pdf_cdp(win, path, &opts) {
+            Ok(()) => return Ok(()),
+            Err(cdp_err) => {
+                // CDP 不可用（极老 WebView2 等）：回退到原生 PrintToPdf + 默认页眉页脚
+                return print_to_pdf_legacy(win, path, &opts, true).map_err(|fallback_err| {
+                    format!("自定义页眉页脚导出失败：{cdp_err}；原生回退也失败：{fallback_err}")
+                });
+            }
+        }
+    }
+    print_to_pdf_legacy(win, path, &opts, false)
 }
 
 // Linux：WebKitGTK 的打印到文件需要 gtk_print_settings_set_output_uri / _output_format，

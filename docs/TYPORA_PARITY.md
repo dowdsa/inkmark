@@ -48,7 +48,7 @@
 > 2026-12-24 补实现：版本历史（app_config_dir/history + HistoryPanel 恢复）、光标处 Markdown 标记、选中格式条、斜杠菜单、表情自动补全（WYSIWYG + 源码模式）、
 > 复制为 Markdown 源码、严格模式/保留单换行（`inkmark-collapse-soft-break`）、自动链接（开关真正控制 GFM autolink + 输入即时链接）、上传命令/PicGo 预设（Rust `upload_image`）。
 > 2026-12-24 再补：语言切换（偏好设置 → 通用 → 语言：跟随系统 / 简体中文 / English）已实现，`src/i18n.ts` 提供 zh/en 字典，前端自绘菜单、偏好设置、状态栏、弹窗与 Rust 原生菜单同步切换。
-> 仍禁用（标注尚未实现）：PDF 页眉/页脚（WebView2 PrintToPdf 不支持自定义模板）。
+> 2026-12-24 再补：PDF 页眉/页脚在 Windows 原生导出可用（CDP `Page.printToPDF` 自定义模板，占位符 `${title}/${pageNo}/${totalPages}/${date}/${url}`；CDP 失败回退原生默认页眉页脚）；Linux/macOS 系统打印对话框禁用并标注。
 >
 > - 原生菜单仍是 `src-tauri/src/menu.rs` 那一份（`app.set_menu` 后 `win.hide_menu()`）：☰ 按钮调 Rust `popup_app_menu` → `window.popup_menu(menu)`
 >   原位弹出；菜单 id / 加速键 / `update_menu` 勾选全部原样有效。**所以「窗口必须 decorations: true」那条已不成立**

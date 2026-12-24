@@ -67,7 +67,7 @@ window.__TAURI_INTERNALS__ = {
         ? { content: written, mtime: 1, encoding }
         : { content: ${demo}, mtime: 1, encoding };
     }
-    if (cmd === 'system_info') return { os: 'linux', arch: 'x86_64' };
+    if (cmd === 'system_info') return window.__systemInfo ?? { os: 'linux', arch: 'x86_64' };
     if (cmd === 'pandoc_status') return true;
     if (cmd === 'stat_mtime') return window.__mtime ?? null;   // 外部改动检查用，测试里可改
     if (cmd === 'import_pandoc') return '# 导入的文档\\n\\n这是 Pandoc 转换结果。';
@@ -88,7 +88,7 @@ window.__TAURI_INTERNALS__ = {
     if (cmd === 'list_history_versions') return window.__historyList ?? [];
     if (cmd === 'read_history_version') return window.__historyContent ?? '# 历史版本\\n\\n来自历史版本的内容';
     if (cmd === 'read_file_base64') return 'aGVsbG8=';
-    if (cmd === 'pdf_export_native') return false;
+    if (cmd === 'pdf_export_native') return window.__pdfNative ?? false;
     return null;
   },
 }

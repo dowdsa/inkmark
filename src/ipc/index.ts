@@ -345,6 +345,10 @@ export interface PdfExportOptions {
   pageSize?: 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal' | 'Tabloid'
   landscape?: boolean
   marginMm?: number
+  /** 页眉模板：${title} / ${pageNo} / ${totalPages} / ${date} / ${url}（仅 Windows 原生导出） */
+  header?: string
+  /** 页脚模板（同上） */
+  footer?: string
 }
 
 export function exportPdfNative(path: string, options?: PdfExportOptions): Promise<void> {

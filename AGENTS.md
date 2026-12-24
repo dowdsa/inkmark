@@ -204,7 +204,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     每个一级标题另起一页（根节点类 `inkmark-pdf-pagebreak-h1` + @media print h1 break-before）。
     文件：默认扩展名（新建文件保存过滤器首选项 defaultSaveFilters）；文件侧边栏 显示(仅 Markdown/全部/Glob) + Glob 表达式 + 显示隐藏文件 + 文件夹优先 + 排序方式(自然/名称/修改/创建) + 升序降序
     → Rust `read_dir_tree(path, opts: Option<TreeOptions>)`（glob 匹配 + 元数据时间排序）；设置改了重读文件树。
-  - **仍占位禁用（标「尚未实现」）**：PDF 页眉/页脚（WebView2 PrintToPdf 只暴露 HeaderTitle/FooterUri，不支持 ${pageNo}/${totalPages} 自定义模板；完整方案见对话记录/CDP Page.printToPDF 或后处理）。语言切换已实现（zh / en / 跟随系统）。
+  - **平台差异**：PDF 页眉/页脚仅 Windows 原生导出支持：`print_to_pdf` 走 WebView2 CDP `CallDevToolsProtocolMethod("Page.printToPDF")`，把 `${title}/${url}/${date}/${pageNo}/${totalPages}` 转成 Chromium header/footerTemplate 的 class（`pdf_header_footer_template`）；CDP 失败回退原生 `PrintToPdf` 默认页眉页脚（HeaderTitle/FooterUri + 去占位符静态文字）；导出前把 `document.title` 暂设为当前文件名让 `${title}` 正确、导出后还原。Linux/macOS 走系统打印对话框，偏好设置里页眉/页脚输入框禁用并提示「仅 Windows 原生导出支持自定义页眉/页脚」。
   - 原「外观（主题网格）」分类按用户要求（除外观）移除；主题切换仍在「主题」菜单。
 - **弹窗（2026-12-24）**：菜单「帮助」只有 快捷键 / 关于… / 检查更新…（**「许可与出处」已取消**）；
   关于面板 `.about-panel` 居中布局（图标 84px、名称、标语、**一行元信息 `.about-meta-row`：平台（当前系统：Rust `system_info` 命令 → `std::env::consts::OS/ARCH`，显示如 `Windows · x64`；拿不到退回 UA 判断）+ 版本胶囊 `.about-version`（`版本 0.1.4`，恢复之前胶囊样式）**，
@@ -375,7 +375,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     **改样式必须改后面那一份**，改前面那份会被静默覆盖。
 17. **菜单 id 要四处手工对齐**：`src-tauri/src/menu.rs` 的 `mod id` ↔ `src/App.tsx` 的 `onMenu()` ↔
     `src/shortcuts.ts` 的 `EDITOR_KEYS` ↔ `src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键表（第四份是纯文案，最容易被忘）。
-18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **168 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
+18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **173 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
     `docs/REGRESSION.md` 与 `scripts/ui-probe/README.md` 已不再写条数，将来要写就用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）。
     **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：缩放、自动保存计时、
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
@@ -448,7 +448,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     「优先相对路径」只在图片位于文档目录内时生效（`../` 开头仍复制进 assets/）。
 32. **其它审计修复**：侧栏顶层过滤用 `samePath`；文件夹搜索 250ms 去抖 + 丢弃过期结果；Windows 大小写改名允许；
     PDF 导出在源码模式禁用并提示；导出 HTML 图表渲染失败保留源码；删掉死代码（printDoc/zoomLevel/matchLine/未用 SVG）。
-33. **测试**：Rust 23 个单测（含编码写回、显式字符集与缓存迁移、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 35 条（含 YAML front matter round-trip、headings 跳过 frontmatter、路径 UNC/大小写、NSIS、capabilities scope）；探针 168 条（含 frontmatter 元数据块+保存回写、图表/更新弹窗/状态栏/字符集/侧栏拖宽/空栏入口）。
+33. **测试**：Rust 28 个单测（含 PDF 页眉页脚模板转换、编码写回、显式字符集与缓存迁移、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 35 条（含 YAML front matter round-trip、headings 跳过 frontmatter、路径 UNC/大小写、NSIS、capabilities scope）；探针 173 条（含 frontmatter 元数据块+保存回写、图表/更新弹窗/状态栏/字符集/侧栏拖宽/空栏入口）。
 
 **2026-10-12 二次审计修复（pre-push / 探针 / cargo test 覆盖）**
 34. **本地图片真正能显示**：Markdown 图片保留相对 src，编辑器里经 `resolveImagePath` + `convertFileSrc` 按当前文档目录转 asset URL；启用 `assetProtocol`（scope `**`）。同时修了 remark 把无 title 图片解析成 `null`、Milkdown imageSchema 只收 string 导致整张图被丢掉的原生 bug（`normalizeImageTitles`）。

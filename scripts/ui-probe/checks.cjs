@@ -1575,6 +1575,85 @@ const { openApp, checker } = require('./harness.cjs')
     }
 
 
+
+    // ⑦h PDF 页眉/页脚：Windows 原生导出可编辑并随 export_pdf 传入；Linux/macOS 禁用并标注
+    const pdfApp = await openApp({ chromium })
+    try {
+      const pp = pdfApp.page
+      await pdfApp.loadDemo()
+      await pp.evaluate(() => {
+        window.__systemInfo = { os: 'windows', arch: 'x86_64' }
+        window.__pdfNative = true
+        window.__savePath = '/tmp/out.pdf'
+      })
+      await pdfApp.menu('preferences')
+      await pp.click('#pref-nav-export')
+      await pp.waitForTimeout(350)
+      const hfEnabled = await pp.evaluate(() => {
+        const rows = [...document.querySelectorAll('.pref-row')]
+        const find = (label) => rows.find((r) => (r.querySelector('.pref-row-label')?.childNodes[0]?.textContent ?? '').trim() === label)
+        const h = find('页眉')?.querySelector('input[type="text"]')
+        const f = find('页脚')?.querySelector('input[type="text"]')
+        return { h: !!h, f: !!f, hDisabled: h?.disabled, fDisabled: f?.disabled }
+      })
+      c.ok('PDF 页眉/页脚：Windows 下输入框可用（不再禁用）', hfEnabled.h && hfEnabled.f && !hfEnabled.hDisabled && !hfEnabled.fDisabled, JSON.stringify(hfEnabled))
+      const headerInput = pp.locator('.pref-row:has-text("页眉") input[type="text"]')
+      const footerInput = pp.locator('.pref-row:has-text("页脚") input[type="text"]')
+      await headerInput.fill('${title}')
+      await headerInput.press('Enter')
+      await footerInput.fill('${pageNo} / ${totalPages}')
+      await footerInput.press('Enter')
+      await pp.waitForTimeout(150)
+      const hfStored = await pp.evaluate(() => {
+        const ex = JSON.parse(localStorage.getItem('inkmark.settings.v1') || '{}').export || {}
+        return { header: ex.pdfHeader, footer: ex.pdfFooter }
+      })
+      c.ok('PDF 页眉/页脚：输入提交写入偏好设置', hfStored.header === '${title}' && hfStored.footer === '${pageNo} / ${totalPages}', JSON.stringify(hfStored))
+      await pp.keyboard.press('Escape')
+      await pp.waitForTimeout(250)
+      await pp.evaluate(() => {
+        window.__calls.length = 0
+      })
+      await pdfApp.menu('export-pdf')
+      await pp.waitForTimeout(600)
+      const pdfCall = await pp.evaluate(() => {
+        const c = window.__calls.find((x) => x[0] === 'export_pdf' && x[1]?.path === '/tmp/out.pdf')
+        return c ? { path: c[1].path, options: c[1].options ?? null, title: document.title } : null
+      })
+      c.ok(
+        'PDF 页眉/页脚：导出把 header/footer 传给 Rust export_pdf，且导出后 document.title 还原',
+        Boolean(pdfCall) && pdfCall.options?.header === '${title}' && pdfCall.options?.footer === '${pageNo} / ${totalPages}' && pdfCall.title === 'inkmark',
+        JSON.stringify(pdfCall),
+      )
+      c.ok('PDF 页眉/页脚（Windows 路径）无 pageerror', pdfApp.realErrors().length === 0, pdfApp.realErrors().join(' | ').slice(0, 200))
+    } finally {
+      await pdfApp.close()
+    }
+    const pdfLinux = await openApp({ chromium })
+    try {
+      const lp = pdfLinux.page
+      await pdfLinux.menu('preferences')
+      await lp.click('#pref-nav-export')
+      await lp.waitForTimeout(350)
+      const linuxHf = await lp.evaluate(() => {
+        const rows = [...document.querySelectorAll('.pref-row')]
+        const find = (label) => rows.find((r) => (r.querySelector('.pref-row-label')?.childNodes[0]?.textContent ?? '').trim() === label)
+        const h = find('页眉')?.querySelector('input[type="text"]')
+        const f = find('页脚')?.querySelector('input[type="text"]')
+        const hint = h?.closest('.pref-row')?.textContent ?? ''
+        return { hDisabled: h?.disabled, fDisabled: f?.disabled, hint }
+      })
+      c.ok(
+        'PDF 页眉/页脚：Linux/macOS 下禁用并提示仅 Windows 原生导出支持',
+        linuxHf.hDisabled === true && linuxHf.fDisabled === true && linuxHf.hint.includes('仅 Windows 原生导出支持自定义页眉/页脚'),
+        JSON.stringify(linuxHf),
+      )
+      await lp.keyboard.press('Escape')
+    } finally {
+      await pdfLinux.close()
+    }
+
+
   } catch (e) {
     // finally 里的 process.exit 会把异常吞掉（曾经 masking 了一个右键点击失败），必须显式记一笔
     c.ok('探针自身无异常', false, String(e).slice(0, 300))
