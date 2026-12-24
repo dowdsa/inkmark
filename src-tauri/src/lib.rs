@@ -175,10 +175,20 @@ fn read_file(path: String) -> Result<FileContent, String> {
     } else if let Ok(s) = std::str::from_utf8(&bytes) {
         (s.to_string(), TextEncoding::Utf8)
     } else {
-        (
-            encoding_rs::GB18030.decode(&bytes).0.into_owned(),
-            TextEncoding::Gb18030,
-        )
+        // 非 UTF-8 才尝试 GB18030；含 NUL 或解码出错说明不是合法 GB18030 文本，
+        // 直接拒绝，避免把替换字符写回后毁掉原文件（不支持 GB18030 的编码也不能静默损坏）。
+        if bytes.contains(&0) {
+            return Err(format!(
+                "读取失败 {path}: 文件不是有效的 UTF-8 或 GB18030 文本"
+            ));
+        }
+        let (decoded, _, had_errors) = encoding_rs::GB18030.decode(&bytes);
+        if had_errors {
+            return Err(format!(
+                "读取失败 {path}: 文件不是有效的 UTF-8 或 GB18030 文本"
+            ));
+        }
+        (decoded.into_owned(), TextEncoding::Gb18030)
     };
     remember_encoding(&path, enc);
     Ok(FileContent {
@@ -614,10 +624,8 @@ struct UpdateDownload {
     url: String,
     #[serde(default)]
     file_name: Option<String>,
-    #[serde(default)]
-    md5: Option<String>,
-    #[serde(default)]
-    size: Option<u64>,
+    md5: String,
+    size: u64,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -635,6 +643,12 @@ struct UpdateInfo {
 fn parse_update_info(json: serde_json::Value) -> Result<serde_json::Value, String> {
     let info: UpdateInfo =
         serde_json::from_value(json).map_err(|e| format!("解析更新信息失败: {e}"))?;
+    if let Some(downloads) = &info.downloads {
+        for (key, item) in downloads {
+            validate_update_download(&item.url, &item.md5, item.size)
+                .map_err(|e| format!("更新清单 {key} 无效: {e}"))?;
+        }
+    }
     serde_json::to_value(info).map_err(|e| format!("序列化更新信息失败: {e}"))
 }
 
@@ -717,6 +731,81 @@ fn md5_file_hex(path: &Path) -> Result<String, String> {
     Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+fn validate_update_download(url: &str, md5: &str, size: u64) -> Result<String, String> {
+    if url.trim() != url || !url.to_ascii_lowercase().starts_with("https://") {
+        return Err("更新包地址必须使用 HTTPS".into());
+    }
+    let expected = md5.trim();
+    if expected.len() != 32 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("更新包校验值格式不正确".into());
+    }
+    if size == 0 {
+        return Err("更新包大小不正确".into());
+    }
+    Ok(expected.to_ascii_lowercase())
+}
+
+fn verify_update_file(path: &Path, expected_md5: &str, expected_size: u64) -> Result<(), String> {
+    let meta = fs::metadata(path).map_err(|e| format!("读取更新包失败: {e}"))?;
+    if meta.len() != expected_size {
+        return Err(format!(
+            "更新包大小不符（期望 {expected_size} 字节，实际 {} 字节）",
+            meta.len()
+        ));
+    }
+    let actual = md5_file_hex(path)?;
+    if !actual.eq_ignore_ascii_case(expected_md5) {
+        return Err(format!(
+            "更新包校验失败（MD5 期望 {expected_md5}，实际 {actual}）"
+        ));
+    }
+    Ok(())
+}
+
+/// 下载流写入唯一 part 文件 → 强制校验大小/MD5 → 原子 rename。失败不留下 part。
+fn write_and_verify_update<R: std::io::Read>(
+    mut reader: R,
+    part: &Path,
+    target: &Path,
+    expected_md5: &str,
+    expected_size: u64,
+    mut on_progress: impl FnMut(u64),
+) -> Result<(), String> {
+    use std::io::Write;
+    let result = (|| -> Result<(), String> {
+        let mut out = fs::File::create(part).map_err(|e| format!("写入更新包失败: {e}"))?;
+        let mut downloaded: u64 = 0;
+        let mut buf = [0u8; 64 * 1024];
+        loop {
+            let n = reader
+                .read(&mut buf)
+                .map_err(|e| format!("下载更新包失败: {e}"))?;
+            if n == 0 {
+                break;
+            }
+            downloaded += n as u64;
+            if downloaded > expected_size {
+                return Err(format!("更新包大小不符（期望 {expected_size} 字节）"));
+            }
+            out.write_all(&buf[..n])
+                .map_err(|e| format!("写入更新包失败: {e}"))?;
+            on_progress(downloaded);
+        }
+        out.sync_all().map_err(|e| format!("写入更新包失败: {e}"))?;
+        drop(out);
+        verify_update_file(part, expected_md5, expected_size)?;
+        if cfg!(windows) {
+            let _ = fs::remove_file(target);
+        }
+        fs::rename(part, target).map_err(|e| format!("保存更新包失败: {e}"))?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(part);
+    }
+    result
+}
+
 fn emit_update_progress(app: &tauri::AppHandle, downloaded: u64, total: Option<u64>, done: bool) {
     let percent = total.and_then(|t| {
         if t > 0 {
@@ -736,17 +825,17 @@ fn emit_update_progress(app: &tauri::AppHandle, downloaded: u64, total: Option<u
     );
 }
 
-/// 下载更新安装包到 app_config_dir/updates，边下边发进度事件，完成后校验 MD5。
-/// 下载完成的包按文件名缓存，重复点击立即更新时若校验一致直接复用。
+/// 下载更新安装包到 app_config_dir/updates，边下边发进度事件，完成后校验 MD5 和大小。
+/// 下载完成的包按文件名缓存，重复点击立即更新时若校验一致直接复用；下载中每次用独立 part 文件。
 #[tauri::command(async)]
 fn download_update(
     app: tauri::AppHandle,
     url: String,
+    md5: String,
+    size: u64,
     file_name: Option<String>,
-    md5: Option<String>,
-    size: Option<u64>,
 ) -> Result<String, String> {
-    use std::io::{Read, Write};
+    let expected_md5 = validate_update_download(&url, &md5, size)?;
     let dir = app
         .path()
         .app_config_dir()
@@ -769,28 +858,11 @@ fn download_update(
         .unwrap_or_else(|| "inkmark-update.bin".to_string());
     let name = sanitize_update_file_name(&raw_name);
     let target = dir.join(&name);
-    let expected_md5 = md5
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_ascii_lowercase);
 
-    // 已下载过且校验一致 → 直接完成
-    if target.is_file() {
-        let ok = match (&expected_md5, size) {
-            (Some(exp), _) => md5_file_hex(&target)
-                .map(|got| got.eq_ignore_ascii_case(exp))
-                .unwrap_or(false),
-            (None, Some(sz)) => fs::metadata(&target)
-                .map(|m| m.len() == sz)
-                .unwrap_or(false),
-            _ => false,
-        };
-        if ok {
-            let total = size.or_else(|| fs::metadata(&target).ok().map(|m| m.len()));
-            emit_update_progress(&app, total.unwrap_or(0), total, true);
-            return Ok(target.to_string_lossy().into_owned());
-        }
+    // 已下载过且 MD5/大小都校验一致 → 直接完成
+    if target.is_file() && verify_update_file(&target, &expected_md5, size).is_ok() {
+        emit_update_progress(&app, size, Some(size), true);
+        return Ok(target.to_string_lossy().into_owned());
     }
 
     let resp = ureq::get(&url)
@@ -800,75 +872,33 @@ fn download_update(
     let content_length = resp
         .header("Content-Length")
         .and_then(|v| v.trim().parse::<u64>().ok());
-    let total = content_length.or(size).filter(|&n| n > 0);
-    let part = target.with_file_name(format!("{name}.part"));
+    let total = content_length.filter(|&n| n > 0).or(Some(size));
+    let seq = TMP_SEQ.fetch_add(1, AtomicOrdering::Relaxed);
+    let part = target.with_file_name(format!("{name}.{}.{}.part", std::process::id(), seq));
     let _ = fs::remove_file(&part);
-    let mut out = fs::File::create(&part).map_err(|e| format!("写入更新包失败: {e}"))?;
     let mut reader = resp.into_reader();
-    let mut downloaded: u64 = 0;
-    let mut buf = [0u8; 64 * 1024];
-    let mut last_emit = std::time::Instant::now() - std::time::Duration::from_secs(1);
     emit_update_progress(&app, 0, total, false);
-    let result = (|| -> Result<(), String> {
-        loop {
-            let n = reader
-                .read(&mut buf)
-                .map_err(|e| format!("下载更新包失败: {e}"))?;
-            if n == 0 {
-                break;
-            }
-            out.write_all(&buf[..n])
-                .map_err(|e| format!("写入更新包失败: {e}"))?;
-            downloaded += n as u64;
-            if last_emit.elapsed() >= std::time::Duration::from_millis(80) {
-                emit_update_progress(&app, downloaded, total, false);
-                last_emit = std::time::Instant::now();
-            }
+    let mut last_emit = std::time::Instant::now() - std::time::Duration::from_secs(1);
+    let mut progress = |downloaded: u64| {
+        if last_emit.elapsed() >= std::time::Duration::from_millis(80) {
+            emit_update_progress(&app, downloaded, total, false);
+            last_emit = std::time::Instant::now();
         }
-        out.sync_all().map_err(|e| format!("写入更新包失败: {e}"))?;
-        Ok(())
-    })();
-    drop(out);
-    if let Err(e) = result {
-        let _ = fs::remove_file(&part);
-        return Err(e);
-    }
-    if let Some(exp_size) = size.filter(|&n| n > 0) {
-        if downloaded != exp_size {
-            let _ = fs::remove_file(&part);
-            return Err(format!(
-                "更新包大小不符（期望 {exp_size} 字节，实际 {downloaded} 字节）"
-            ));
-        }
-    }
-    if let Some(exp_md5) = expected_md5 {
-        match md5_file_hex(&part) {
-            Ok(actual) if actual.eq_ignore_ascii_case(&exp_md5) => {}
-            Ok(actual) => {
-                let _ = fs::remove_file(&part);
-                return Err(format!(
-                    "更新包校验失败（MD5 期望 {exp_md5}，实际 {actual}）"
-                ));
-            }
-            Err(e) => {
-                let _ = fs::remove_file(&part);
-                return Err(e);
-            }
-        }
-    }
-    if cfg!(windows) {
-        let _ = fs::remove_file(&target);
-    }
-    fs::rename(&part, &target).map_err(|e| {
-        let _ = fs::remove_file(&part);
-        format!("保存更新包失败: {e}")
-    })?;
-    let final_total = total.or(Some(downloaded));
-    emit_update_progress(&app, downloaded, final_total, true);
+    };
+    write_and_verify_update(
+        &mut reader,
+        &part,
+        &target,
+        &expected_md5,
+        size,
+        &mut progress,
+    )?;
+    emit_update_progress(&app, size, total, true);
     Ok(target.to_string_lossy().into_owned())
 }
 
-/// 启动下载好的安装包并退出当前应用（Windows 静默原地升级；Linux AppImage 自替换；macOS 打开 DMG）。
+/// 启动下载好的安装包：Windows 静默原地升级并退出；Linux AppImage 自替换并退出；
+/// Linux deb / macOS DMG 交给系统安装器打开，应用保持运行（界面按钮显示为「打开安装包」）。
 #[tauri::command(async)]
 fn restart_update(app: tauri::AppHandle, path: String) -> Result<(), String> {
     if !Path::new(&path).is_file() {
@@ -927,7 +957,6 @@ fn restart_update(app: tauri::AppHandle, path: String) -> Result<(), String> {
             .arg(&path)
             .spawn()
             .map_err(|e| format!("打开更新包失败: {e}"))?;
-        app.exit(0);
         return Ok(());
     }
     #[allow(unreachable_code)]
@@ -1386,12 +1415,45 @@ mod tests {
             "url": "https://inkmark.lhaox.com/#download",
             "notes": "## 新增\n- x",
             "downloads": {
-                "windows-x64": { "url": "https://inkmark.lhaox.com/download/a.exe", "fileName": "a.exe", "md5": "ABC", "size": 123 }
+                "windows-x64": { "url": "https://inkmark.lhaox.com/download/a.exe", "fileName": "a.exe", "md5": "b2401160ecfeb6bedc6055bc81d875ae", "size": 123 }
             }
         });
         let out = parse_update_info(value).unwrap();
         assert_eq!(out["downloads"]["windows-x64"]["fileName"], "a.exe");
         assert_eq!(out["downloads"]["windows-x64"]["size"], 123);
+        let bad = serde_json::json!({
+            "version": "9.9.9",
+            "url": "https://inkmark.lhaox.com/#download",
+            "downloads": {
+                "windows-x64": { "url": "https://inkmark.lhaox.com/download/a.exe", "md5": "ABC", "size": 123 }
+            }
+        });
+        assert!(parse_update_info(bad).is_err());
+        assert!(validate_update_download(
+            "http://inkmark.lhaox.com/a.exe",
+            "b2401160ecfeb6bedc6055bc81d875ae",
+            1
+        )
+        .is_err());
+        assert!(validate_update_download("https://inkmark.lhaox.com/a.exe", "abc", 1).is_err());
+        assert!(validate_update_download(
+            "https://inkmark.lhaox.com/a.exe",
+            "b2401160ecfeb6bedc6055bc81d875ae",
+            0
+        )
+        .is_err());
+        assert!(validate_update_download(
+            " https://inkmark.lhaox.com/a.exe",
+            "b2401160ecfeb6bedc6055bc81d875ae",
+            1
+        )
+        .is_err());
+        assert!(validate_update_download(
+            "https://inkmark.lhaox.com/a.exe",
+            "b2401160ecfeb6bedc6055bc81d875ae",
+            1
+        )
+        .is_ok());
         assert_eq!(sanitize_update_file_name("a/b:c.exe"), "a_b_c.exe");
         assert_eq!(sanitize_update_file_name(".."), "inkmark-update.bin");
         assert_eq!(sanitize_update_file_name("  "), "inkmark-update.bin");
@@ -1402,6 +1464,51 @@ mod tests {
             "5d41402abc4b2a76b9719d911017c592"
         );
         let _ = fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn read_file_rejects_invalid_gb18030() {
+        let path = tmp_path("bad-gb18030");
+        fs::write(&path, [0xFF, 0xFF]).unwrap();
+        assert!(read_file(path.clone()).is_err());
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn update_download_verifies_and_cleans_partial_files() {
+        let dir = std::env::temp_dir().join(format!(
+            "inkmark-update-test-{}-{}",
+            std::process::id(),
+            TMP_SEQ.fetch_add(1, AtomicOrdering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let md5 = "5d41402abc4b2a76b9719d911017c592"; // "hello"
+        let part = dir.join("a.bin.part");
+        let target = dir.join("a.bin");
+        let mut seen = Vec::new();
+        write_and_verify_update(&b"hello"[..], &part, &target, md5, 5, |n| seen.push(n)).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"hello");
+        assert!(!part.exists());
+        assert_eq!(seen.last(), Some(&5));
+        assert!(verify_update_file(&target, md5, 5).is_ok());
+
+        let target2 = dir.join("b.bin");
+        assert!(write_and_verify_update(
+            &b"hello"[..],
+            &part,
+            &target2,
+            "00000000000000000000000000000000",
+            5,
+            |_| {}
+        )
+        .is_err());
+        assert!(!part.exists() && !target2.exists());
+
+        assert!(write_and_verify_update(&b"hello"[..], &part, &target2, md5, 4, |_| {}).is_err());
+        assert!(!part.exists() && !target2.exists());
+        assert!(verify_update_file(&target2, md5, 5).is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

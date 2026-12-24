@@ -425,7 +425,7 @@ export default function App() {
   }, [theme])
 
   useEffect(() => {
-    if (!token) return
+    if (!token || section !== 'feedback') return
     let cancelled = false
     setLoading(true)
     setError('')
@@ -453,7 +453,7 @@ export default function App() {
     }
     // clearSession 只操作本地状态，不需要作为依赖
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, status, offset, reloadKey])
+  }, [token, section, status, offset, reloadKey])
 
   useEffect(() => {
     if (!token || section !== 'home') return

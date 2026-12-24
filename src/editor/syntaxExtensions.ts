@@ -38,11 +38,6 @@ export function remarkSyntax(switches: SyntaxSwitches) {
   })
 }
 
-/** 下标/上标的 mdast transformer（在 parse 后跑） */
-export function subSupTransformer(switches: SyntaxSwitches) {
-  return $remark('inkmarkSubSupTransform', () => syntaxRemarkPlugins(switches)[1])
-}
-
 /** 高亮 ==x== → <mark>（样式在 src/styles/content.css 的 mark） */
 export const highlightSchema = $markSchema('mark', () => ({
   inclusive: false,

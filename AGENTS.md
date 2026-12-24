@@ -74,7 +74,7 @@ src/types/                     本地 d.ts 覆盖（micromark-extension-mark / m
 src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要同步这里
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
 src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导入导出
-                            / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）/ 应用内更新（下载/校验/重启）+ 字符集读写 + 在跑的 31 个单测
+                            / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）/ 应用内更新（下载/校验/重启）+ 字符集读写 + 在跑的 33 个单测
 site/                       官网（React 19 + TS + Vite 黑白柔和静态站，不展示截图/录屏，闭源无仓库入口，三平台下载栏目 + Windows x64/ARM64/x86 + macOS arm64/x64 DMG + Linux AppImage/deb + 独立更新日志页 /changelog.html；SEO/GEO 预渲染 + JSON-LD + FAQ + robots/sitemap/llms.txt）：src/ 页面源码 + public/ 资源与 latest.json + dist/ 构建产物（npm run site:build）
                             + 分享图 + download/ 安装包
                             + 部署说明与待办清单（site/README.md）
@@ -383,7 +383,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     **改样式必须改后面那一份**，改前面那份会被静默覆盖。
 17. **菜单 id 要四处手工对齐**：`src-tauri/src/menu.rs` 的 `mod id` ↔ `src/App.tsx` 的 `onMenu()` ↔
     `src/shortcuts.ts` 的 `EDITOR_KEYS` ↔ `src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键表（第四份是纯文案，最容易被忘）。
-18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **182 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
+18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **187 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
     `docs/REGRESSION.md` 与 `scripts/ui-probe/README.md` 已不再写条数，将来要写就用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）。
     **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：缩放、自动保存计时、
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
@@ -456,7 +456,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     「优先相对路径」只在图片位于文档目录内时生效（`../` 开头仍复制进 assets/）。
 32. **其它审计修复**：侧栏顶层过滤用 `samePath`；文件夹搜索 250ms 去抖 + 丢弃过期结果；Windows 大小写改名允许；
     PDF 导出在源码模式禁用并提示；导出 HTML 图表渲染失败保留源码；删掉死代码（printDoc/zoomLevel/matchLine/未用 SVG）。
-33. **测试**：Rust 31 个单测（含 PDF 页眉页脚模板转换、overlay 合并、占位符/日期、编码写回、显式字符集与缓存迁移、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 38 条（含 YAML front matter round-trip、headings 跳过 frontmatter、路径 UNC/大小写、NSIS、capabilities scope）；探针 182 条（含 frontmatter 元数据块+保存回写、图表/更新弹窗应用内进度与重启、状态栏/字符集/侧栏拖宽/空栏入口）。
+33. **测试**：Rust 33 个单测（含 PDF 页眉页脚模板转换、overlay 合并、占位符/日期、编码写回与非法 GB18030 拒绝、显式字符集与缓存迁移、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、更新流校验/失败清理、快照多标签图片）；npm test 40 条（含 YAML front matter round-trip、headings 跳过 frontmatter、路径 UNC/大小写、NSIS、capabilities scope、图片引用转义/重名改写）；探针 187 条（含 frontmatter 元数据块+保存回写、图表/更新弹窗应用内进度与重启/打开安装包、待落盘图片改名校验、状态栏/字符集/侧栏拖宽/空栏入口）。
 
 **2026-10-12 二次审计修复（pre-push / 探针 / cargo test 覆盖）**
 34. **本地图片真正能显示**：Markdown 图片保留相对 src，编辑器里经 `resolveImagePath` + `convertFileSrc` 按当前文档目录转 asset URL；启用 `assetProtocol`（scope `**`）。同时修了 remark 把无 title 图片解析成 `null`、Milkdown imageSchema 只收 string 导致整张图被丢掉的原生 bug（`normalizeImageTitles`）。
@@ -471,7 +471,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 
 40. **检查更新**：当前 `site/public/latest.json` 是 `0.1.4`，与桌面端版本一致，所以手动检查只会提示「已是最新版本（0.1.4）」，这是正常结果而非功能失效；真出新版时把清单版本/notes/url/downloads 改高即可弹更新弹窗。`checkUpdate` 现在不再把请求失败或格式错误静默吞成「已是最新」：Rust 报错/形状不对会走 errorbar；请求带时间戳绕过缓存；`showError` 对 Error 取 message 去掉 `Error: ` 前缀。
     弹窗在 `src/UpdateDialog.tsx`（CSS 在 App.css「更新弹窗」段）：显示新/当前版本与分组更新日志（notes 按 `## 标题` 分组、`- ` 条目成列表，无 notes 显示空状态）；宽 `min(520px, 100%)`、高 `min(680px, 100dvh - 48px)`，只有日志区滚动、标题和按钮固定；初始焦点在关闭按钮、Esc 关闭、Tab 循环。
-    **应用内更新（2026-12-25）**：按钮为「下次提醒 / 立即更新」（不再跳过版本）；点立即更新后后端 `download_update` 用 ureq 下到 `app_config_dir/updates/<fileName>`，按 80ms 节流 emit `inkmark://update-progress` 给弹窗内进度条，校验 MD5/大小后缓存复用；下载完成按钮变「重启更新」，点后 `restart_update` 启动安装包并 `app.exit(0)`。Windows 走 `/S /UPDATE /R` 静默原地升级（安装器 `.onInstSuccess` 的 `/R` 会重启应用）；Linux AppImage 自替换重启、deb 交系统安装器；macOS 打开 DMG 并退出。重启前检查所有文档未保存改动，有脏文档则提示先保存。`latest.json` 的 `downloads` 按平台键（`windows-x64/arm64/x86`、`macos-arm64/x64`、`linux-appimage/deb`）给 `url/fileName/md5/size`，`site:check` 校验七键齐全且与本地安装包一致。
+    **应用内更新（2026-12-25；审计后更新）**：按钮为「下次提醒 / 立即更新」；弹窗清单入口必须在 `downloads` 里提供 `https://` url + 32 位 `md5` + 正数 `size`（前端 `isUpdateDownload` 与 Rust `parse_update_info`/`validate_update_download` 双重校验；缺字段/非 HTTPS 直接拒绝）。`download_update` 用 ureq 下到 `app_config_dir/updates/<fileName>` 的唯一 `<pid>.<seq>.part`，下载完成强制校验大小与 MD5 后原子改名（失败清 part），缓存命中也重新校验；按 80ms 节流 emit `inkmark://update-progress`。下载中弹窗禁止关闭/遮罩/Esc，并用 ref 防止并发重复下载；`doCheckUpdate` 在下载中不重置进度。完成后 Windows / Linux AppImage 按钮为「重启更新」（`restart_update` 启动安装包并 `app.exit(0)`：Windows `/S /UPDATE /R`，AppImage 自替换重启）；Linux deb / macOS 显示「打开安装包」，只交系统安装器打开、应用不退出（`canRestart` 由 `update_target()` 得出）。重启前检查所有文档未保存改动，有脏文档则提示先保存。
 
 **2026-12-21 全仓审计修复**
 
@@ -490,7 +490,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 49. **配色回收为「果摊淡彩」（finesse quieter）**：保留果摊色相但降低彩度与面积——三张指标卡由整块高饱和改为浅芒果黄 `#ffe6ad` / 浅薄荷绿 `#d6f2e8` / 浅珊瑚粉 `#ffe0e7` 深字（暗色主题改为深色淡彩卡 `#3b2f16`/`#16332b`/`#3a1e27` 配浅字）；图表卡底色收成近白暖/近白绿 `#fff8ea` / `#f1faf6`（暗色 `#262217` / `#172620`）；导航选中、版本胶囊、筛选/状态选中从满色亮黄改为浅黄底深字（暗色 `#4a3a17` + `#ffe6ad`）；曲线略细（2.2px）且色值降饱和（Windows `#2563eb`、macOS `#c2255c`、Linux `#d9480f`、浏览 `#0f8b7d`）；登录按钮保留柔和芒果黄 `#f0b429` 并减弱阴影；页面氛围渐隐、骨架上色跟着淡彩；布局、数据、交互与圆点/整数刻度等均未变。
 50. **0.1.3 发布**：七平台安装包已出并接入官网（Windows x64/ARM64/x86、macOS arm64/x64、Linux AppImage/deb），MD5/大小见第 19 条，`site/public/download/` 只保留当前版。macOS workflow 改用 `macos-15-intel`（`macos-15` 现指向 arm64 runner，容量紧张时排队 15 分钟会被取消；x64 runner 交叉编译两个 target）。**macOS 大小写坑**：`src/outline.ts` 与 `src/Outline.tsx` 只差大小写，Linux 区分大小写能过，macOS 大小写不敏感文件系统直接 TS 编译报 TS1149，已把解析器改名 `src/headings.ts`；以后新增文件名别只靠大小写区分。
 51. **Windows 安装包支持原地升级（2026-12-22）**：Tauri 默认 NSIS 模板在检测到旧版本时会弹出卸载/重装页面（默认选项是卸载旧版）。现用自定义模板 `src-tauri/nsis/installer.nsi`（`bundle.windows.nsis.template` 指向它）：`PageReinstall` 在 `$R0 = 1` 且非 WiX 时直接 `Abort` 跳过页面，安装段直接覆盖旧版并更新注册表/卸载器，不调用旧卸载器；同版本维护页与降级逻辑保留，WiX 迁移仍走卸载。**升级 Tauri CLI 时要同步这个模板**（基于 Tauri CLI 2.12.1），`test/nsis-upgrade.test.ts` 锁住该行为。
-52. **更新弹窗改版（2026-12-23）**：从原来一行 `p` 放 notes 改成 `src/UpdateDialog.tsx` 结构化弹窗：日志按 `##` 分组、`- ` 列表渲染，notes 区域独立滚动，标题/按钮固定；宽度 `min(520px, 100%)`、最大高度 `min(680px, 100dvh - 48px)`（小视口 `@media (max-width: 520px)` 收紧内边距），按钮在 2026-12-25 改为次操作「下次提醒」+ 主操作「立即更新」（下载中变为禁用态，完成后变「重启更新」）；Esc/遮罩关闭、初始焦点在关闭按钮、Tab 焦点循环。`App.css` 里 `.modal button:first-child` 会误伤弹窗内按钮，弹窗按钮样式必须用 `.modal.update-dialog ...` 的更高优先级（注意 `.update-dialog` 与 `.modal` 是同一元素，不能写成 `.modal .update-dialog`）。探针新增窄窗口与分组日志断言。
+52. **更新弹窗改版（2026-12-23）**：从原来一行 `p` 放 notes 改成 `src/UpdateDialog.tsx` 结构化弹窗：日志按 `##` 分组、`- ` 列表渲染，notes 区域独立滚动，标题/按钮固定；宽度 `min(520px, 100%)`、最大高度 `min(680px, 100dvh - 48px)`（小视口 `@media (max-width: 520px)` 收紧内边距），按钮在 2026-12-25 改为次操作「下次提醒」+ 主操作「立即更新」（下载中变为禁用态，完成后变「重启更新」或「打开安装包」）；下载中关闭按钮/遮罩/Esc 均不响应，非下载中可 Esc/遮罩关闭；初始焦点在关闭按钮、Tab 焦点循环。`App.css` 里 `.modal button:first-child` 会误伤弹窗内按钮，弹窗按钮样式必须用 `.modal.update-dialog ...` 的更高优先级（注意 `.update-dialog` 与 `.modal` 是同一元素，不能写成 `.modal .update-dialog`）。探针新增窄窗口与分组日志断言。
 53. **状态栏当前文件路径（2026-12-23）**：`Statusbar.tsx` 左下角紧挨侧栏开关显示「目录 + 文件名」（`#footer-folder-location`，无路径的未保存文档隐藏；目录与文件名分 span，目录过长省略、文件名保留，`direction:ltr` 防路径被 RTL 反转）；点击或 Enter/Space 调 `openPath(dir)` 在系统文件管理器打开目录（**ACL：`opener:default` 不含 open_path，capabilities 必须写成带 scope 的对象权限 `{"identifier":"opener:allow-open-path","allow":[{"path":"**"}]}`，只加字符串权限会报 `Not allowed to open path`；`tauri.conf.json` 插件配置 `requireLiteralLeadingDot:false` 才能匹配 `.` 开头路径段**；`test/capabilities.test.ts` 锁住）；悬停 `data-tip` 显示完整目录；源码模式 = 目录 + 退出按钮 + 右侧统计，窄屏随侧栏宽度限制宽度（极端窄时只留文件夹图标）。容器与左侧栏按钮贴着正文左边界（状态栏 left = 侧栏宽）。
 54. **状态栏右下角顺序与字符集切换（2026-12-23）**：float right 先出现的在右，DOM 顺序是「字符集 → 换行符 → 字数」，视觉从左到右为 `N 词`、`LF/CRLF`、`UTF-8/UTF-8 BOM/GB18030`。字符集按钮最右，点击或 Enter 展开 `#footer-encoding-info` 菜单（当前项打勾，点空白/Esc 收起；展开时隐藏按钮 tooltip 防遮挡菜单）。切换字符集只改当前 tab 的 `encoding`，保存时算脏并随 `writeFile(path, content, encoding)` 显式传给 Rust（返回 `{mtime, encoding}` 实际结果，GB18030 回退时同步实际值）；`read_file` 返回识别到的 `encoding`。`encoding/savedEncoding` 已进 stash、崩溃快照、dirty 判定与快照恢复；Rust `write_file` 可带 encoding（缺省沿用缓存），23 个单测；探针新增 5 条断言（顺序/菜单/切换保存/键盘）。
 55. **侧栏拖宽卡顿与文件树横向滚动（2026-12-23）**：`Sidebar` 拖拽不再每个 mousemove setState 重渲染整个 App，而是 rAF 节流直接写 `document.documentElement` 的 `--sidebar-width`（侧栏/正文/状态栏/tab 条共用），松手才 `onResizeWidth` 提交并持久化；拖拽中 `html.sidebar-resizing` 关掉宽度过渡并统一 `col-resize` 光标，`App` 用 `useLayoutEffect` 初始/持久化变量。文件树去掉 `allow-file-tree-scroll`，`.sidebar-content {overflow-x:hidden}`；`.file-node-content` 改 flex + min-width:0，`.file-node-title` 省略号，长文件名悬停 `title` 看全名；探针断言拖拽中 CSS 变量/正文/状态栏同步且 transition 0s，以及长文件名不产生横向滚动。
@@ -501,7 +501,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 
 60. **0.1.4 发布（2026-12-24）**：版本号 0.1.4 同步五处（package/lock、Cargo.toml/lock、tauri.conf、latest.json、site config）；七平台安装包已出并更新 `site/public/download/`（旧 0.1.3 包已清）：Windows x64 5,741,773 字节 / `b2401160ecfeb6bedc6055bc81d875ae`、arm64 5,493,428 / `c7d36b1ff3393e41f229501c1a31cadb`、x86 5,516,851 / `9e586a4944097938ad0309865c980c51`；macOS arm64 6,201,434 / `7822e0e9242344235cd383af2a08202a`、x64 6,401,449 / `f605d3d10d133306905aef1874c29f59`（Actions run 51395245237）；Linux AppImage 85,621,240 / `012e240a93d69e45fcfee6e2cc54c181`、deb 6,942,644 / `dc936437ab6dbab73cafec9ede03551e`。`site:build` 与 `site:check -- --deploy` 全通过；本版含更新弹窗、状态栏路径/字符集、侧栏拖宽与查找内嵌、YAML front matter、无 footer/+、细滚动条、opener ACL 与 NSIS 原地升级。
 
-61. **应用内更新（2026-12-25）**：更新弹窗内的进度下载与重启链路见第 40 条；新增依赖 `md-5 = "0.11"`（MIT/Apache-2.0）；`download_update`/`update_target`/`restart_update` 均标 `#[tauri::command(async)]`；`scripts/site-check.cjs` 新增 `downloads` 七平台清单与本地包 MD5/大小一致性校验；探针新增进度条推进、完成后按钮变「重启更新」及点击传路径断言（182 条）。
+61. **应用内更新（2026-12-25）**：更新弹窗内的进度下载与重启链路见第 40 条；新增依赖 `md-5 = "0.11"`（MIT/Apache-2.0）；`download_update`/`update_target`/`restart_update` 均标 `#[tauri::command(async)]`；`scripts/site-check.cjs` 新增 `downloads` 七平台清单与本地包 MD5/大小一致性校验；探针新增进度条推进、下载中禁止关闭、完成后按钮变「重启更新」/「打开安装包」及点击传路径断言（187 条）。
 
 ## 7. 已知未做（别当 bug）
 
@@ -512,6 +512,8 @@ Windows 原生菜单的观感确认（我这边看不到）。
 **GFM 单波浪线删除线被无条件关掉了**（Typora 的删除线只有 ~~x~~；GFM 默认连 ~x~ 也算，
 会把文档里的 ~2~ 保存成 ~~2~~）——补丁在 syntaxExtensions.ts 的 remarkSyntax 里。
 代码块的行号/缩进开关改了会重挂编辑器（光标回到开头），同 Typora 的「重启后生效」。
+
+62. **审计修复（2026-12-25）**：①外部改动监听不再 1.5s 忽略所有事件：延迟 200ms 后按 `mtimeRef` 比对，紧跟自己保存的外部写入会弹冲突/跟进；②`read_file` 对含 NUL 或 `GB18030.decode` 出错的文件直接报错，不再缓存 GB18030 后写坏；③pending 图片用 `pendingImageName` 归一 `./`/`%20`，重名落盘后 `remapPendingImagePaths` 同时改写转义引用；`saveToPath` 在路径改写时 `setEditorKey` 重挂编辑器同步实际路径；④更新清单强制 HTTPS + 32 位 MD5 + 正数大小，下载核心抽 `write_and_verify_update` 并用 Rust 单测覆盖校验失败清理；⑤下载期间弹窗禁止关闭并用 ref 防重复下载，Rust part 文件名带 pid+序号；⑥deb/macOS 不再伪装重启：按钮显示「打开安装包」，`restart_update` 打开安装包且不退出应用；⑦admin 反馈列表 effect 仅在 `section==='feedback'` 运行并把 `section` 加入依赖；⑧删除未使用的 `themePreviewDoc`、`subSupTransformer`。
 
 <!-- aoci:begin -->
 ## AOCI 仓库认知

@@ -289,8 +289,10 @@ export function watchFile(path: string): Promise<void> {
 export interface UpdateDownload {
   url: string
   fileName?: string
-  md5?: string
-  size?: number
+  /** 更新包 MD5（32 位十六进制），下载完成后强制校验 */
+  md5: string
+  /** 更新包大小（字节），必须大于 0 且与下载结果一致 */
+  size: number
 }
 
 /** 检查更新：从指定 URL 拉一个 JSON（{version, url, notes, downloads}），失败抛错 */
@@ -304,12 +306,16 @@ export interface UpdateInfo {
 function isUpdateDownload(v: unknown): v is UpdateDownload {
   if (typeof v !== 'object' || v === null) return false
   const o = v as Record<string, unknown>
+  const url = typeof o.url === 'string' ? o.url : ''
   return (
-    typeof o.url === 'string' &&
-    o.url.length > 0 &&
+    url === url.trim() &&
+    /^https:\/\//i.test(url) &&
     (o.fileName == null || typeof o.fileName === 'string') &&
-    (o.md5 == null || typeof o.md5 === 'string') &&
-    (o.size == null || (typeof o.size === 'number' && Number.isFinite(o.size) && o.size >= 0))
+    typeof o.md5 === 'string' &&
+    /^[0-9a-f]{32}$/i.test(o.md5.trim()) &&
+    typeof o.size === 'number' &&
+    Number.isSafeInteger(o.size) &&
+    o.size > 0
   )
 }
 
@@ -345,15 +351,15 @@ export function updateTarget(): Promise<string> {
 /** 应用内更新：下载安装包到本地缓存并返回路径；进度通过 inkmark://update-progress 事件上报 */
 export function downloadUpdate(
   url: string,
+  md5: string,
+  size: number,
   fileName?: string | null,
-  md5?: string | null,
-  size?: number | null,
 ): Promise<string> {
   return invoke<string>('download_update', {
     url,
     fileName: fileName ?? null,
-    md5: md5 ?? null,
-    size: size ?? null,
+    md5,
+    size,
   })
 }
 

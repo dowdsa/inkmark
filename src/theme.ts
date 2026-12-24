@@ -83,10 +83,3 @@ export function applyThemeTransient(id: string): void {
 export function themeCss(id: string): string {
   return `${content}\n${find(id).css}`
 }
-
-/** 主题预览：Typora 每个预览格是一个 150×200 的 iframe（.theme-preview-content），同款做法 */
-export function themePreviewDoc(id: string): string {
-  // 预览格只有 150×200，按编辑器整页度量（#write 上边距 36 / 左右 30、h1 2rem）会挤爆；
-  // 这段只收紧预览文档的排版，配色/字体仍全部来自被测主题
-  return `<!doctype html><html><head><meta charset="utf-8"><style>${themeCss(id)}#write{max-width:none!important;padding:14px 12px!important;box-sizing:border-box;min-height:0}#write h1{font-size:18px!important;margin:0 0 8px!important;padding-bottom:4px!important}#write p{font-size:11px!important;margin:0 0 6px!important;line-height:1.5!important}#write blockquote{font-size:10px!important;margin:6px 0!important;padding:2px 8px!important}#write pre{font-size:9px!important;margin:6px 0!important;padding:4px 6px!important}</style></head><body><div id="write"><h1>标题</h1><p>正文 Typography</p><blockquote><p>引用</p></blockquote><pre><code>code</code></pre></div></body></html>`
-}

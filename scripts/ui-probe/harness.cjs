@@ -58,7 +58,7 @@ window.__TAURI_INTERNALS__ = {
     }
     if (cmd === 'save_image') {
       if (window.__failSaveImage) throw new Error('模拟图片写入失败');
-      return 'assets/' + args.name;
+      return window.__saveImageResult ?? ('assets/' + args.name);
     }
     if (cmd === 'read_file') {
       const written = window.__files[args.path];

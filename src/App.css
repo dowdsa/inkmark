@@ -1896,6 +1896,11 @@ button {
   outline-offset: 1px;
 }
 
+.modal.update-dialog .update-close:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .update-notes-title {
   margin: 0 26px 10px;
   font-size: 14px;

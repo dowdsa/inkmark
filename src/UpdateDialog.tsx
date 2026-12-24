@@ -8,6 +8,8 @@ export type UpdateDownloadState = {
   total: number | null
   percent: number | null
   path?: string
+  /** 当前平台能否静默安装并自动重启（Windows / Linux AppImage） */
+  canRestart?: boolean
   error?: string
 }
 
@@ -48,6 +50,14 @@ export function UpdateDialog({ info, currentVersion, download, onDownload, onRes
   const closeRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const sections = info.notes ? parseNotes(info.notes) : []
+  const downloading = download.state === 'downloading'
+  const downloadingRef = useRef(downloading)
+  downloadingRef.current = downloading
+  const canRestart = download.canRestart !== false
+  // 下载中不响应关闭/遮罩：否则重开弹窗会与后台下载争同一个安装包临时文件
+  const requestClose = () => {
+    if (!downloading) onClose()
+  }
 
   useEffect(() => {
     closeRef.current?.focus()
@@ -55,7 +65,7 @@ export function UpdateDialog({ info, currentVersion, download, onDownload, onRes
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
-        onClose()
+        if (!downloadingRef.current) onClose()
         return
       }
       if (e.key !== 'Tab') return
@@ -76,7 +86,7 @@ export function UpdateDialog({ info, currentVersion, download, onDownload, onRes
   }, [onClose])
 
   return (
-    <div className="modal-overlay update-overlay" onMouseDown={onClose}>
+    <div className="modal-overlay update-overlay" onMouseDown={requestClose}>
       <div
         ref={dialogRef}
         className="modal update-dialog"
@@ -85,7 +95,7 @@ export function UpdateDialog({ info, currentVersion, download, onDownload, onRes
         aria-labelledby="update-dialog-title"
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <button ref={closeRef} className="update-close" onClick={onClose} aria-label={t('关闭')} title={t('关闭')}>
+        <button ref={closeRef} className="update-close" onClick={requestClose} disabled={downloading} aria-label={t('关闭')} title={t('关闭')}>
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
             <path d="m4 4 8 8m0-8-8 8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
           </svg>
@@ -130,7 +140,9 @@ export function UpdateDialog({ info, currentVersion, download, onDownload, onRes
               {download.state === 'error'
                 ? t('下载失败：{message}', { message: download.error || '' })
                 : download.state === 'done'
-                  ? t('下载完成，可重启更新')
+                  ? canRestart
+                    ? t('下载完成，可重启更新')
+                    : t('下载完成，可打开安装包')
                   : download.percent !== null
                     ? t('正在下载更新… {percent}%', { percent: Math.floor(download.percent) })
                     : t('正在下载更新…')}
@@ -143,11 +155,11 @@ export function UpdateDialog({ info, currentVersion, download, onDownload, onRes
           </button>
           {download.state === 'done' ? (
             <button className="update-download update-restart" onClick={onRestart}>
-              {t('重启更新')}
+              {canRestart ? t('重启更新') : t('打开安装包')}
             </button>
           ) : (
-            <button className="update-download" onClick={onDownload} disabled={download.state === 'downloading'}>
-              {download.state === 'downloading' ? t('正在更新…') : t('立即更新')}
+            <button className="update-download" onClick={onDownload} disabled={downloading}>
+              {downloading ? t('正在更新…') : t('立即更新')}
             </button>
           )}
         </div>

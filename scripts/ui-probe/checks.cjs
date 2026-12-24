@@ -982,6 +982,49 @@ const { openApp, checker } = require('./harness.cjs')
       await imgFlow.close()
     }
 
+    // ⑦a-pending 未保存图片：空格转义预览 + 重名落盘后编辑器和磁盘路径同步
+    const pendingImg = await openApp({ chromium })
+    try {
+      const pp = pendingImg.page
+      await pp.evaluate(() => {
+        window.__dialogPath = '/tmp/my pic.png'
+        window.__savePath = '/tmp/pending-img.md'
+        window.__saveImageResult = 'assets/my pic-2.png'
+        window.__calls.length = 0
+      })
+      await pendingImg.menu('image')
+      await pp.waitForTimeout(600)
+      const preview = await pp.evaluate(() => {
+        const img = document.querySelector('#write img[data-md-src]')
+        return { raw: img?.getAttribute('data-md-src') ?? '', src: img?.getAttribute('src') ?? '' }
+      })
+      c.ok(
+        '未保存文档插入带空格图片：%20 路径仍能显示内存预览',
+        preview.raw === 'assets/my%20pic.png' && preview.src.startsWith('data:image/png;base64,'),
+        JSON.stringify(preview),
+      )
+      await pendingImg.menu('save')
+      await pp.waitForTimeout(900)
+      const after = await pp.evaluate(() => {
+        const call = window.__calls.filter((x) => x[0] === 'write_file').pop()
+        const img = document.querySelector('#write img[data-md-src]')
+        return {
+          saved: String(call?.[1]?.content ?? ''),
+          raw: img?.getAttribute('data-md-src') ?? '',
+          src: img?.getAttribute('src') ?? '',
+        }
+      })
+      c.ok(
+        '待落盘图片重名改名后：磁盘与编辑器都改成实际路径（不保留旧引用）',
+        after.saved.includes('assets/my%20pic-2.png') &&
+          after.raw === 'assets/my%20pic-2.png' &&
+          after.src.endsWith('/tmp/assets/my pic-2.png'),
+        JSON.stringify(after),
+      )
+    } finally {
+      await pendingImg.close()
+    }
+
     // ⑦aa 相对图片路径守卫：文档目录外的图片必须复制进 assets/，不能插 ../ 相对路径
     await app.loadDemo()
     await page.evaluate(() => { window.__dialogPath = '/var/outside/pic.png' })
@@ -1273,8 +1316,8 @@ const { openApp, checker } = require('./harness.cjs')
     try {
       const up = upd.page
       await up.evaluate(() => {
-        window.__updateTarget = 'linux-deb'
-        window.__downloadUpdatePath = '/tmp/update-test.deb'
+        window.__updateTarget = 'linux-appimage'
+        window.__downloadUpdatePath = '/tmp/update-test.AppImage'
         window.__downloadMs = 500
         window.__restartUpdate = null
         window.__downloadUpdateArgs = null
@@ -1283,10 +1326,10 @@ const { openApp, checker } = require('./harness.cjs')
           url: 'https://inkmark.lhaox.com/#download',
           notes: '## 新增\n- 新功能一\n- 新功能二\n\n## 修复\n- 修复一',
           downloads: {
-            'linux-deb': {
-              url: 'https://inkmark.lhaox.com/download/test.deb',
-              fileName: 'test.deb',
-              md5: 'abc',
+            'linux-appimage': {
+              url: 'https://inkmark.lhaox.com/download/test.AppImage',
+              fileName: 'test.AppImage',
+              md5: 'b2401160ecfeb6bedc6055bc81d875ae',
               size: 4000,
             },
           },
@@ -1315,6 +1358,10 @@ const { openApp, checker } = require('./harness.cjs')
       await up.waitForSelector('.update-dialog')
       await up.click('.update-download')
       await up.waitForTimeout(180)
+      c.ok(
+        '下载中禁止关闭弹窗（避免重开并发下载同一个安装包）',
+        await up.evaluate(() => document.querySelector('.update-close')?.disabled === true),
+      )
       const progressMid = await up.evaluate(() => {
         const bar = document.querySelector('.update-progress')
         const fill = document.querySelector('.update-progress-fill')
@@ -1348,14 +1395,55 @@ const { openApp, checker } = require('./harness.cjs')
         '下载完成后按钮变为「重启更新」，进度条到 100% 且弹窗不溢出',
         doneState.text === '重启更新' && doneState.width === '100%' &&
           doneState.progressText?.includes('下载完成') && doneState.fits &&
-          doneState.args?.url === 'https://inkmark.lhaox.com/download/test.deb' &&
-          doneState.args?.fileName === 'test.deb',
+          doneState.args?.url === 'https://inkmark.lhaox.com/download/test.AppImage' &&
+          doneState.args?.fileName === 'test.AppImage' &&
+          doneState.args?.md5 === 'b2401160ecfeb6bedc6055bc81d875ae' &&
+          doneState.args?.size === 4000,
         JSON.stringify(doneState),
       )
       await up.click('.update-restart')
       await up.waitForTimeout(200)
       c.ok(
         '点击「重启更新」调用 restart_update 并传入下载好的安装包路径',
+        await up.evaluate(() => window.__restartUpdate?.path === '/tmp/update-test.AppImage'),
+      )
+      // 不支持自动安装重启的平台（Linux deb / macOS）按钮改为「打开安装包」
+      await up.evaluate(() => {
+        window.__updateTarget = 'linux-deb'
+        window.__downloadUpdatePath = '/tmp/update-test.deb'
+        window.__restartUpdate = null
+        window.__downloadUpdateArgs = null
+        window.__updateInfo = {
+          version: '9.9.9',
+          url: 'https://inkmark.lhaox.com/#download',
+          notes: '## 修复\n- 修复一',
+          downloads: {
+            'linux-deb': {
+              url: 'https://inkmark.lhaox.com/download/test.deb',
+              fileName: 'test.deb',
+              md5: 'b2401160ecfeb6bedc6055bc81d875ae',
+              size: 4000,
+            },
+          },
+        }
+      })
+      await upd.menu('check-update')
+      await up.waitForSelector('.update-dialog')
+      await up.click('.update-download')
+      await up.waitForSelector('.update-restart', { timeout: 3000 })
+      const openState = await up.evaluate(() => ({
+        button: document.querySelector('.update-restart')?.textContent,
+        progress: document.querySelector('.update-progress-text')?.textContent,
+      }))
+      c.ok(
+        '不支持自动重启的平台：完成按钮显示为「打开安装包」',
+        openState.button === '打开安装包' && openState.progress?.includes('可打开安装包'),
+        JSON.stringify(openState),
+      )
+      await up.click('.update-restart')
+      await up.waitForTimeout(200)
+      c.ok(
+        '点击「打开安装包」仍调用 restart_update 打开安装包且不退出应用',
         await up.evaluate(() => window.__restartUpdate?.path === '/tmp/update-test.deb'),
       )
       // 已是最新版本提示：3 秒自动消失（不用点一下）

@@ -41,7 +41,7 @@ import {
   samePath,
 } from './paths'
 import { isImeComposing } from './ime.ts'
-import { remapPendingImagePaths } from './imagePaths.ts'
+import { pendingImageName, remapPendingImagePaths } from './imagePaths.ts'
 import {
   clearSnapshot,
   copyImage,
@@ -261,6 +261,7 @@ export default function App() {
   // 官网（inkmark.lhaox.com）上的检查更新清单
   const UPDATE_URL = 'https://inkmark.lhaox.com/latest.json'
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
+  const updateDownloadingRef = useRef(false)
   const [updateDownload, setUpdateDownload] = useState<UpdateDownloadState>({
     state: 'idle',
     downloaded: 0,
@@ -385,7 +386,8 @@ export default function App() {
 
   /** 未保存文档里的图片用内存 data URL 显示；保存落盘后由文件路径接管 */
   const resolvePendingImage = useCallback((src: string): string | undefined => {
-    const item = pendingImages.current.find((i) => src === `assets/${i.name}` || src === i.name)
+    const name = pendingImageName(src)
+    const item = pendingImages.current.find((i) => i.name === name || src === i.name)
     if (!item) return undefined
     return `data:${item.mime || mimeFromName(item.name)};base64,${item.data}`
   }, [])
@@ -537,18 +539,6 @@ export default function App() {
     return out
   }, [mode])
 
-  /** 自己写盘也会触发监听事件，且事件常在「我们记下新 mtime」之前到 —— 记个时间点给监听回调用 */
-  const selfWriteAtRef = useRef(0)
-
-  /** 写文档时用它代替 writeFile：打上「这是自己写的」时间戳，避免被误判成外部修改 */
-  const writeDocFile = useCallback(
-    async (path: string, content: string, encoding: TextEncoding) => {
-      selfWriteAtRef.current = Date.now()
-      return writeFile(path, content, encoding)
-    },
-    [],
-  )
-
   /** 换文档/保存后重新挂监听（Rust 侧同一时刻只监听一个文件，换文件即替换） */
   const rewatch = useCallback((path: string | null) => {
     if (path) void watchFile(path).catch(() => {}) // 监听只是增强，失败不打扰用户
@@ -580,7 +570,7 @@ export default function App() {
             /* 历史留档失败不影响本次保存 */
           }
         }
-        const result = await writeDocFile(path, fileText, encodingRef.current)
+        const result = await writeFile(path, fileText, encodingRef.current)
         const actualEncoding = normalizeEncoding(result.encoding)
         pathRef.current = path
         mtimeRef.current = result.mtime
@@ -594,6 +584,9 @@ export default function App() {
         if (finalMd !== contentRef.current) {
           contentRef.current = finalMd
           setContent(finalMd)
+          // 图片落盘遇到重名会被改成 *-2 等新路径；已挂载的编辑器不会重读 defaultValue，
+          // 不重挂的话下一次序列化仍会带回旧路径。只在路径真的改写时重挂（极少发生）。
+          if (remap.size > 0) setEditorKey((v) => v + 1)
         }
         pendingImages.current = pendingImages.current.filter((item) => !remap.has(item.name))
         setDoc({ path, savedContent: finalMd })
@@ -947,12 +940,18 @@ export default function App() {
   // 外部改动实时监听（Rust notify 常驻监听当前文件；MarkText 用 chokidar，思路一样）。
   // 窗口聚焦时的 mtime 复查保留做兜底 —— 监听失败或被平台吞掉时仍然能发现外部改动
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
     const p = listen('inkmark://file-changed', () => {
-      // 自己刚写盘的文件不要当外部改动（fs 事件常早于我们记下新 mtime）
-      if (Date.now() - selfWriteAtRef.current < 1500) return
-      void checkExternalChangeRef.current?.()
+      // 自己保存也会触发事件，且可能早于 writeFile 返回、mtimeRef 更新。延迟一拍，
+      // 等自己的保存落定后再比对磁盘 mtime：这样紧跟着保存后的外部写入也不会被当成自己而漏掉。
+      if (timer !== undefined) clearTimeout(timer)
+      timer = setTimeout(() => {
+        timer = undefined
+        void checkExternalChangeRef.current?.()
+      }, 200)
     })
     return () => {
+      if (timer !== undefined) clearTimeout(timer)
       void p.then((f) => f())
     }
   }, [])
@@ -1412,14 +1411,18 @@ export default function App() {
         if (silent) {
           const info = await checkUpdate(url)
           if (isNewer(info.version, version)) {
-            setUpdateDownload({ state: 'idle', downloaded: 0, total: null, percent: null })
+            if (!updateDownloadingRef.current) {
+              setUpdateDownload({ state: 'idle', downloaded: 0, total: null, percent: null })
+            }
             setUpdateInfo(info)
           }
         } else {
           setUpdateStatus('checking')
           const info = await checkUpdate(url)
           if (isNewer(info.version, version)) {
-            setUpdateDownload({ state: 'idle', downloaded: 0, total: null, percent: null })
+            if (!updateDownloadingRef.current) {
+              setUpdateDownload({ state: 'idle', downloaded: 0, total: null, percent: null })
+            }
             setUpdateInfo(info)
             setUpdateStatus('idle')
           } else {
@@ -1453,19 +1456,22 @@ export default function App() {
   }, [])
 
   const startUpdateDownload = useCallback(async () => {
-    if (!updateInfo || updateDownload.state === 'downloading') return
+    if (!updateInfo || updateDownloadingRef.current) return
+    updateDownloadingRef.current = true
     setUpdateDownload({ state: 'downloading', downloaded: 0, total: null, percent: 0 })
     try {
       const target = await updateTarget()
       const asset = updateInfo.downloads?.[target]
       if (!asset?.url) throw new Error(tr('当前版本没有提供当前平台的更新包下载地址'))
-      const path = await downloadUpdate(asset.url, asset.fileName ?? null, asset.md5 ?? null, asset.size ?? null)
+      const canRestart = target.startsWith('windows-') || target === 'linux-appimage'
+      const path = await downloadUpdate(asset.url, asset.md5, asset.size, asset.fileName ?? null)
       setUpdateDownload((prev) => ({
         ...prev,
         state: 'done',
         downloaded: prev.total ?? prev.downloaded,
         percent: 100,
         path,
+        canRestart,
       }))
     } catch (e) {
       setUpdateDownload((prev) => ({
@@ -1473,8 +1479,10 @@ export default function App() {
         state: 'error',
         error: localizeError(e instanceof Error ? e.message : String(e)),
       }))
+    } finally {
+      updateDownloadingRef.current = false
     }
-  }, [updateInfo, updateDownload.state, tr])
+  }, [updateInfo, tr])
 
   const restartForUpdate = useCallback(async () => {
     const path = updateDownload.path
@@ -1533,7 +1541,6 @@ export default function App() {
             return
           }
         }
-        selfWriteAtRef.current = Date.now()
         await writeFile(target, md)
         if (existing) {
           await switchTab(existing.id)
