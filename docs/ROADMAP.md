@@ -95,6 +95,11 @@ sudo apt update && sudo apt install -y \
 > **2026-10-09 方向变更（重要）**：用户提供了本机 Typora 的实测截图，目标是**经典窗口样式**——
 > **系统原生标题栏 + 系统原生菜单栏**，而不是之前做的自绘 24px 外壳 + ☰ 菜单。
 > 详见 `AGENTS.md` 第 5 节与 `docs/TYPORA_PARITY.md` 顶部的「方向变更」。
+>
+> **2026-12-24 再次变更**：用户给了另一款 md 编辑器的界面截图（仓库根 `PixPin_2026-12-24_10-08-35.png`），要求借鉴其界面。
+> 外壳已重做：**自绘标题栏（`decorations: false`）+ 画布 + 白色圆角卡片 + 胶囊标签/文件树 + 白色状态栏**；
+> 同一份 `menu.rs` 原生菜单改为 ☰ 点击后 `popup_app_menu` 在原位弹出（加速键/勾选/`update_menu` 不变）。
+> 因此下面「明确不抄：自绘 frameless 标题栏」一条作废；2026-10-09 那批 `decorations: true` 规则也被覆盖。
 
 ### 已完成（2026-10-09 收尾）
 
@@ -106,7 +111,7 @@ sudo apt update && sudo apt install -y \
 - [x] **原先置灰的 11 项全部实现**：查找替换（`#md-searchpanel`）、链接插入、图片插入（复制到 `assets/`）、
       专注模式（F8）、打字机模式（F9）、放大/缩小/实际大小（webview `setZoom`）、
       打开主题文件夹（含用户 `*.css` 主题）、导出 PDF（系统打印）、导出图片 PNG（html2canvas）、
-      帮助→许可与出处、文件栏内嵌的文件夹全文搜索（2026-12-23 从独立查找 tab 迁入，仅打开文件夹后显示）
+      帮助→关于（含许可说明，原「许可与出处」已并入）、文件栏内嵌的文件夹全文搜索（2026-12-23 从独立查找 tab 迁入，仅打开文件夹后显示）
 - [x] 侧边栏文件树（懒加载 / 自然排序 / 打开文件夹 / 在文件管理器中显示 / 拖宽）——更早完成；2026-12-23 拖宽改为 CSS 变量直写+rAF（无 React 重渲染/无过渡），文件树无横向滚动、长文件名自动省略；空栏目不显示占位提示，未开文件夹时文件栏提供「打开文件夹…」入口，条目字号 14px；侧栏只保留「文件/大纲」两个 tab，文件夹查找框内嵌文件列上方；YAML front matter 渲染为 `pre.md-meta-block`（title/tags 可读、保存原样写回）；底部 footer/新建 + 按钮已移除，打开文件夹同时放进原生菜单「文件 → 打开文件夹」，侧栏/正文滚动条 6px 且无上下箭头
 
 > 图表围栏补齐：mermaid 之外，flow（flowchart.js）与 sequence（@rokt33r/js-sequence-diagrams）也已渲染（都走 npm，见 `docs/TECH_STACK.md` 3.5）
@@ -178,7 +183,8 @@ sudo apt update && sudo apt install -y \
    - [ ] 命令表单一真相（学他们 `commands/descriptions.ts`）：治 6.5.17「菜单 id 四处手工对齐」
    - [ ] 可直接照搬的修法：路径分隔符（`platformPath.ts`，对应 6.5.1）、编码 round-trip 测试（6.5.3）、
          搜索高亮重渲染后刷新（`Search.refresh()`，对应 6.5.5）、Pandoc 改成先探测再给入口（对应 6.5.15）
-   - 明确不抄：muya 自研引擎、Electron 壳、自绘 frameless 标题栏（见 TECH_STACK 2.2 / 3.2 的论证）
+   - ~~明确不抄：muya 自研引擎、Electron 壳、自绘 frameless 标题栏（见 TECH_STACK 2.2 / 3.2 的论证）~~
+     （2026-12-24 用户明确要求借鉴参考界面后，自绘标题栏已做，见上）
 
 ## 3. 测试策略
 

@@ -67,6 +67,8 @@ window.__TAURI_INTERNALS__ = {
         ? { content: written, mtime: 1, encoding }
         : { content: ${demo}, mtime: 1, encoding };
     }
+    if (cmd === 'system_info') return { os: 'linux', arch: 'x86_64' };
+    if (cmd === 'pandoc_status') return true;
     if (cmd === 'stat_mtime') return window.__mtime ?? null;   // 外部改动检查用，测试里可改
     if (cmd === 'import_pandoc') return '# 导入的文档\\n\\n这是 Pandoc 转换结果。';
     if (cmd === 'get_recent_files') return ${recent};

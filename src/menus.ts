@@ -1,0 +1,194 @@
+import type { Theme } from './theme'
+import { basename } from './paths'
+
+/**
+ * 顶部功能导航栏的自绘下拉菜单（2026-12-24：菜单风格跟随 UI，不再弹系统原生菜单）。
+ *
+ * 结构 / 文案 / 菜单项 id 都镜像 src-tauri/src/menu.rs（那份仍是加速键、键盘导航与 update_menu
+ * 勾选同步的来源；**改菜单项时两边一起改**）。点菜单项最终都走 App 的 onMenu(id)，
+ * 与原生菜单事件是同一个分发入口。
+ */
+
+export type MenuKey = 'file' | 'edit' | 'paragraph' | 'format' | 'view' | 'theme' | 'help'
+
+export const MENU_KEYS: MenuKey[] = ['file', 'edit', 'paragraph', 'format', 'view', 'theme', 'help']
+
+/** 顶层菜单文字（取自 Menu.json 的菜单名，不带 & 助记符） */
+export const MENU_LABELS: Record<MenuKey, string> = {
+  file: '文件',
+  edit: '编辑',
+  paragraph: '段落',
+  format: '格式',
+  view: '视图',
+  theme: '主题',
+  help: '帮助',
+}
+
+export interface MenuCheckState {
+  canEdit: boolean
+  themeId: string
+  themes: Theme[]
+  sidebarVisible: boolean
+  sidebarTab: 'files' | 'outline'
+  sourceMode: boolean
+  focusMode: boolean
+  typewriterMode: boolean
+  recentFiles: string[]
+}
+
+export type MenuEntry =
+  | { kind: 'sep' }
+  | { kind: 'submenu'; label: string; items: MenuEntry[] }
+  | {
+      kind: 'item'
+      id: string
+      label: string
+      accel?: string
+      disabled?: boolean
+      checked?: boolean
+    }
+
+const item = (id: string, label: string, accel?: string, disabled = false, checked?: boolean): MenuEntry => ({
+  kind: 'item',
+  id,
+  label,
+  accel,
+  disabled,
+  checked,
+})
+const sep: MenuEntry = { kind: 'sep' }
+
+/** 构建某个顶层菜单的条目（每次打开时按当前状态现算，勾选/禁用/最近文件/主题都跟状态走） */
+export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
+  const editable = s.canEdit
+  switch (key) {
+    case 'file': {
+      const recent: MenuEntry[] = s.recentFiles.length
+        ? s.recentFiles.map((p) => item(`recent:${p}`, basename(p)))
+        : [item('', '（空）', undefined, true)]
+      return [
+        item('new', '新建', 'Ctrl+N'),
+        item('open', '打开…', 'Ctrl+O'),
+        item('open-folder', '打开文件夹', 'Ctrl+Shift+O'),
+        item('open-quickly', '快速打开…', 'Ctrl+P'),
+        {
+          kind: 'submenu',
+          label: '导入',
+          items: [
+            item('import-docx', 'Word (.docx)…'),
+            item('import-latex', 'LaTeX (.tex)…'),
+            item('import-html', 'HTML…'),
+            item('import-epub', 'EPUB…'),
+          ],
+        },
+        sep,
+        { kind: 'submenu', label: '最近使用的文件', items: recent },
+        sep,
+        item('save', '保存', 'Ctrl+S'),
+        item('save-as', '另存为…', 'Ctrl+Shift+S'),
+        sep,
+        {
+          kind: 'submenu',
+          label: '导出',
+          items: [
+            item('export-html', 'HTML', undefined, !editable),
+            item('export-html-plain', 'HTML（不含样式）', undefined, !editable),
+            sep,
+            item('export-pdf', 'PDF…', undefined, !editable),
+            item('export-image', '图片（PNG）…', undefined, !editable),
+            sep,
+            item('export-word', 'Word (.docx)…'),
+            item('export-epub', 'EPUB…'),
+            item('export-latex', 'LaTeX (.tex)…'),
+          ],
+        },
+        item('print', '打印'),
+        sep,
+        item('preferences', '偏好设置…', 'Ctrl+,'),
+        sep,
+        item('close', '关闭', 'Ctrl+W'),
+      ]
+    }
+    case 'edit':
+      return [
+        item('undo', '撤销', 'Ctrl+Z'),
+        item('redo', '重做', 'Ctrl+Shift+Z'),
+        sep,
+        item('select-all', '全选', 'Ctrl+A'),
+        sep,
+        item('find', '查找…', 'Ctrl+F'),
+        item('find-replace', '查找与替换…', 'Ctrl+H'),
+      ]
+    case 'paragraph':
+      return [
+        item('heading-1', '一级标题', 'Ctrl+1', !editable),
+        item('heading-2', '二级标题', 'Ctrl+2', !editable),
+        item('heading-3', '三级标题', 'Ctrl+3', !editable),
+        item('heading-4', '四级标题', 'Ctrl+4', !editable),
+        item('heading-5', '五级标题', 'Ctrl+5', !editable),
+        item('heading-6', '六级标题', 'Ctrl+6', !editable),
+        sep,
+        item('paragraph', '正文', 'Ctrl+0', !editable),
+        sep,
+        item('blockquote', '引用', 'Ctrl+Shift+Q', !editable),
+        item('code-block', '代码块', 'Ctrl+Shift+K', !editable),
+        sep,
+        item('bullet-list', '无序列表', 'Ctrl+Shift+]', !editable),
+        item('ordered-list', '有序列表', 'Ctrl+Shift+[', !editable),
+        sep,
+        item('table', '表格', 'Ctrl+T', !editable),
+        item('hr', '水平线', undefined, !editable),
+      ]
+    case 'format':
+      return [
+        item('strong', '粗体', 'Ctrl+B', !editable),
+        item('emphasis', '斜体', 'Ctrl+I', !editable),
+        item('strikethrough', '删除线', 'Alt+Shift+5', !editable),
+        item('inline-code', '行内代码', 'Ctrl+`', !editable),
+        sep,
+        item('link', '链接…', 'Ctrl+K', !editable),
+        item('image', '图片…', 'Ctrl+Shift+I', !editable),
+        sep,
+        item('clear-format', '清除格式', 'Ctrl+\\', !editable),
+      ]
+    case 'view':
+      return [
+        item('toggle-sidebar', '显示／隐藏侧边栏', 'Ctrl+Shift+L', false, s.sidebarVisible),
+        item(
+          'show-outline',
+          '大纲',
+          'Ctrl+Shift+1',
+          false,
+          s.sidebarVisible && s.sidebarTab === 'outline',
+        ),
+        item(
+          'show-files',
+          '文件列表',
+          'Ctrl+Shift+2',
+          false,
+          s.sidebarVisible && s.sidebarTab === 'files',
+        ),
+        sep,
+        item('toggle-source', '源代码模式', 'Ctrl+/', false, s.sourceMode),
+        sep,
+        item('focus-mode', '专注模式', 'F8', false, s.focusMode),
+        item('typewriter-mode', '打字机模式', 'F9', false, s.typewriterMode),
+        sep,
+        item('zoom-in', '放大', 'Ctrl+Shift+='),
+        item('zoom-out', '缩小', 'Ctrl+Shift+-'),
+        item('zoom-reset', '实际大小', 'Ctrl+Shift+0'),
+      ]
+    case 'theme':
+      return [
+        ...s.themes.map((t) => item(`theme:${t.id}`, t.label, undefined, false, t.id === s.themeId)),
+        sep,
+        item('open-theme-folder', '打开主题文件夹'),
+      ]
+    case 'help':
+      return [
+        item('shortcuts', '快捷键'),
+        item('about', '关于…'),
+        item('check-update', '检查更新…'),
+      ]
+  }
+}

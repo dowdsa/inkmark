@@ -146,14 +146,21 @@ export function resolveImagePath(src: string, docDir: string | null): string | n
   if (!src) {
     return null
   }
-  if (/^[A-Za-z]:[\\/]/.test(src) || src.startsWith('/') || src.startsWith('\\\\') || src.startsWith('//')) {
-    return src
+  // 偏好设置 → 图像 → 「转义图片路径中的空格」会把空格写成 %20（URL 转义）；解析本地文件时解回来
+  let local = src
+  try {
+    if (/%[0-9a-fA-F]{2}/.test(src)) local = decodeURIComponent(src)
+  } catch {
+    /* 非法转义序列就按原文处理 */
   }
-  if (/^[a-z][a-z0-9+.-]*:/i.test(src)) {
+  if (/^[A-Za-z]:[\\/]/.test(local) || local.startsWith('/') || local.startsWith('\\\\') || local.startsWith('//')) {
+    return local
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(local)) {
     return null // http:, https:, data:, blob:, asset:, file: …
   }
   if (!docDir) {
     return null
   }
-  return joinPath(docDir, src)
+  return joinPath(docDir, local.replace(/^\.\//, ''))
 }

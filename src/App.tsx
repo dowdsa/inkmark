@@ -1,13 +1,16 @@
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { listen } from '@tauri-apps/api/event'
 import { openPath, openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { version } from '../package.json'
-import { MarkdownEditor, type MarkdownEditorHandle } from './editor/MarkdownEditor'
-import { SourceEditor, type SourceEditorHandle } from './editor/SourceEditor'
+import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
+import type { SourceEditorHandle } from './editor/SourceEditor'
 import { EDITOR_KEYS, eventKey } from './shortcuts'
-import { AboutPanel, LicensePanel, PrefsPanel, ShortcutsPanel } from './panels'
+import { AboutPanel, PrefsPanel, ShortcutsPanel } from './panels'
+import { useSettings, getSettings } from './settings'
+import { playTypingSound } from './typingSound'
+import { addHtmlOutline } from './exportOutline'
 import { SearchPanel } from './SearchPanel'
 import { EMPTY_SEARCH, type SearchOpts } from './search'
 import { initZoom, zoomIn, zoomOut, zoomReset } from './zoom'
@@ -23,7 +26,7 @@ import {
 } from './lineEndings'
 import { normalizeEncoding, type TextEncoding } from './encoding'
 import { QuickOpen } from './QuickOpen'
-import { Tabbar, type TabInfo } from './Tabbar'
+import { Titlebar, type TabInfo } from './Titlebar'
 import { UpdateDialog } from './UpdateDialog'
 import type { SyntaxSwitches } from './editor/syntaxExtensions'
 import {
@@ -77,11 +80,16 @@ import {
 } from './ipc'
 import type { FileNode, SearchHit, Snapshot, SnapshotTab } from './ipc'
 import { applyTheme, applyThemeTransient, currentThemeId, themeCss } from './theme'
-import { KATEX_CSS, renderExportBody } from './export'
 import type { ThemeId } from './theme'
 
-// 自动保存间隔（毫秒），0 = 关闭；间隔从 ☰ 菜单设置，持久化在 localStorage
-const AUTOSAVE_KEY = 'inkmark.autosaveMs'
+// 编辑器（Milkdown / ProseMirror / CodeMirror / KaTeX / mermaid…）是重代码，拆成异步 chunk：
+// 首屏只加载外壳，先画出导航栏/侧栏/卡片，编辑器 chunk 到了再渲染（Suspense fallback 是卡片骨架）
+const MarkdownEditor = lazy(() =>
+  import('./editor/MarkdownEditor').then((m) => ({ default: m.MarkdownEditor })),
+)
+const SourceEditor = lazy(() =>
+  import('./editor/SourceEditor').then((m) => ({ default: m.SourceEditor })),
+)
 
 // 输入停下多久把未保存内容写进崩溃快照；持续输入时最多隔这么久也写一次
 const SNAPSHOT_DEBOUNCE_MS = 3000
@@ -113,6 +121,69 @@ const IMG_EXT = {
   'image/webp': 'webp',
   'image/svg+xml': 'svg',
 } as const
+
+const SESSION_KEY = 'inkmark.session.v1'
+
+/** 文件名主干（去扩展名） */
+function fileStem(p: string): string {
+  const b = basename(p)
+  const i = b.lastIndexOf('.')
+  return i > 0 ? b.slice(0, i) : b
+}
+
+/** 插入图片时按偏好设置（图像）算复制目标子目录；null = 不复制（保持原位置） */
+function imageCopySubdir(docPath: string): string | null {
+  const im = getSettings().image
+  switch (im.insertAction) {
+    case 'none':
+      return null
+    case 'copyCurrent':
+      return '.'
+    case 'copyNamedAssets':
+      return `${fileStem(docPath)}.assets`
+    case 'custom': {
+      const custom = im.customFolder.trim() || './images'
+      return custom.replace(/\$\{filename\}/g, fileStem(docPath))
+    }
+    case 'copyAssets':
+    default:
+      return 'assets'
+  }
+}
+
+/** 图片引用路径的显示规则：相对路径以 ./ 开头、空格转义为 %20（偏好设置 → 图像） */
+function imageFormatSrc(src: string): string {
+  const im = getSettings().image
+  let out = src
+  const isLocalRel =
+    !/^(?:[a-z][a-z0-9+.-]*:|[\\/]|[A-Za-z]:[\\/])/i.test(out) &&
+    !out.startsWith('../') &&
+    !out.startsWith('..\\')
+  if (isLocalRel && im.addDotSlash && !out.startsWith('./')) out = './' + out
+  if (im.autoEscape) out = out.replace(/ /g, '%20')
+  return out
+}
+
+/** 新建文档保存时的默认文件过滤器（偏好设置 → 文件 → 默认扩展名） */
+function defaultSaveFilters(): { name: string; extensions: string[] }[] {
+  const ext = getSettings().files.defaultExt
+  if (ext === 'txt') return [{ name: 'Text', extensions: ['txt'] }]
+  if (ext === 'markdown') return [{ name: 'Markdown', extensions: ['markdown', 'md'] }]
+  return [{ name: 'Markdown', extensions: ['md', 'markdown'] }]
+}
+
+/** 侧栏文件树选项（偏好设置 → 文件） */
+function treeOptions() {
+  const f = getSettings().files
+  return {
+    filter: f.filter,
+    glob: f.glob,
+    showHidden: f.showHidden,
+    foldersFirst: f.foldersFirst,
+    sort: f.sort,
+    sortDir: f.sortDir,
+  }
+}
 
 const MIME_BY_EXT: Record<string, string> = {
   png: 'image/png',
@@ -163,8 +234,8 @@ export default function App() {
   const stashRef = useRef(new Map<number, StashEntry>())
   const nextTabIdRef = useRef(1)
   const [content, setContent] = useState('')
-  const [lineEnding, setLineEndingState] = useState<LineEnding>('lf')
-  const [savedLineEnding, setSavedLineEnding] = useState<LineEnding>('lf')
+  const [lineEnding, setLineEndingState] = useState<LineEnding>(() => getSettings().editor.lineEnding)
+  const [savedLineEnding, setSavedLineEnding] = useState<LineEnding>(() => getSettings().editor.lineEnding)
   const [encoding, setEncodingState] = useState<TextEncoding>('utf8')
   const [savedEncoding, setSavedEncoding] = useState<TextEncoding>('utf8')
   const [editorKey, setEditorKey] = useState(0) // 打开/新建/切回所见即所得时重挂编辑器
@@ -177,7 +248,7 @@ export default function App() {
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('files')
   // 菜单栏里弹出的面板；null = 没开
   const [dialog, setDialog] = useState<
-    null | 'prefs' | 'about' | 'shortcuts' | 'license' | 'link'
+    null | 'prefs' | 'about' | 'shortcuts' | 'link'
   >(null)
   const [linkUrl, setLinkUrl] = useState('')
   // ── 检查更新 ──
@@ -196,27 +267,35 @@ export default function App() {
   const [matchIndex, setMatchIndex] = useState(0)
   // 视图菜单里的两个开关（勾选状态要推给原生菜单）
   const [focusMode, setFocusMode] = useState(() => localStorage.getItem('inkmark.focusMode') === '1')
-  // 偏好设置（默认全部对齐 Typora 的出厂行为）
-  const [spellCheck, setSpellCheck] = useState(() => localStorage.getItem('inkmark.spellcheck') !== '0')
-  const [preferRelativeImage, setPreferRelativeImage] = useState(
-    () => localStorage.getItem('inkmark.preferRelativeImage') !== '0',
+  // ── 偏好设置（src/settings.ts，复刻 Inkora 0.3.1 除「外观」外的全部分类）──
+  const settings = useSettings()
+  const spellCheck = settings.editor.spellCheck
+  const preferRelativeImage = settings.image.preferRelative
+  const codeLineNumbers = settings.editor.codeLineNumbers
+  const codeIndent = settings.editor.indentSize
+  const syntax = useMemo<SyntaxSwitches>(
+    () => ({
+      highlight: settings.markdown.highlight,
+      subscript: settings.markdown.subscript,
+      superscript: settings.markdown.superscript,
+      math: settings.markdown.inlineMath,
+      diagram: settings.markdown.diagrams,
+      emoji: settings.markdown.emoji,
+      headingStyle: settings.markdown.headingStyle,
+      bulletMarker: settings.markdown.bulletMarker,
+    }),
+    [
+      settings.markdown.highlight,
+      settings.markdown.subscript,
+      settings.markdown.superscript,
+      settings.markdown.inlineMath,
+      settings.markdown.diagrams,
+      settings.markdown.emoji,
+      settings.markdown.headingStyle,
+      settings.markdown.bulletMarker,
+    ],
   )
-  const [codeLineNumbers, setCodeLineNumbers] = useState(
-    () => localStorage.getItem('inkmark.codeLineNumbers') === '1',
-  )
-  const [codeIndent, setCodeIndent] = useState<number>(() =>
-    localStorage.getItem('inkmark.codeIndent') === '2' ? 2 : 4,
-  )
-  // Markdown 扩展语法开关（Typora 出厂默认全关）
-  const [syntax, setSyntax] = useState<SyntaxSwitches>(() => ({
-    highlight: localStorage.getItem('inkmark.syntax.highlight') === '1',
-    subscript: localStorage.getItem('inkmark.syntax.subscript') === '1',
-    superscript: localStorage.getItem('inkmark.syntax.superscript') === '1',
-    math: localStorage.getItem('inkmark.syntax.math') === '1',
-    // v2 键：旧版默认关、会把 '0' 写进旧键，覆盖安装的用户读到旧 '0' 就永远不渲染图表；
-    // 换新键让「新版默认开」对老用户也生效（想在偏好设置里关仍会记住）
-    diagram: localStorage.getItem('inkmark.syntax.diagram.v2') !== '0',
-  }))
+  const autosaveMs = settings.general.autoSave ? settings.general.autoSaveDelay : 0
   /** 选区文本（状态栏「选中部分」统计用；空选区为 ''） */
   const [selText, setSelText] = useState('')
   const [typewriterMode, setTypewriterMode] = useState(
@@ -239,13 +318,10 @@ export default function App() {
   folderRef.current = folder
   loadedDirsRef.current = loadedDirs
   const [sidebarWidth, setSidebarWidth] = useState(
-    () => Number(localStorage.getItem('inkmark.sidebarWidth')) || 270,
+    () => Number(localStorage.getItem('inkmark.sidebarWidth')) || 248,
   )
   const [pendingAction, setPendingAction] = useState<null | (() => void)>(null) // 未保存确认弹窗
   const [error, setError] = useState<string | null>(null)
-  const [autosaveMs, setAutosaveMs] = useState(
-    () => Number(localStorage.getItem(AUTOSAVE_KEY)) || 0,
-  )
   const [conflict, setConflict] = useState(false) // 文件被外部改过
   const [recovered, setRecovered] = useState<Snapshot | null>(null) // 崩溃快照待确认
   const [themeId, setThemeId] = useState<ThemeId>(() => currentThemeId())
@@ -255,8 +331,8 @@ export default function App() {
   const contentRef = useRef('')
   const savedRef = useRef('')
   const pathRef = useRef<string | null>(null)
-  const lineEndingRef = useRef<LineEnding>('lf')
-  const savedLineEndingRef = useRef<LineEnding>('lf')
+  const lineEndingRef = useRef<LineEnding>(getSettings().editor.lineEnding)
+  const savedLineEndingRef = useRef<LineEnding>(getSettings().editor.lineEnding)
   const encodingRef = useRef<TextEncoding>('utf8')
   const savedEncodingRef = useRef<TextEncoding>('utf8')
   // 最近一次已知的文件 mtime（读进来/自己写完之后记录），用来判断是否被外部改过
@@ -276,6 +352,8 @@ export default function App() {
   // 侧栏全局搜索的去抖计时器与序号（旧查询的结果不能盖掉新查询）
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const searchSeqRef = useRef(0)
+  // 切换标签页时保存（偏好设置 → 通用）：doSave 定义在后面，用 ref 串起来
+  const saveIfDirtyRef = useRef<(() => Promise<void>) | null>(null)
 
   /** 未保存文档的内存图片也要避免重名（否则保存时两张图写同一个名字） */
   const uniquePendingName = useCallback((name: string): string => {
@@ -414,11 +492,12 @@ export default function App() {
   }, [])
 
   /** 把内存里暂存的图片写进 doc目录/assets/，返回 原文件名→返回的相对路径；成功保存文档后再清空 pending */
-  const flushPendingImages = useCallback(async (dir: string): Promise<Map<string, string>> => {
+  const flushPendingImages = useCallback(async (dir: string, docPath: string): Promise<Map<string, string>> => {
     const remap = new Map<string, string>()
     const items = pendingImages.current.slice()
+    const sub = imageCopySubdir(docPath) ?? 'assets'
     for (const item of items) {
-      remap.set(item.name, await saveImage(dir, item.name, item.data))
+      remap.set(item.name, await saveImage(dir, item.name, item.data, sub))
     }
     return remap
   }, [])
@@ -465,13 +544,15 @@ export default function App() {
     async (path: string, md: string): Promise<boolean> => {
       try {
         const ending = lineEndingRef.current
-        const remap = await flushPendingImages(dirname(path))
+        const remap = await flushPendingImages(dirname(path), path)
         const finalMd = remapPendingImagePaths(md, remap)
-        const result = await writeDocFile(
-          path,
-          applyLineEnding(finalMd, ending),
-          encodingRef.current,
-        )
+        // 偏好设置 → 编辑器 → 保存时在文末添加空行
+        let fileText = applyLineEnding(finalMd, ending)
+        if (getSettings().editor.finalNewline) {
+          const eol = ending === 'crlf' ? '\r\n' : '\n'
+          if (!/\r?\n$/.test(fileText)) fileText += eol
+        }
+        const result = await writeDocFile(path, fileText, encodingRef.current)
         const actualEncoding = normalizeEncoding(result.encoding)
         pathRef.current = path
         mtimeRef.current = result.mtime
@@ -490,10 +571,12 @@ export default function App() {
         setDoc({ path, savedContent: finalMd })
         void clearSnapshot().catch(() => {})
         rewatch(path)
-        try {
-          await pushRecentFile(path)
-        } catch (e) {
-          showError(e)
+        if (getSettings().general.saveRecent) {
+          try {
+            await pushRecentFile(path)
+          } catch (e) {
+            showError(e)
+          }
         }
         return true
       } catch (e) {
@@ -509,7 +592,7 @@ export default function App() {
     try {
       let path = pathRef.current
       if (!path) {
-        path = await saveFileDialog()
+        path = await saveFileDialog(defaultSaveFilters())
         if (!path) return false
       }
       const md = await freshMarkdown()
@@ -520,11 +603,17 @@ export default function App() {
     }
   }, [conflict, freshMarkdown, saveToPath, showError])
 
+  saveIfDirtyRef.current = async () => {
+    if (!pathRef.current || conflict) return
+    const md = await freshMarkdown()
+    if (hasUnsavedChanges(md)) await doSave()
+  }
+
   /** 读一层目录进树；打开文件/文件夹时调用（懒加载，一次一层） */
   const loadTree = useCallback(async (dir: string) => {
     setTreeBusy(true)
     try {
-      const nodes = await readDirTree(dir)
+      const nodes = await readDirTree(dir, treeOptions())
       // 只读一层进树，不改「当前文件夹」——懒加载子目录时 folder 必须留在原处，
       // 否则顶层过滤会只剩刚展开的子目录内容
       setTree((prev) => [...prev.filter((n) => !samePath(dirname(n.path), dir)), ...nodes])
@@ -535,6 +624,17 @@ export default function App() {
       setTreeBusy(false)
     }
   }, [showError])
+
+  // 偏好设置 → 文件（过滤/隐藏/排序）变了：重读已打开文件夹的树
+  useEffect(() => {
+    const dir = folderRef.current
+    if (!dir) return
+    setTree([])
+    setExpanded(new Set())
+    setLoadedDirs([])
+    loadedDirsRef.current = []
+    void loadTree(dir)
+  }, [settings.files.filter, settings.files.glob, settings.files.showHidden, settings.files.foldersFirst, settings.files.sort, settings.files.sortDir, loadTree])
 
   /** 在已打开的文件树里展开并加载到指定文件的各级父目录（文件树根目录不变） */
   const revealInTree = useCallback(
@@ -607,7 +707,7 @@ export default function App() {
         setMode('wysiwyg')
         setEditorKey((v) => v + 1)
         rewatch(path)
-        await pushRecentFile(path)
+        if (getSettings().general.saveRecent) await pushRecentFile(path)
       } catch (e) {
         showError(e)
       }
@@ -622,10 +722,11 @@ export default function App() {
     contentRef.current = ''
     savedRef.current = ''
     pathRef.current = null
-    lineEndingRef.current = 'lf'
-    savedLineEndingRef.current = 'lf'
-    setLineEndingState('lf')
-    setSavedLineEnding('lf')
+    const le = getSettings().editor.lineEnding
+    lineEndingRef.current = le
+    savedLineEndingRef.current = le
+    setLineEndingState(le)
+    setSavedLineEnding(le)
     encodingRef.current = 'utf8'
     savedEncodingRef.current = 'utf8'
     setEncodingState('utf8')
@@ -679,10 +780,9 @@ export default function App() {
   )
 
   /** File → 打开文件夹（同 Typora） */
-  const openFolderFlow = useCallback(async () => {
-    try {
-      const dir = await openFolderDialog()
-      if (!dir) return
+  /** 直接打开某个文件夹当文件树根（偏好设置 → 通用 → 启动时「打开指定文件夹」/ 恢复会话用） */
+  const loadFolder = useCallback(
+    async (dir: string) => {
       setTree([])
       setExpanded(new Set())
       setLoadedDirs([])
@@ -690,10 +790,19 @@ export default function App() {
       folderRef.current = dir
       setFolder(dir)
       await loadTree(dir)
+    },
+    [loadTree],
+  )
+
+  const openFolderFlow = useCallback(async () => {
+    try {
+      const dir = await openFolderDialog()
+      if (!dir) return
+      await loadFolder(dir)
     } catch (e) {
       showError(e)
     }
-  }, [loadTree, showError])
+  }, [loadFolder, showError])
 
   /** 重命名/移动后同步所有标签页（包括后台 stash）和当前文件监听；文件夹要同步后代 */
   const remapOpenPath = useCallback(
@@ -899,6 +1008,8 @@ export default function App() {
     async (targetId: number) => {
       const cur = activeIdRef.current
       if (targetId === cur) return
+      // 偏好设置 → 通用 → 切换标签页时保存：有未保存改动就直接存盘，不再等关标签/关窗才问
+      if (getSettings().general.saveOnSwitch) await saveIfDirtyRef.current?.()
       const stash = stashRef.current.get(targetId)
       if (!stash) return
       await stashCurrent()
@@ -1034,10 +1145,61 @@ export default function App() {
       sourceMode: mode === 'source',
       focusMode,
       typewriterMode,
-      recentFiles,
+      recentFiles: settings.general.saveRecent ? recentFiles : [],
     }).catch(() => {})
-  }, [mode, themeId, sidebarVisible, sidebarTab, focusMode, typewriterMode, recentFiles])
+  }, [mode, themeId, sidebarVisible, sidebarTab, focusMode, typewriterMode, recentFiles, settings.general.saveRecent])
 
+  // ── 启动行为 & 会话（偏好设置 → 通用 → 启动时）──
+  const sessionReadyRef = useRef(false)
+  // 把「打开的文件 + 当前文件 + 文件夹」记进 localStorage；启动时按设置恢复
+  useEffect(() => {
+    if (!sessionReadyRef.current) return
+    try {
+      const paths = tabs
+        .map((t) => (t.id === activeId ? doc.path : t.path))
+        .filter((p): p is string => !!p)
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ tabs: paths, active: doc.path, folder }))
+    } catch {
+      /* 写不进 localStorage 就只是下次不恢复 */
+    }
+  }, [tabs, doc.path, activeId, folder])
+
+  useEffect(() => {
+    const g = getSettings().general
+    if (g.onLaunch === 'new') {
+      sessionReadyRef.current = true
+      return
+    }
+    // 等首屏渲染与快照检查跑完再做恢复（有崩溃快照要恢复时让用户先决定，不和恢复会话撞车）
+    setTimeout(() => {
+      void (async () => {
+        try {
+          if (recoveredRef.current) return
+          if (g.onLaunch === 'folder') {
+            if (g.launchFolder) await loadFolder(g.launchFolder)
+            return
+          }
+          let sess: { tabs?: string[]; active?: string; folder?: string } | null = null
+          try {
+            sess = JSON.parse(localStorage.getItem(SESSION_KEY) ?? 'null')
+          } catch {
+            sess = null
+          }
+          if (!sess) return
+          if (sess.folder) await loadFolder(sess.folder).catch(() => {})
+          for (const p of (sess.tabs ?? []).filter(Boolean)) {
+            await openInTab(p).catch(() => {})
+          }
+          if (sess.active) {
+            const tab = tabsRef.current.find((tb) => tb.path && samePath(tb.path, sess!.active!))
+            if (tab && tab.id !== activeIdRef.current) await switchTab(tab.id)
+          }
+        } finally {
+          sessionReadyRef.current = true
+        }
+      })()
+    }, 450)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── 查找 / 替换 ──
   /** 让当前编辑器重算匹配；WYSIWYG 不需要替换文本参数，源码模式（CodeMirror）需要 */
@@ -1087,27 +1249,50 @@ export default function App() {
       const name = basename(src)
       const path = pathRef.current
       if (!path) {
+        // 未保存文档：偏好设置为「保持原位置不动」时直接引用原文件；其余先暂存内存，首次保存时落盘
+        if (getSettings().image.insertAction === 'none') {
+          wysiwygRef.current?.insertImage(imageFormatSrc(src), name)
+          return
+        }
         const data = await readFileBase64(src)
         const unique = uniquePendingName(name)
         pendingImages.current.push({ name: unique, data, mime: mimeFromName(name) })
-        wysiwygRef.current?.insertImage(`assets/${unique}`, name)
+        wysiwygRef.current?.insertImage(imageFormatSrc(`assets/${unique}`), name)
         return
       }
       // 优先使用相对路径（Typora 默认开）：图片本来就在文档目录树里就直接引用，不复制。
-      // ../ 开头说明在文档目录之外，仍然复制进 assets/
+      // ../ 开头说明在文档目录之外，仍然按「插入图片时」的设置处理
       if (preferRelativeImage) {
         const relPath = relativePath(dirname(path), src)
         if (relPath && !relPath.startsWith('..')) {
-          wysiwygRef.current?.insertImage(relPath, name)
+          wysiwygRef.current?.insertImage(imageFormatSrc(relPath), name)
           return
         }
       }
-      const rel = await copyImage(dirname(path), src)
-      wysiwygRef.current?.insertImage(rel, name)
+      const sub = imageCopySubdir(path)
+      if (sub == null) {
+        // 保持原位置不动：引用原始绝对路径
+        wysiwygRef.current?.insertImage(imageFormatSrc(src), name)
+        return
+      }
+      const rel = await copyImage(dirname(path), src, sub)
+      wysiwygRef.current?.insertImage(imageFormatSrc(rel), name)
     } catch (e) {
       showError(e)
     }
   }, [showError, preferRelativeImage, uniquePendingName])
+
+  /** 偏好设置 → 导出 → 导出完成后：在文件管理器中显示 / 打开文件 / 什么也不做 */
+  const afterExportAction = useCallback(async (path: string) => {
+    const act = getSettings().export.afterExport
+    if (!path || act === 'none') return
+    try {
+      if (act === 'reveal') await revealItemInDir(path)
+      else if (act === 'open') await openPath(path)
+    } catch {
+      /* 打开/显示失败不影响导出结果 */
+    }
+  }, [])
 
   /** 菜单「格式 → 链接…」确认 */
   const confirmLink = useCallback(() => {
@@ -1140,7 +1325,13 @@ export default function App() {
       if (await pdfExportNativeSupported()) {
         const path = await savePdfDialog()
         if (!path) return
-        await exportPdfNative(path)
+        const ex = getSettings().export
+        await exportPdfNative(path, {
+          pageSize: ex.pdfPageSize,
+          landscape: ex.pdfLandscape,
+          marginMm: ex.pdfMargin,
+        })
+        await afterExportAction(path)
       } else {
         // Linux/macOS：后端回退系统打印对话框，不先让用户选一个最终不会写入的路径
         await exportPdfNative('')
@@ -1148,7 +1339,7 @@ export default function App() {
     } catch (e) {
       showError(e)
     }
-  }, [mode, showError])
+  }, [mode, showError, afterExportAction])
 
   /** 版本比较：a > b 返回 true */
   const isNewer = (a: string, b: string): boolean => {
@@ -1196,6 +1387,13 @@ export default function App() {
     [version, showError],
   )
 
+  // 「已是最新版本」提示自动消失（3 秒），不需要点一下
+  useEffect(() => {
+    if (updateStatus !== 'latest') return
+    const t = setTimeout(() => setUpdateStatus('idle'), 3000)
+    return () => clearTimeout(t)
+  }, [updateStatus])
+
   // 启动后 2 秒静默检查（不延迟启动速度）
   useEffect(() => {
     const t = setTimeout(() => void doCheckUpdate(true), 2000)
@@ -1211,7 +1409,7 @@ export default function App() {
       try {
         const src = await openFileWithFilters([...IMPORT_FILTERS[format]])
         if (!src) return
-        const md = await importPandoc(format, src)
+        const md = await importPandoc(format, src, getSettings().export.pandocPath)
         const target = await saveFileDialog(
           undefined,
           joinPath(dirname(src), `${basename(src).replace(/\.[^.]+$/, '')}.md`),
@@ -1258,12 +1456,14 @@ export default function App() {
         const resourceDir = pathRef.current ? dirname(pathRef.current) : dirname(path)
         if (pendingImages.current.length > 0) {
           const remap = new Map<string, string>()
+          const sub = imageCopySubdir(pathRef.current ?? path) ?? 'assets'
           for (const item of pendingImages.current) {
-            remap.set(item.name, await saveImage(resourceDir, item.name, item.data))
+            remap.set(item.name, await saveImage(resourceDir, item.name, item.data, sub))
           }
           md = remapPendingImagePaths(md, remap)
         }
-        await exportPandoc(format, path, md, resourceDir)
+        await exportPandoc(format, path, md, resourceDir, getSettings().export.pandocPath)
+        await afterExportAction(path)
       } catch (e) {
         const msg = String(e)
         // 文案取自 Typora zh-Hans locale（Panel.json）
@@ -1274,7 +1474,7 @@ export default function App() {
         )
       }
     },
-    [showError, freshMarkdown],
+    [showError, freshMarkdown, afterExportAction],
   )
 
   const exportImage = useCallback(async () => {
@@ -1287,13 +1487,16 @@ export default function App() {
       const path = await saveImageDialog()
       if (!path) return
       const { default: html2canvas } = await import('html2canvas')
-      const canvas = await html2canvas(el, { scale: 2, backgroundColor: null })
+      // 偏好设置 → 导出 → 图片分辨率（1× / 2× / 3×）
+      const scale = getSettings().export.imageScale
+      const canvas = await html2canvas(el, { scale, backgroundColor: null })
       const [, data] = canvas.toDataURL('image/png').split(',')
       await writeBase64File(path, data)
+      await afterExportAction(path)
     } catch (e) {
       showError(e)
     }
-  }, [showError])
+  }, [showError, afterExportAction])
 
   /** 侧栏「查找」tab 的全局搜索（输入去抖 + 序号丢弃过期结果） */
   const runFolderSearch = useCallback(
@@ -1407,15 +1610,30 @@ export default function App() {
         const path = await saveFileDialog(HTML_FILTERS)
         if (!path) return
         // 公式与图表要现渲染进去（序列化出来只有空 span / 图表根本不在）—— 思路抄 MarkText 的 exportHtml.js
+        // export.ts 也走动态 import（里面静态带 katex + 内联 CSS，不占首屏）
+        const { KATEX_CSS, renderExportBody } = await import('./export')
         const rendered = await renderExportBody(body, { diagrams: syntax.diagram })
-        const embedded = await inlineExportImages(
-          rendered,
-          pathRef.current ? dirname(pathRef.current) : null,
-        )
+        const ex = getSettings().export
+        // 偏好设置 → 导出：内嵌本地图片（关掉就保留相对路径引用）
+        const embedded = ex.htmlEmbedImages
+          ? await inlineExportImages(rendered, pathRef.current ? dirname(pathRef.current) : null)
+          : rendered
+        // 导出主题：与编辑器一致 / 指定主题
+        const exportThemeId = ex.exportTheme === 'current' ? themeId : ex.exportTheme
+        let bodyHtml = `<div id="write">\n${embedded}\n</div>`
+        let outlineCss = ''
+        if (withStyles && ex.htmlOutline) {
+          const outline = addHtmlOutline(embedded, ex.htmlOutlineMode)
+          if (outline.css) {
+            bodyHtml = outline.html
+            outlineCss = `<style>\n${outline.css}\n</style>\n`
+          }
+        }
         const html = withStyles
-          ? `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<title>${htmlEscape(fileName)}</title>\n<style>\n${KATEX_CSS}\n</style>\n<style>\n${themeCss(themeId)}\n</style>\n</head>\n<body>\n<div id="write">\n${embedded}\n</div>\n</body>\n</html>\n`
+          ? `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<title>${htmlEscape(fileName)}</title>\n<style>\n${KATEX_CSS}\n</style>\n<style>\n${themeCss(exportThemeId)}\n</style>\n${outlineCss}</head>\n<body>\n${bodyHtml}\n</body>\n</html>\n`
           : embedded
         await writeFile(path, html)
+        await afterExportAction(path)
       } catch (e) {
         showError(e)
       }
@@ -1423,9 +1641,10 @@ export default function App() {
     [showError, fileName, themeId, syntax.diagram, inlineExportImages],
   )
 
+
   const saveAs = useCallback(async () => {
     try {
-      const path = await saveFileDialog()
+      const path = await saveFileDialog(defaultSaveFilters())
       if (!path) return
       const md = await freshMarkdown()
       await saveToPath(path, md)
@@ -1511,13 +1730,16 @@ export default function App() {
       try {
         const data = await toBase64(file)
         const name = `img-${Date.now()}.${ext}`
-        const dir = pathRef.current ? dirname(pathRef.current) : null
-        if (!dir) {
+        const curPath = pathRef.current
+        const dir = curPath ? dirname(curPath) : null
+        if (!dir || !curPath) {
           const unique = uniquePendingName(name)
           pendingImages.current.push({ name: unique, data, mime: file.type || mimeFromName(name) })
-          return `assets/${unique}`
+          return imageFormatSrc(`assets/${unique}`)
         }
-        return await saveImage(dir, name, data)
+        // 偏好设置 → 图像 → 插入图片时（复制到指定文件夹；粘贴/拖入的图必须落盘，none 也按 assets 处理）
+        const sub = imageCopySubdir(curPath) ?? 'assets'
+        return imageFormatSrc(await saveImage(dir, name, data, sub))
       } catch (e) {
         showError(e)
         return null
@@ -1634,6 +1856,7 @@ export default function App() {
 
   // 启动时看有没有上次崩溃留下的未保存内容（兼容旧版单页快照）
   useEffect(() => {
+    if (!getSettings().general.recoverDrafts) return
     void readSnapshot()
       .then((snap) => {
         if (snap && ((snap.tabs?.length ?? 0) > 0 || snap.content)) setRecovered(snap)
@@ -1644,6 +1867,7 @@ export default function App() {
   /** 把**所有标签页**的未保存内容 + 待落盘图片写入/清理崩溃快照（先 flush 编辑器最新正文） */
   const writeCrashSnapshot = useCallback(async () => {
     if (recoveredRef.current || snapshotWritingRef.current) return
+    if (!getSettings().general.recoverDrafts) return
     snapshotWritingRef.current = true
     try {
       const md = await freshMarkdown()
@@ -1702,8 +1926,17 @@ export default function App() {
   writeCrashSnapshotRef.current = writeCrashSnapshot
 
   // 崩溃恢复快照：停手 3 秒后写一次（和原来一样）
+  // 关掉「恢复未保存的草稿」时清掉已有快照（再打开也不会弹恢复）
+  useEffect(() => {
+    if (!settings.general.recoverDrafts) {
+      setRecovered(null)
+      void clearSnapshot().catch(() => {})
+    }
+  }, [settings.general.recoverDrafts])
+
   useEffect(() => {
     if (recovered) return // 等用户决定是否恢复，别把快照清了
+    if (!getSettings().general.recoverDrafts) return
     const t = setTimeout(() => {
       void writeCrashSnapshotRef.current().catch(showError)
     }, SNAPSHOT_DEBOUNCE_MS)
@@ -1733,10 +1966,17 @@ export default function App() {
     return () => clearTimeout(t)
   }, [autosaveMs, content, dirty, doc.path, conflict, pendingAction, doSave])
 
-  // 自动保存间隔持久化
+
+  // 启动：窗口在 tauri.conf.json 里 visible:false（隐藏启动）。React 提交完外壳、浏览器画出第一帧后
+  // 才 show 出来 —— 窗口出现时里面已经是完整界面，不再先露出一段 WebView2 初始化的空白窗口
+  // （index.html 里有 1.5s 兜底 show，show 幂等）。
   useEffect(() => {
-    localStorage.setItem(AUTOSAVE_KEY, String(autosaveMs))
-  }, [autosaveMs])
+    const win = getCurrentWindow()
+    void win
+      .show()
+      .then(() => win.setFocus())
+      .catch(() => {})
+  }, [])
 
   // 启动：应用上次的缩放；读一次用户主题目录，再按存的主题重应用一次（用户主题要等读完才有）
   useEffect(() => {
@@ -1753,25 +1993,20 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('inkmark.focusMode', focusMode ? '1' : '0')
   }, [focusMode])
+
+  // 打字音效（偏好设置 → 编辑器）：在正文/源码编辑器里敲键时播放合成的键帽点击声
   useEffect(() => {
-    localStorage.setItem('inkmark.spellcheck', spellCheck ? '1' : '0')
-  }, [spellCheck])
-  useEffect(() => {
-    localStorage.setItem('inkmark.preferRelativeImage', preferRelativeImage ? '1' : '0')
-  }, [preferRelativeImage])
-  useEffect(() => {
-    localStorage.setItem('inkmark.codeLineNumbers', codeLineNumbers ? '1' : '0')
-  }, [codeLineNumbers])
-  useEffect(() => {
-    localStorage.setItem('inkmark.codeIndent', String(codeIndent))
-  }, [codeIndent])
-  useEffect(() => {
-    localStorage.setItem('inkmark.syntax.highlight', syntax.highlight ? '1' : '0')
-    localStorage.setItem('inkmark.syntax.subscript', syntax.subscript ? '1' : '0')
-    localStorage.setItem('inkmark.syntax.superscript', syntax.superscript ? '1' : '0')
-    localStorage.setItem('inkmark.syntax.math', syntax.math ? '1' : '0')
-    localStorage.setItem('inkmark.syntax.diagram.v2', syntax.diagram ? '1' : '0')
-  }, [syntax])
+    if (!settings.editor.typingSound) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.key.length !== 1 && !['Backspace', 'Enter', 'Tab'].includes(e.key)) return
+      const t = e.target as HTMLElement | null
+      if (!t?.closest('#write, .source-editor')) return
+      playTypingSound()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [settings.editor.typingSound])
 
   // 编辑器创建期配置（行号/缩进/语法开关）改了要重挂编辑器才生效（同 Typora「重启后生效」）；
   // 跳过首次挂载，免得和启动时的快照恢复抢
@@ -1782,18 +2017,30 @@ export default function App() {
       return
     }
     setEditorKey((v) => v + 1)
-  }, [codeLineNumbers, codeIndent, syntax])
+  }, [
+    codeLineNumbers,
+    codeIndent,
+    syntax,
+    // 源码模式的初始化选项 / 解析规则这些改了要重挂编辑器才生效
+    settings.editor.autoPairBrackets,
+    settings.editor.codeWrap,
+    settings.markdown.strict,
+  ])
   useEffect(() => {
     localStorage.setItem('inkmark.typewriterMode', typewriterMode ? '1' : '0')
   }, [typewriterMode])
 
   // 菜单「文件 → 最近使用的文件」用；打开／保存后（doc.path 变）也刷新一次
   useEffect(() => {
+    if (!getSettings().general.saveRecent) {
+      setRecentFiles([])
+      return
+    }
     // IPC 返回值当作边界数据校一下：形状不对就当空，别让菜单渲染时炸
     void getRecentFiles()
       .then((list) => setRecentFiles(Array.isArray(list) ? list : []))
       .catch(() => setRecentFiles([]))
-  }, [doc.path])
+  }, [doc.path, settings.general.saveRecent])
 
   // 原生窗口标题
   useEffect(() => {
@@ -2065,8 +2312,6 @@ export default function App() {
           return void exportViaPandoc('epub')
         case 'export-latex':
           return void exportViaPandoc('latex')
-        case 'license':
-          return setDialog('license')
         default:
           // 其余都是编辑器命令（撤销/重做/全选/标题/引用/粗体…），id 与命令 id 同名
           return runEditorCommand(id)
@@ -2120,13 +2365,37 @@ export default function App() {
     `active-tab-${sidebarTab}`,
     sidebarVisible ? 'sidebar-open' : '',
     folder == null && 'ty-no-mount-folder',
-    tabs.length > 1 && 'has-tabs',
+    settings.editor.indentFirstLine && 'inkmark-indent-first-line',
+    settings.markdown.mathNumbering && 'inkmark-math-numbering',
+    settings.export.pdfPageBreakH1 && 'inkmark-pdf-pagebreak-h1',
   ]
     .filter(Boolean)
     .join(' ')
 
   return (
     <div className={rootClass}>
+      <Titlebar
+        tabs={tabs}
+        activeId={activeId}
+        onSwitch={(id) => void switchTab(id)}
+        onClose={closeTab}
+        onNew={newTab}
+        sourceMode={mode === 'source'}
+        menuState={{
+          canEdit: mode === 'wysiwyg',
+          themeId,
+          themes,
+          sidebarVisible,
+          sidebarTab,
+          sourceMode: mode === 'source',
+          focusMode,
+          typewriterMode,
+          recentFiles,
+        }}
+        onMenu={onMenu}
+        onRequestClose={requestClose}
+        onError={showError}
+      />
       {searchOpen && (
         <SearchPanel
           replaceMode={replaceMode}
@@ -2171,15 +2440,6 @@ export default function App() {
             onOpenHit={(h) => void openFolderHit(h)}
           />
         )}
-      {tabs.length > 1 && (
-        <Tabbar
-          tabs={tabs}
-          activeId={activeId}
-          onSwitch={(id) => void switchTab(id)}
-          onClose={(id) => closeTab(id)}
-          onNew={newTab}
-        />
-      )}
       <div className="typora-content">
         {error && (
           <div
@@ -2197,52 +2457,64 @@ export default function App() {
             {error}（点击关闭）
           </div>
         )}
-            {mode === 'wysiwyg' ? (
-              <MarkdownEditor
-                key={editorKey}
-                ref={wysiwygRef}
-                defaultValue={content}
-                initialCaret={caretRef.current}
-                onChange={handleChange}
-                onImage={handleImage}
-                typewriter={typewriterMode}
-                focusMode={focusMode}
-                onSelectionChange={handleSelection}
-                onReady={handleEditorReady}
-                docDir={doc.path ? dirname(doc.path) : null}
-                resolveImage={resolvePendingImage}
-                spellCheck={spellCheck}
-                codeLineNumbers={codeLineNumbers}
-                codeIndent={codeIndent}
-                syntax={syntax}
-              />
-            ) : (
-              <SourceEditor
-                key={editorKey}
-                ref={sourceRef}
-                value={content}
-                initialCaret={caretRef.current}
-                onChange={handleChange}
-                onSelectionChange={handleSelection}
-                onReady={handleEditorReady}
-                spellCheck={spellCheck}
-              />
-            )}
+            <Suspense
+              fallback={
+                // 编辑器 chunk 到达前先占住卡片位置：空白卡片（不做骨架条/闪动，启动空文档看起来就是一张白纸，不闪「加载中」）
+                mode === 'wysiwyg' ? (
+                  <div id="write" className="write-loading" aria-busy="true" />
+                ) : (
+                  <div className="source-editor source-loading" aria-busy="true" />
+                )
+              }
+            >
+              {mode === 'wysiwyg' ? (
+                <MarkdownEditor
+                  key={editorKey}
+                  ref={wysiwygRef}
+                  defaultValue={content}
+                  initialCaret={caretRef.current}
+                  onChange={handleChange}
+                  onImage={handleImage}
+                  typewriter={typewriterMode && settings.editor.typewriterCenter}
+                  focusMode={focusMode}
+                  onSelectionChange={handleSelection}
+                  onReady={handleEditorReady}
+                  docDir={doc.path ? dirname(doc.path) : null}
+                  resolveImage={resolvePendingImage}
+                  spellCheck={spellCheck}
+                  codeLineNumbers={codeLineNumbers}
+                  codeIndent={codeIndent}
+                  syntax={syntax}
+                />
+              ) : (
+                <SourceEditor
+                  key={editorKey}
+                  ref={sourceRef}
+                  value={content}
+                  initialCaret={caretRef.current}
+                  onChange={handleChange}
+                  onSelectionChange={handleSelection}
+                  onReady={handleEditorReady}
+                  spellCheck={spellCheck}
+                />
+              )}
+            </Suspense>
+        <Statusbar
+          sidebarVisible={sidebarVisible}
+          onToggleSidebar={() => setSidebarVisible((v) => !v)}
+          filePath={doc.path}
+          onOpenFolder={(dir) => void openPath(dir).catch(showError)}
+          sourceMode={mode === 'source'}
+          onExitSource={toggleMode}
+          stats={stats}
+          selection={selStats}
+          lineEnding={lineEnding}
+          onSetLineEnding={setDocLineEnding}
+          encoding={encoding}
+          onSetEncoding={setDocEncoding}
+          onOpenPreferences={() => setDialog('prefs')}
+        />
       </div>
-      <Statusbar
-        sidebarVisible={sidebarVisible}
-        onToggleSidebar={() => setSidebarVisible((v) => !v)}
-        filePath={doc.path}
-        onOpenFolder={(dir) => void openPath(dir).catch(showError)}
-        sourceMode={mode === 'source'}
-        onExitSource={toggleMode}
-        stats={stats}
-        selection={selStats}
-        lineEnding={lineEnding}
-        onSetLineEnding={setDocLineEnding}
-        encoding={encoding}
-        onSetEncoding={setDocEncoding}
-      />
       {dialog && (
         <div
           className="modal-overlay"
@@ -2251,33 +2523,20 @@ export default function App() {
             if (e.target === e.currentTarget) setDialog(null)
           }}
         >
-          <div className="modal panel-modal" role="dialog" aria-modal="true">
+          <div
+            className={`modal panel-modal ${dialog === 'about' ? 'panel-modal-about' : ''} ${dialog === 'prefs' ? 'panel-modal-prefs' : ''}`}
+            role="dialog"
+            aria-modal="true"
+          >
             <button type="button" className="panel-modal-close" title="关闭" onClick={() => setDialog(null)}>
               ✕
             </button>
             <div className="panel-modal-body">
               {dialog === 'prefs' && (
-              <PrefsPanel
-                autosaveMs={autosaveMs}
-                onSetAutosave={setAutosaveMs}
-                themeId={themeId}
-                themes={themes}
-                onSetTheme={changeTheme}
-                spellCheck={spellCheck}
-                onSetSpellCheck={setSpellCheck}
-                preferRelativeImage={preferRelativeImage}
-                onSetPreferRelativeImage={setPreferRelativeImage}
-                codeLineNumbers={codeLineNumbers}
-                onSetCodeLineNumbers={setCodeLineNumbers}
-                codeIndent={codeIndent}
-                onSetCodeIndent={setCodeIndent}
-                syntax={syntax}
-                onSetSyntax={setSyntax}
-              />
-            )}
+                <PrefsPanel themes={themes} onOpenShortcuts={() => setDialog('shortcuts')} />
+              )}
             {dialog === 'about' && <AboutPanel />}
             {dialog === 'shortcuts' && <ShortcutsPanel />}
-            {dialog === 'license' && <LicensePanel />}
             {dialog === 'link' && (
               <div className="megamenu-menu-panel">
                 <h1>链接</h1>

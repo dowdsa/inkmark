@@ -24,6 +24,8 @@ interface StatusbarProps {
   onSetLineEnding: (ending: LineEnding) => void
   encoding: TextEncoding
   onSetEncoding: (encoding: TextEncoding) => void
+  /** 右下角齿轮按钮打开偏好设置 */
+  onOpenPreferences: () => void
 }
 
 /** Typora 的阅读时间：1 分钟起步，按每分钟约 200 词粗估（精确口径待对 frame.js） */
@@ -44,6 +46,7 @@ export function Statusbar({
   onSetLineEnding,
   encoding,
   onSetEncoding,
+  onOpenPreferences,
 }: StatusbarProps) {
   const [panelOpen, setPanelOpen] = useState(false)
   const [encodingOpen, setEncodingOpen] = useState(false)
@@ -148,6 +151,27 @@ export function Statusbar({
           <span>退出源代码模式</span>
         </div>
       )}
+      <div
+        className="footer-item footer-item-right"
+        id="footer-settings"
+        role="button"
+        tabIndex={0}
+        title="偏好设置"
+        data-tip="偏好设置"
+        aria-label="打开偏好设置"
+        onClick={onOpenPreferences}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onOpenPreferences()
+          }
+        }}
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.1" />
+          <path d="M19.1 14.5a1.6 1.6 0 0 0 .32 1.76l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.6 1.6 0 0 0-1.76-.32 1.6 1.6 0 0 0-.97 1.47v.17a2 2 0 1 1-4 0v-.09a1.6 1.6 0 0 0-1.05-1.47 1.6 1.6 0 0 0-1.76.32l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.6 1.6 0 0 0 .32-1.76 1.6 1.6 0 0 0-1.47-.97h-.17a2 2 0 1 1 0-4h.09a1.6 1.6 0 0 0 1.47-1.05 1.6 1.6 0 0 0-.32-1.76l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.6 1.6 0 0 0 1.76.32h.08a1.6 1.6 0 0 0 .97-1.47v-.17a2 2 0 1 1 4 0v.09a1.6 1.6 0 0 0 .97 1.47 1.6 1.6 0 0 0 1.76-.32l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.6 1.6 0 0 0-.32 1.76v.08a1.6 1.6 0 0 0 1.47.97h.17a2 2 0 1 1 0 4h-.09a1.6 1.6 0 0 0-1.47.97z" />
+        </svg>
+      </div>
       <div
         ref={encodingBtnRef}
         className="footer-item footer-item-right"

@@ -9,7 +9,7 @@
 
 :root {
   /* 布局量：外壳 CSS 也读这两个 */
-  --sidebar-width: 270px;
+  --sidebar-width: 248px;
   --title-bar-height: 20px;
   /* 调色板回退（主题会覆盖）：浅色中性值 */
   --bg-color: #ffffff;
@@ -327,6 +327,12 @@ th,
 td {
   padding: 8px 13px;
   border: 1px solid color-mix(in srgb, var(--window-border) 78%, transparent);
+}
+
+/* Milkdown 的单元格内容包在 <p> 里，默认 1rem 上下边距会把表格行撑到 ~80px；清掉才是参照/参考界面的行高 */
+th p,
+td p {
+  margin: 0;
 }
 
 tbody tr:hover {

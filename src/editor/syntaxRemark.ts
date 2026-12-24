@@ -20,6 +20,7 @@ import { frontmatter } from 'micromark-extension-frontmatter'
 import { frontmatterFromMarkdown, frontmatterToMarkdown } from 'mdast-util-frontmatter'
 import type { Processor } from 'unified'
 import remarkMath from 'remark-math'
+import { EMOJI_SHORTCODES } from './emojiShortcodes.ts'
 
 // 单波浪线删除线的关闭版：Typora 的删除线只有 ~~x~~，GFM 默认连 ~x~ 也算，
 // 会把文档里的 ~2~ 在保存时归一成 ~~2~~（脏写）。无条件打补丁，~x~ 留着给下标。
@@ -31,6 +32,12 @@ export interface SyntaxSwitches {
   superscript: boolean
   math: boolean
   diagram: boolean
+  /** 表情短代码 :smile: → 😄（偏好设置 → Markdown） */
+  emoji?: boolean
+  /** 标题序列化风格 atx `#` / setext `===` */
+  headingStyle?: 'atx' | 'setext'
+  /** 无序列表序列化符号 */
+  bulletMarker?: '-' | '*' | '+'
 }
 
 export type MdastNode = {
@@ -68,6 +75,22 @@ export function splitSubSup(value: string, sub: boolean, sup: boolean): MdastNod
   if (!out) return null
   if (last < value.length) out.push({ type: 'text', value: value.slice(last) })
   return out
+}
+
+/** 表情短代码：把 text 里的 :smile: 换成 😄（只换已知短代码，未知的原样保留） */
+export function transformEmoji(tree: MdastNode) {
+  const re = /:([a-z0-9_+-]+):/gi
+  const walk = (node: MdastNode) => {
+    if (node.children) {
+      for (const child of node.children) walk(child)
+    }
+    if (node.type === 'text' && node.value && node.value.includes(':')) {
+      node.value = node.value.replace(re, (m, name: string) =>
+        EMOJI_SHORTCODES[name] ?? EMOJI_SHORTCODES[name.toLowerCase()] ?? m,
+      )
+    }
+  }
+  walk(tree)
 }
 
 /** 递归重写 mdast：text 节点里的 ~x~ / ^x^ → subscript / superscript 节点 */
@@ -165,6 +188,15 @@ export function registerSyntaxExtensions(processor: Processor, switches: SyntaxS
     // remark-math 是完整的 unified 插件（自带 fromMarkdown/toMarkdown 注册）
     ;(remarkMath as (this: Processor) => void).call(processor)
   }
+  // 写入文件的 Markdown 风格：标题 atx/setext、无序列表符号（mdast-util-to-markdown 的扩展对象
+  // 顶层键会被合并进 options —— 见其 configure.js 的 default 分支）
+  // bulletOther 必须和 bullet 不同（mdast-util-to-markdown 校验），嵌套列表才交替符号
+  const bullet = switches.bulletMarker ?? '-'
+  add('toMarkdownExtensions', {
+    bullet,
+    ...(bullet === '*' ? { bulletOther: '+' as const } : bullet === '+' ? { bulletOther: '*' as const } : {}),
+    setext: switches.headingStyle === 'setext',
+  })
 }
 
 /**
@@ -185,6 +217,7 @@ export function syntaxTransformer(switches: SyntaxSwitches) {
   return () => (tree: MdastNode) => {
     normalizeImageTitles(tree)
     transformSubSup(tree, switches.subscript, switches.superscript)
+    if (switches.emoji) transformEmoji(tree)
   }
 }
 

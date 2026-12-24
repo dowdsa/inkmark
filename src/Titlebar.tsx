@@ -1,0 +1,379 @@
+import { useEffect, useRef, useState } from 'react'
+import type { MouseEvent as ReactMouseEvent } from 'react'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { basename } from './paths'
+import {
+  MENU_KEYS,
+  MENU_LABELS,
+  buildMenu,
+  type MenuCheckState,
+  type MenuEntry,
+  type MenuKey,
+} from './menus'
+
+/**
+ * 顶部两行（2026-12-24 用户要求）：
+ *   ① 功能导航栏 `.app-navbar`：把原生菜单的七个顶层项平铺成文字按钮；点开的**下拉菜单是自绘的**
+ *      （src/menus.ts 镜像 menu.rs 的结构/id，风格跟随 UI 的卡片/圆角/配色；选中的菜单项仍走
+ *      App 的 onMenu(id)，与原生菜单事件同一个入口）。右侧是查找、源代码开关和窗口控制。
+ *   ② 打开的文件导航 `.app-tabbar`：文档标签胶囊 + 新建；放在正文卡片上方（与侧栏「文件/大纲」齐平）。
+ * 两行都用画布背景色（--canvas-bg）；拖拽/双击最大化交给 Tauri 注入的 data-tauri-drag-region。
+ */
+export interface TabInfo {
+  id: number
+  path: string | null
+  dirty: boolean
+}
+
+interface TitlebarProps {
+  tabs: TabInfo[]
+  activeId: number
+  onSwitch: (id: number) => void
+  onClose: (id: number) => void
+  onNew: () => void
+  sourceMode: boolean
+  /** 下拉菜单的状态（勾选 / 禁用 / 主题列表 / 最近文件） */
+  menuState: MenuCheckState
+  /** 菜单动作（复用 App 的 onMenu：'find' / 'toggle-source' / 'save' …） */
+  onMenu: (id: string) => void
+  /** 前端先 freshMarkdown 再决定弹不弹确认（同 Alt+F4 的关窗路径），不能直接 win.close() */
+  onRequestClose: () => void
+  onError: (e: unknown) => void
+}
+
+/** 文件图标（标签页里那个小文档） */
+function TabFileIcon() {
+  return (
+    <svg className="tab-item-file" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3.2 1.8h6l3.6 3.6v8.8H3.2V1.8z" />
+      <path d="M9.2 1.8v3.6h3.6" />
+    </svg>
+  )
+}
+
+/** 一级/二级菜单列表（自绘弹层里的条目；子菜单展开在右侧） */
+function MenuList({
+  items,
+  openSub,
+  setOpenSub,
+  onPick,
+  pathPrefix,
+}: {
+  items: MenuEntry[]
+  openSub: string | null
+  setOpenSub: (key: string | null) => void
+  onPick: (id: string) => void
+  pathPrefix: string
+}) {
+  return (
+    <ul className="menu-list" role="none">
+      {items.map((it, i) => {
+        const path = `${pathPrefix}/${i}`
+        if (it.kind === 'sep') return <li key={path} className="menu-sep" role="separator" />
+        if (it.kind === 'submenu') {
+          const open = openSub === path
+          return (
+            <li
+              key={path}
+              className={`menu-li menu-li-sub ${open ? 'open' : ''}`}
+              onMouseEnter={() => setOpenSub(path)}
+            >
+              <button
+                type="button"
+                className="menu-item"
+                role="menuitem"
+                aria-haspopup="menu"
+                aria-expanded={open}
+                onClick={() => setOpenSub(open ? null : path)}
+              >
+                <span className="menu-check" aria-hidden="true" />
+                <span className="menu-label">{it.label}</span>
+                <span className="menu-arrow" aria-hidden="true">
+                  ›
+                </span>
+              </button>
+              {open && (
+                <div className="menu-subpanel" role="menu">
+                  <MenuList
+                    items={it.items}
+                    openSub={openSub}
+                    setOpenSub={setOpenSub}
+                    onPick={onPick}
+                    pathPrefix={path}
+                  />
+                </div>
+              )}
+            </li>
+          )
+        }
+        return (
+          <li key={path} className="menu-li" role="none">
+            <button
+              type="button"
+              className={`menu-item ${it.disabled ? 'disabled' : ''} ${it.checked ? 'checked' : ''}`}
+              role={it.checked !== undefined ? 'menuitemcheckbox' : 'menuitem'}
+              aria-checked={it.checked}
+              disabled={it.disabled}
+              onMouseEnter={() => setOpenSub(null)}
+              onClick={() => {
+                if (!it.disabled && it.id) onPick(it.id)
+              }}
+            >
+              <span className="menu-check" aria-hidden="true">
+                {it.checked ? '✓' : ''}
+              </span>
+              <span className="menu-label">{it.label}</span>
+              {it.accel && <span className="menu-accel">{it.accel}</span>}
+            </button>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+export function Titlebar({
+  tabs,
+  activeId,
+  onSwitch,
+  onClose,
+  onNew,
+  sourceMode,
+  menuState,
+  onMenu,
+  onRequestClose,
+  onError,
+}: TitlebarProps) {
+  const [maximized, setMaximized] = useState(false)
+  // 自绘下拉菜单：哪个顶层菜单开着 + 面板左缘位置 + 展开的子菜单路径
+  const [openNav, setOpenNav] = useState<MenuKey | null>(null)
+  const [navX, setNavX] = useState(0)
+  const [openSub, setOpenSub] = useState<string | null>(null)
+  const navbarRef = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    const win = getCurrentWindow()
+    let alive = true
+    const sync = () => {
+      win
+        .isMaximized()
+        .then((v) => {
+          if (alive) setMaximized(Boolean(v))
+        })
+        .catch(() => {})
+    }
+    sync()
+    const un = win.onResized(() => sync()).catch(() => null)
+    return () => {
+      alive = false
+      void un.then((f) => f?.()).catch(() => {})
+    }
+  }, [])
+
+  // Esc 关菜单；窗口失焦也关
+  useEffect(() => {
+    if (!openNav) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setOpenNav(null)
+        setOpenSub(null)
+      }
+    }
+    const onBlur = () => {
+      setOpenNav(null)
+      setOpenSub(null)
+    }
+    document.addEventListener('keydown', onKey, true)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      document.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('blur', onBlur)
+    }
+  }, [openNav])
+
+  const act = (fn: () => Promise<unknown>) => () => {
+    fn().catch(onError)
+  }
+  const toggleMaximize = () => {
+    const win = getCurrentWindow()
+    win
+      .toggleMaximize()
+      .then(() => win.isMaximized())
+      .then((v) => setMaximized(Boolean(v)))
+      .catch(onError)
+  }
+  const toggleNav = (name: MenuKey, e: ReactMouseEvent<HTMLButtonElement>) => {
+    if (openNav === name) {
+      setOpenNav(null)
+      setOpenSub(null)
+      return
+    }
+    const r = e.currentTarget.getBoundingClientRect()
+    setNavX(Math.round(r.left))
+    setOpenNav(name)
+    setOpenSub(null)
+  }
+  const pickMenu = (id: string) => {
+    setOpenNav(null)
+    setOpenSub(null)
+    onMenu(id)
+  }
+
+  return (
+    <>
+      <header className="app-navbar stopselect" id="app-navbar" ref={navbarRef} data-tauri-drag-region>
+        <nav className="menu-nav" role="menubar" aria-label="应用菜单">
+          {MENU_KEYS.map((id) => (
+            <button
+              key={id}
+              type="button"
+              className={`menu-nav-item ${openNav === id ? 'open' : ''}`}
+              id={`menu-${id}`}
+              data-menu={id}
+              role="menuitem"
+              aria-haspopup="menu"
+              aria-expanded={openNav === id}
+              onClick={(e) => toggleNav(id, e)}
+            >
+              {MENU_LABELS[id]}
+            </button>
+          ))}
+        </nav>
+        <div className="nav-right" data-tauri-drag-region>
+          <button
+            type="button"
+            className="tb-btn"
+            id="tb-search"
+            title="查找（Ctrl+F）"
+            aria-label="查找"
+            onClick={() => onMenu('find')}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+              <circle cx="7" cy="7" r="4.4" />
+              <path d="M10.4 10.4L13.6 13.6" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className={`tb-btn ${sourceMode ? 'on' : ''}`}
+            id="tb-source"
+            title="源代码模式（Ctrl+/）"
+            aria-label="源代码模式"
+            aria-pressed={sourceMode}
+            onClick={() => onMenu('toggle-source')}
+          >
+            <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M5.2 4.4L1.8 8l3.4 3.6M10.8 4.4L14.2 8l-3.4 3.6M9.3 3l-2.6 10" />
+            </svg>
+          </button>
+          <div className="tb-window-controls">
+            <button type="button" className="tb-win-btn" id="tb-min" title="最小化" aria-label="最小化" onClick={act(() => getCurrentWindow().minimize())}>
+              <svg width="11" height="11" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1">
+                <path d="M0.5 5.5h9" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="tb-win-btn"
+              id="tb-max"
+              title={maximized ? '向下还原' : '最大化'}
+              aria-label={maximized ? '向下还原' : '最大化'}
+              onClick={toggleMaximize}
+            >
+              {maximized ? (
+                <svg width="11" height="11" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1">
+                  <rect x="0.5" y="2.5" width="7" height="7" />
+                  <path d="M2.5 2.5V0.5h7v7h-2" />
+                </svg>
+              ) : (
+                <svg width="11" height="11" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1">
+                  <rect x="0.5" y="0.5" width="9" height="9" />
+                </svg>
+              )}
+            </button>
+            <button type="button" className="tb-win-btn tb-close" id="tb-close" title="关闭" aria-label="关闭" onClick={onRequestClose}>
+              <svg width="11" height="11" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round">
+                <path d="M0.7 0.7l8.6 8.6M9.3 0.7L0.7 9.3" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className="app-tabbar stopselect" id="app-tabbar" data-tauri-drag-region>
+        <div className="tab-strip" id="tab-strip" data-tauri-drag-region>
+          {tabs.map((t) => (
+            <div
+              key={t.id}
+              className={`tab-item ${t.id === activeId ? 'active' : ''}`}
+              role="tab"
+              aria-selected={t.id === activeId}
+              title={t.path ?? '未命名'}
+              onClick={() => onSwitch(t.id)}
+              onAuxClick={(e) => {
+                if (e.button === 1) onClose(t.id) // 中键关闭
+              }}
+            >
+              <TabFileIcon />
+              <span className="tab-item-title">
+                {t.path ? basename(t.path) : '未命名'}
+                {t.dirty ? ' ●' : ''}
+              </span>
+              <span
+                className="tab-item-close"
+                title="关闭"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onClose(t.id)
+                }}
+              >
+                <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
+                  <path d="M1.2 1.2l7.6 7.6M8.8 1.2L1.2 8.8" />
+                </svg>
+              </span>
+            </div>
+          ))}
+          <button type="button" className="tab-item tab-new" title="新建标签页" aria-label="新建标签页" onClick={onNew}>
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+              <path d="M8 3.2v9.6M3.2 8h9.6" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      {openNav && (
+        <>
+          <div
+            className="menu-popup-overlay"
+            onMouseDown={() => {
+              setOpenNav(null)
+              setOpenSub(null)
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              setOpenNav(null)
+              setOpenSub(null)
+            }}
+          />
+          <div
+            className="menu-popup stopselect"
+            id="menu-popup"
+            role="menu"
+            data-menu={openNav}
+            style={{ left: navX, top: 'var(--navbar-h)' }}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <MenuList
+              items={buildMenu(openNav, menuState)}
+              openSub={openSub}
+              setOpenSub={setOpenSub}
+              onPick={pickMenu}
+              pathPrefix={openNav}
+            />
+          </div>
+        </>
+      )}
+    </>
+  )
+}

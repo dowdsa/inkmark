@@ -34,17 +34,33 @@
   --item-hover-text-color: #252a32;
   --rawblock-edit-panel-bd: #e3e7ee;
 
-  /* 侧栏与文件树 */
-  --side-bar-bg-color: #f6f7fa;
+  /* 侧栏与文件树（参考界面：整片浅蓝灰底 + 只有正文卡片是白的） */
+  --side-bar-bg-color: #e7ecf4;
   --side-bar-menu-active-tint: #2f6bc4;
-  --active-file-bg-color: #eaf0f9;
-  --active-file-text-color: #252a32;
+  --active-file-bg-color: #dde9fc;
+  --active-file-text-color: #2a5bc4;
+
+  /* 顶部导航 / 画布 / 卡片：除白色正文卡片外，所有外壳底色都等于画布背景色 */
+  --canvas-bg: #e7ecf4;
+  --card-bg: #ffffff;
+  --card-border: #e3e9f2;
+  --card-shadow: 0 1px 2px rgba(23, 35, 61, 0.04), 0 12px 32px -16px rgba(23, 35, 61, 0.16);
+  --titlebar-bg: #e7ecf4;
+  --titlebar-border: #dde5f0;
+  --chrome-fg: #5b6778;
+  --chrome-hover-bg: rgba(29, 43, 70, 0.065);
+  --chrome-active-bg: #dbe7fb;
+  --chrome-active-fg: #2c5ec6;
+  --tab-active-bg: #ffffff;
+  --tab-active-fg: #1e2633;
+  --tab-hover-bg: rgba(255, 255, 255, 0.55);
+  --sidebar-input-bg: #dde4ef;
 
   /* 外壳柔和层次 */
   --surface-elevated: #ffffff;
   --popover-shadow: 0 16px 44px -18px rgba(31, 41, 55, 0.24), 0 2px 8px rgba(31, 41, 55, 0.06);
   --window-shadow: 0 28px 80px -30px rgba(31, 41, 55, 0.3), 0 2px 10px rgba(31, 41, 55, 0.08);
-  --status-bar-bg-color: #fafbfd;
+  --status-bar-bg-color: #e7ecf4;
 
   /* 字体与代码 */
   --monospace: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
@@ -100,10 +116,10 @@ h6 {
 
 /* 行内代码：浅底 + 轻微描边（同 GitHub 观感） */
 #write code {
-  padding: 0.18em 0.42em;
+  padding: 0.16em 0.42em;
   font-size: 0.85em;
   background: var(--pre-bg);
-  border: 1px solid color-mix(in srgb, var(--window-border) 70%, transparent);
+  border: none;
   border-radius: 5px;
 }
 

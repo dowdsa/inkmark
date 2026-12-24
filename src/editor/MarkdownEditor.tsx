@@ -45,7 +45,7 @@ import {
 // 代码块内嵌的 CodeMirror 既不自带语言也不带高亮样式，两个都得显式给
 import { indentUnit, syntaxHighlighting } from '@codemirror/language'
 import { closeBrackets } from '@codemirror/autocomplete'
-import { lineNumbers } from '@codemirror/view'
+import { EditorView as CMView, lineNumbers } from '@codemirror/view'
 import { languages } from '@codemirror/language-data'
 import {
   Milkdown,
@@ -54,6 +54,7 @@ import {
   useInstance,
 } from '@milkdown/react'
 import { convertFileSrc } from '@tauri-apps/api/core'
+import { getSettings } from '../settings'
 import { findOffset, wordAt } from '../caret.ts'
 import { resolveImagePath } from '../paths.ts'
 import { taskCheckboxPlugin } from './taskCheckbox.ts'
@@ -70,7 +71,6 @@ import {
   mathInlineSchema,
   mathInlineView,
   remarkSyntax,
-  subSupTransformer,
   subscriptInputRule,
   subscriptSchema,
   superscriptInputRule,
@@ -350,6 +350,102 @@ const changeNotifyPlugin = (notify: { current: () => void }, onSel: { current: (
       }),
   )
 
+/** 新建代码块没有语言时：偏好设置 → 编辑器 → 默认语言 / 沿用上次使用的语言 */
+function applyCodeLang(view: EditorView): void {
+  const e = getSettings().editor
+  const { $from } = view.state.selection
+  const node = $from.parent
+  if (node.type.name !== 'code_block' || node.attrs.language) return
+  let lang = e.defaultCodeLang.trim()
+  if (e.rememberCodeLang) {
+    let last = ''
+    view.state.doc.descendants((n) => {
+      if (n.type.name === 'code_block' && n.attrs.language) last = String(n.attrs.language)
+      return true
+    })
+    if (last) lang = last
+  }
+  if (!lang) return
+  const pos = $from.before($from.depth)
+  try {
+    view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, language: lang }))
+  } catch {
+    /* 节点结构不允许时忽略 */
+  }
+}
+
+/** 智能标点 + 用 Markdown 符号包裹选中文字（偏好设置 → 编辑器；每次输入时现读设置） */
+const inputAssistPlugin = $prose(
+  () =>
+    new Plugin({
+      key: new PluginKey('inkmarkInputAssist'),
+      props: {
+        handleTextInput(view, from, to, text) {
+          const es = getSettings().editor
+          const state = view.state
+          const $from = state.doc.resolve(from)
+          const inCode =
+            $from.parent.type.name === 'code_block' ||
+            $from.marks().some((m) => m.type.name === 'inlineCode')
+          // 用 Markdown 符号包裹选中文字：* ` ~ = $（有选区时输入）
+          if (es.autoPairMarkdown && from !== to && '*`~=$'.includes(text)) {
+            const schema = state.schema
+            const picked = state.doc.textBetween(from, to)
+            if (text === '$' && schema.nodes.math_inline) {
+              if (!getSettings().markdown.inlineMath) return false
+              view.dispatch(
+                state.tr.replaceWith(from, to, schema.nodes.math_inline.create(null, schema.text(picked))),
+              )
+              return true
+            }
+            const markName =
+              text === '*'
+                ? 'emphasis'
+                : text === '`'
+                  ? 'inlineCode'
+                  : text === '~'
+                    ? 'strikethrough'
+                    : 'mark'
+            const markType = schema.marks[markName]
+            if (!markType) return false
+            const has = state.doc.rangeHasMark(from, to, markType)
+            view.dispatch(
+              has ? state.tr.removeMark(from, to, markType) : state.tr.addMark(from, to, markType.create()),
+            )
+            return true
+          }
+          if (inCode || from !== to) return false
+          // 智能破折号：-- → –，--- → —
+          if (es.smartDashes && text === '-') {
+            const before2 = from >= 2 ? state.doc.textBetween(from - 2, from) : ''
+            const before1 = from >= 1 ? state.doc.textBetween(from - 1, from) : ''
+            if (before2 === '--') {
+              view.dispatch(state.tr.delete(from - 2, from).insertText('—', from - 2))
+              return true
+            }
+            if (before1 === '–') {
+              view.dispatch(state.tr.delete(from - 1, from).insertText('—', from - 1))
+              return true
+            }
+            if (before1 === '-') {
+              view.dispatch(state.tr.delete(from - 1, from).insertText('–', from - 1))
+              return true
+            }
+          }
+          // 智能引号：按前后文把直引号换成弯引号
+          if (es.smartQuotes && (text === '"' || text === "'")) {
+            const prev = from >= 1 ? state.doc.textBetween(from - 1, from) : ''
+            const opening = prev === '' || /[\s([{"'“‘\-—]/.test(prev)
+            const out = text === '"' ? (opening ? '“' : '”') : opening ? '‘' : '’'
+            view.dispatch(state.tr.insertText(out, from, to))
+            return true
+          }
+          return false
+        },
+      },
+    }),
+)
+
 /** 打字机模式：光标始终保持在可视区中间偏上。enabled 用 ref 传，插件只建一次 */
 const typewriterPlugin = (enabled: { current: boolean }) =>
   $prose(
@@ -364,7 +460,8 @@ const typewriterPlugin = (enabled: { current: boolean }) =>
             } else if (prev.selection.eq(view.state.selection)) {
               return
             }
-            const scroller = view.dom.closest('.typora-content') as HTMLElement | null
+            // 2026-12-24：滚动容器是卡片里的 .write-scroll（#write 是无滚动、裁圆角的卡片外壳）
+            const scroller = view.dom.closest('.write-scroll') as HTMLElement | null
             if (!scroller) return
             const caret = view.coordsAtPos(view.state.selection.head)
             if (!caret) return
@@ -596,6 +693,7 @@ function EditorInner({
           run(wrapInBlockquoteCommand)
         } else if (id === 'code-block') {
           run(createCodeBlockCommand)
+          applyCodeLang(view)
         } else if (id === 'bullet-list') {
           run(wrapInBulletListCommand)
         } else if (id === 'ordered-list') {
@@ -805,9 +903,10 @@ function EditorInner({
           extensions: [
             ...prev.extensions,
             syntaxHighlighting(inkmarkHighlightStyle, { fallback: true }),
-            // 括号自动配对（Typora 的「匹配括号和引号」对代码块生效）
-            closeBrackets(),
+            // 括号自动配对（偏好设置 → 编辑器 → 自动补全括号和引号）
+            ...(getSettings().editor.autoPairBrackets ? [closeBrackets()] : []),
             indentUnit.of(' '.repeat(codeIndentRef.current)),
+            ...(getSettings().editor.codeWrap ? [CMView.lineWrapping] : []),
             ...(codeLineNumbersRef.current ? [lineNumbers()] : []),
           ],
         }))
@@ -841,7 +940,6 @@ function EditorInner({
     // remarkSyntax 永远注册：里面的 GFM 单波浪线补丁无条件生效（不关，~2~ 会被
     // GFM 抢走并在保存时归一成 ~~2~~）；高亮/公式等扩展的注册在插件内部按开关走
     builder = builder.use(remarkSyntax(sw)).use(metaBlockSchema).use(metaBlockView)
-    if (sw.subscript || sw.superscript) builder = builder.use(subSupTransformer(sw))
     if (sw.highlight) builder = builder.use(highlightSchema)
     if (sw.subscript) builder = builder.use(subscriptSchema)
     if (sw.superscript) builder = builder.use(superscriptSchema)
@@ -851,6 +949,7 @@ function EditorInner({
     if (sw.diagram) builder = builder.use(mermaidPlugin)
     builder = builder.use(imageViewPlugin(docDirRef, resolveImageRef))
     return builder
+      .use(inputAssistPlugin)
       .use(taskCheckboxPlugin)
       .use(searchPlugin)
       .use(focusPlugin(focusModeRef))
@@ -860,10 +959,14 @@ function EditorInner({
       .use(codeBlockComponent)
       .use(upload)
   })
-  // id="write"：内容层与主题 CSS 的全部排版都挂在 #write 上（选择器是 #write xxx 后代形式），同 Typora 的内容根
+  // id="write"：内容层与主题 CSS 的全部排版都挂在 #write 上（选择器是 #write xxx 后代形式），同 Typora 的内容根。
+  // .write-scroll 是真正的滚动容器：卡片 #write overflow:hidden + 圆角先把滚动条裁进卡片里（滚动条顶不超出圆角），
+  // 内层再留出 --card-radius 的顶部边（见 App.css .write-scroll margin-top）。
   return (
     <div id="write">
-      <Milkdown />
+      <div className="write-scroll">
+        <Milkdown />
+      </div>
     </div>
   )
 }

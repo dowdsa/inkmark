@@ -1,12 +1,29 @@
 import { useEffect, useImperativeHandle, useRef } from 'react'
 import type { Ref } from 'react'
-import { basicSetup } from 'codemirror'
-import { EditorView, keymap } from '@codemirror/view'
+import {
+  EditorView,
+  keymap,
+  lineNumbers,
+  highlightActiveLineGutter,
+  highlightSpecialChars,
+  drawSelection,
+  dropCursor,
+  rectangularSelection,
+  crosshairCursor,
+  highlightActiveLine,
+} from '@codemirror/view'
 import { EditorState, Prec } from '@codemirror/state'
 import { markdown } from '@codemirror/lang-markdown'
-import { syntaxHighlighting } from '@codemirror/language'
+import {
+  syntaxHighlighting,
+  foldGutter,
+  indentOnInput,
+  bracketMatching,
+  foldKeymap,
+  indentUnit,
+} from '@codemirror/language'
 import { inkmarkHighlightStyle } from './highlightStyle.ts'
-import { indentWithTab, redo, undo } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, indentWithTab, redo, undo } from '@codemirror/commands'
 import {
   SearchQuery,
   findNext,
@@ -14,9 +31,52 @@ import {
   replaceAll,
   replaceNext,
   setSearchQuery,
+  highlightSelectionMatches,
+  searchKeymap,
 } from '@codemirror/search'
+import {
+  closeBrackets,
+  closeBracketsKeymap,
+  autocompletion,
+  completionKeymap,
+} from '@codemirror/autocomplete'
 import { parseHeadings } from '../headings.ts'
 import { findMatchesInText, type SearchOpts } from '../search.ts'
+import { getSettings } from '../settings'
+
+/** 源码模式的基础扩展（原 basicSetup 的清单）：按偏好设置 → 编辑器 开关 自动配对括号 / 长行换行 / 缩进宽度 */
+function sourceSetup() {
+  const e = getSettings().editor
+  return [
+    lineNumbers(),
+    highlightActiveLineGutter(),
+    highlightSpecialChars(),
+    history(),
+    foldGutter(),
+    drawSelection(),
+    dropCursor(),
+    EditorState.allowMultipleSelections.of(true),
+    indentOnInput(),
+    syntaxHighlighting(inkmarkHighlightStyle, { fallback: true }),
+    bracketMatching(),
+    ...(e.autoPairBrackets ? [closeBrackets()] : []),
+    autocompletion(),
+    rectangularSelection(),
+    crosshairCursor(),
+    highlightActiveLine(),
+    highlightSelectionMatches(),
+    ...(e.codeWrap ? [EditorView.lineWrapping] : []),
+    indentUnit.of(' '.repeat(e.indentSize)),
+    keymap.of([
+      ...closeBracketsKeymap,
+      ...defaultKeymap,
+      ...searchKeymap,
+      ...historyKeymap,
+      ...foldKeymap,
+      ...completionKeymap,
+    ]),
+  ]
+}
 
 export interface SourceEditorHandle {
   jumpToHeading: (index: number) => void
@@ -103,11 +163,9 @@ export function SourceEditor({
       state: EditorState.create({
         doc: value,
         extensions: [
-          basicSetup,
+          ...sourceSetup(),
           markdown(),
-          syntaxHighlighting(inkmarkHighlightStyle),
           keymap.of([indentWithTab]),
-          EditorView.lineWrapping,
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
               if (changeTimerRef.current) clearTimeout(changeTimerRef.current)
@@ -230,5 +288,10 @@ export function SourceEditor({
     [],
   )
 
-  return <div ref={containerRef} className="source-editor" />
+  // 同所见即所得：.source-editor 是圆角卡片外壳（overflow:hidden），.source-scroll 才滚动（滚动条被卡片圆角裁住）
+  return (
+    <div className="source-editor">
+      <div ref={containerRef} className="source-scroll" />
+    </div>
+  )
 }

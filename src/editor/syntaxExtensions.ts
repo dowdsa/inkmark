@@ -10,14 +10,10 @@ import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
 import type { Node as PMNode } from '@milkdown/kit/prose/model'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import { NodeSelection } from '@milkdown/kit/prose/state'
-import katex from 'katex'
-import mermaid from 'mermaid'
-// 图表库走 npm（原来是从 Typora 的 app.asar 拷出来的 diagram.min.js —— 那是专有分发物，
-// 不能公开；flowchart.js 与 js-sequence-diagrams 上游都是 MIT，用 npm 版才干净）
-import flowchart from 'flowchart.js'
+// 重库（mermaid ~1MB、katex、flowchart.js）全部改成按需动态 import：编辑器 chunk 本身已经拆出首屏，
+// 这三个只在文档里真的出现公式/图表时才加载（见下方 loadKatex / loadMermaid / loadFlowchartLib）
 import 'katex/dist/katex.min.css'
 import {
-  normalizeImageTitles,
   syntaxRemarkPlugins,
   type SyntaxSwitches,
 } from './syntaxRemark.ts'
@@ -31,10 +27,12 @@ type MdastNode = { type: string; value?: string; children?: MdastNode[] }
     同时无条件补全图片缺失的 title：Milkdown imageSchema 只接受 string，remark 的 null 会让整张图丢失。 */
 export function remarkSyntax(switches: SyntaxSwitches) {
   return $remark('inkmarkSyntax', () => {
-    const register = syntaxRemarkPlugins(switches)[0]
+    const [register] = syntaxRemarkPlugins(switches)
+    // 解析后：补图片缺失 title + 下标/上标 + 表情短代码（都在 syntaxTransformer 里，按开关走）
+    const transform = syntaxRemarkPlugins(switches)[1]()
     return function (this: ThisParameterType<typeof register>) {
       register.call(this)
-      return (tree: Parameters<typeof normalizeImageTitles>[0]) => normalizeImageTitles(tree)
+      return transform
     }
   })
 }
@@ -209,18 +207,37 @@ export const metaBlockView = $view(metaBlockSchema.node, () => (initialNode: any
   }
 })
 
-/** KaTeX 渲染的 node view（渲染失败就显示源码，不炸编辑器） */
+/** KaTeX 模块按需加载（文档里有公式才拉这个 chunk） */
+type KatexModule = { render: (value: string, el: HTMLElement, opts: object) => void }
+let katexPromise: Promise<KatexModule> | null = null
+function loadKatex(): Promise<KatexModule> {
+  if (!katexPromise) {
+    katexPromise = import('katex').then((m) => ((m as { default?: unknown }).default ?? m) as KatexModule)
+  }
+  return katexPromise
+}
+
+/** KaTeX 渲染的 node view（渲染失败就显示源码，不炸编辑器）。
+    katex 模块异步加载：加载期间先显示原始 TeX，到了再渲染；重渲只保留最后一次的值 */
 function katexView(displayMode: boolean) {
   return (initialNode: any) => {
     let node = initialNode
+    let disposed = false
     const dom = document.createElement(displayMode ? 'div' : 'span')
     dom.className = displayMode ? 'math-block' : 'math-inline'
     const render = () => {
-      try {
-        katex.render(node.attrs.value, dom, { throwOnError: false, displayMode })
-      } catch {
-        dom.textContent = node.attrs.value
-      }
+      const value = String(node.attrs.value ?? '')
+      dom.textContent = value
+      void loadKatex()
+        .then((katex) => {
+          if (disposed || String(node.attrs.value ?? '') !== value) return
+          try {
+            katex.render(value, dom, { throwOnError: false, displayMode })
+          } catch {
+            dom.textContent = value
+          }
+        })
+        .catch(() => {})
     }
     render()
     return {
@@ -232,6 +249,9 @@ function katexView(displayMode: boolean) {
           render()
         }
         return true
+      },
+      destroy() {
+        disposed = true
       },
     }
   }
@@ -247,18 +267,31 @@ export const mathBlockView = $view(mathBlockSchema.node, () => katexView(true))
 
 let mermaidSeq = 0
 let mermaidReady = false
+type MermaidModule = {
+  initialize: (opts: object) => void
+  render: (id: string, code: string) => Promise<{ svg: string }>
+}
+let mermaidPromise: Promise<MermaidModule> | null = null
 
-function ensureMermaid() {
-  if (!mermaidReady) {
-    mermaidReady = true
-    // Typora 的 diagram/css/mermaid.css 定义的四个变量：default 主题（经典紫节点）、
-    // 流程图曲线 linear、序列图 simple
-    mermaid.initialize({
-      startOnLoad: false,
-      theme: 'default',
-      flowchart: { curve: 'linear' },
+/** mermaid 按需加载（文档里有 ```mermaid 围栏才拉它）并初始化一次 */
+function loadMermaid(): Promise<MermaidModule> {
+  if (!mermaidPromise) {
+    mermaidPromise = import('mermaid').then((m) => {
+      const mod = ((m as { default?: unknown }).default ?? m) as MermaidModule
+      if (!mermaidReady) {
+        mermaidReady = true
+        // Typora 的 diagram/css/mermaid.css 定义的四个变量：default 主题（经典紫节点）、
+        // 流程图曲线 linear、序列图 simple
+        mod.initialize({
+          startOnLoad: false,
+          theme: 'default',
+          flowchart: { curve: 'linear' },
+        })
+      }
+      return mod
     })
   }
+  return mermaidPromise
 }
 
 function simpleHash(s: string): string {
@@ -288,7 +321,7 @@ function parseDiagramSvg(svg: string): Element | null {
 /** ```mermaid → 渲染成 <svg> 元素（解析不出 SVG 返回 null，真报错则 throw）。
     实时预览的 widget 与导出 HTML **共用这一个实现**，避免两处渲染逻辑漂移 */
 export async function renderMermaidSvg(code: string): Promise<Element | null> {
-  ensureMermaid()
+  const mermaid = await loadMermaid()
   const id = `inkmark-mermaid-${++mermaidSeq}`
   try {
     const { svg } = await mermaid.render(id, code)
@@ -382,13 +415,22 @@ function loadSequenceLib(): Promise<FenceDiagramLib> {
   return sequenceLibReady
 }
 
+let flowchartLibPromise: Promise<FenceDiagramLib> | null = null
+/** flowchart.js 按需加载（文档里有 ```flow 围栏才拉） */
+function loadFlowchartLib(): Promise<FenceDiagramLib> {
+  if (!flowchartLibPromise) {
+    flowchartLibPromise = import('flowchart.js').then(
+      (m) => ((m as { default?: unknown }).default ?? m) as FenceDiagramLib,
+    )
+  }
+  return flowchartLibPromise
+}
+
 /** ```flow / ```sequence → 渲染成 <svg> 元素（失败返回 null）。实时预览与导出共用 */
 export async function renderFenceSvg(lang: string, code: string): Promise<Element | null> {
   const host = document.createElement('div')
   // flowchart.js 的 API 是 flowchart.parse(code).drawSVG(el)（不是 new Chart）
-  // SAFETY: flowchart.js 是 CJS 包（有自带类型但形状宽松），只用到 parse + drawSVG
-  const lib =
-    lang === 'flow' ? (flowchart as unknown as FenceDiagramLib) : await loadSequenceLib()
+  const lib = lang === 'flow' ? await loadFlowchartLib() : await loadSequenceLib()
   lib.parse(code).drawSVG(host)
   // drawSVG 的输出里可能有 <script>（raphael 的旧用法），只取 svg
   return host.querySelector('svg')

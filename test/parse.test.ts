@@ -155,3 +155,20 @@ test('图片无 title 时补成空串，不会被 Milkdown imageSchema 丢掉', 
   const p2 = tree2.children[0]
   assert.equal(p2.children[0].title, '标题')
 })
+
+test('表情短代码 :smile: → 😄（开关打开时），未知短代码保留原文', () => {
+  const out = String(pipeline(sw({ emoji: true })).processSync(':smile: and :not_a_real:')).trim()
+  assert.ok(out.includes('😄 and :not_a_real:'), out)
+  // 开关关着时不转换
+  const off = String(pipeline(sw()).processSync(':smile:')).trim()
+  assert.equal(off, ':smile:')
+})
+
+test('写入文件的 Markdown 风格：标题 setext / 无序列表符号 *', () => {
+  const [once] = roundTrip(sw({ headingStyle: 'setext', bulletMarker: '*' }), '# Title\n\n- a\n- b\n')
+  assert.ok(/^Title\n=+\n/.test(once), once)
+  assert.ok(once.includes('* a') && once.includes('* b'), once)
+  // 默认 atx + '-'
+  const [def] = roundTrip(sw(), '# Title\n\n- a\n')
+  assert.ok(def.startsWith('# Title'), def)
+})

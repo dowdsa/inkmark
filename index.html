@@ -1,14 +1,64 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>inkmark</title>
+    <!-- 启动占位：窗口以 visible:false 启动（等前端把界面画好再 show），这段只在内置资源加载慢/兜底 show 时出现：
+         画布底色 + 一张空白卡片（不做骨架条/闪动，避免看起来像「还在加载」）。体积小、内联、不阻塞。 -->
+    <style>
+      html, body { margin: 0; height: 100%; }
+      html { background: #e7ecf4; }
+      html.boot-dark { background: #0c1118; }
+      #root { height: 100%; }
+      .boot { position: fixed; inset: 0; display: flex; flex-direction: column; pointer-events: none; }
+      .boot-top { height: 76px; flex: none; }
+      .boot-body { flex: 1; min-height: 0; display: flex; }
+      .boot-side { width: var(--boot-sidebar, 248px); flex: none; }
+      .boot-main { flex: 1; min-width: 0; padding: 2px 10px 12px 0; box-sizing: border-box; }
+      .boot-card {
+        height: 100%;
+        box-sizing: border-box;
+        background: #ffffff;
+        border-radius: 14px;
+        box-shadow: 0 1px 2px rgba(23, 35, 61, 0.04), 0 12px 32px -16px rgba(23, 35, 61, 0.16);
+      }
+      html.boot-dark .boot-card { background: #141a22; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 14px 36px -18px rgba(0, 0, 0, 0.7); }
+    </style>
+    <script>
+      try {
+        if (localStorage.getItem('inkmark.theme') === 'night') document.documentElement.classList.add('boot-dark')
+        var w = Number(localStorage.getItem('inkmark.sidebarWidth'))
+        if (w > 0) document.documentElement.style.setProperty('--boot-sidebar', w + 'px')
+      } catch (e) {}
+    </script>
   </head>
 
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot" aria-hidden="true">
+        <div class="boot-top"></div>
+        <div class="boot-body">
+          <div class="boot-side"></div>
+          <div class="boot-main">
+            <div class="boot-card"></div>
+          </div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      // 兜底显示窗口（tauri.conf.json 里 visible:false，正常由 App 挂载后调 getCurrentWindow().show()）：
+      // 万一前端 JS 出错/加载异常，1.5s 后也要把窗口显示出来（show 幂等）
+      setTimeout(function () {
+        try {
+          if (window.__TAURI_INTERNALS__) {
+            var p = window.__TAURI_INTERNALS__.invoke('plugin:window|show', { label: 'main' })
+            if (p && p.catch) p.catch(function () {})
+          }
+        } catch (e) {}
+      }, 1500)
+    </script>
   </body>
 </html>

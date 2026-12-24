@@ -7,7 +7,7 @@
 ## 1. 项目是什么
 
 对标 Typora 的自用桌面 Markdown 编辑器（WYSIWYG）。目标：编辑体验与 Typora 一致，中文 IME 与大文档性能超过 Typora。
-个人自用、无云端、无协作。**当前处于「功能补齐完成（含多标签页/快速打开/扩展语法/图表围栏/Pandoc 导入导出/官网/检查更新），待人工验收」状态**（2026-10-11）。
+个人自用、无云端、无协作。**当前处于「功能补齐完成（含多标签页/快速打开/扩展语法/图表围栏/Pandoc 导入导出/官网/检查更新）+ 界面按参考界面重做（自绘标题栏/画布卡片/胶囊标签），待人工验收」状态**（2026-12-24）。
 
 - 版本 0.1.4；窗口 1200×800；identifier `com.lianhaoxiong.inkmark`
 - **项目以闭源形式公开提供，保留所有权利**；仓库里没有 LICENSE 文件
@@ -42,12 +42,16 @@ Tauri 2（Rust 壳）+ React 19 + TS + Vite 8 + Milkdown 7（ProseMirror）+ Cod
 ```text
 src/App.tsx                 唯一状态中枢：多标签文档/模式/侧栏/树/对话框 + 原生菜单事件分发（onMenu）
 src/Menubar.tsx             ← 已删除（HTML 菜单栏是过渡方案，现在用系统原生菜单）
-src/panels.tsx              偏好设置 / 关于 / 快捷键 / 许可 四个弹窗面板
+src/panels.tsx              偏好设置（左分类导航：通用/编辑器/图像/Markdown/导出/文件 + 快捷键）/ 关于 弹窗面板
+src/settings.ts             偏好设置 schema + 默认值 + localStorage（inkmark.settings.v1）+ 旧键迁移 + useSettings/getSettings/updateSettings
+src/typingSound.ts          打字音效（WebAudio 合成键帽声，无需资源文件）
+src/exportOutline.ts        导出 HTML 的 <details> 大纲侧边栏（无脚本）
 src/SearchPanel.tsx         #md-searchpanel（照抄 Typora 的 id/class）
-src/Statusbar.tsx           状态栏：左侧栏开关 + 当前文件目录（点击打开）+ 右字数统计/LF-CRLF/字符集切换
+src/Statusbar.tsx           状态栏（卡片底部）：左 侧栏开关 + 文件目录（点击打开）；右 字数/LF-CRLF/字符集/齿轮(偏好设置)
 src/UpdateDialog.tsx        检查更新弹窗（分组日志、自适应宽高）
 src/QuickOpen.tsx           Ctrl+P 快速打开（模糊匹配 + 键盘导航）
-src/Tabbar.tsx              多标签条（多于一个标签才显示，同 Typora）
+src/Titlebar.tsx            自绘标题栏（decorations:false）：☰ 弹出原生菜单 / 侧栏开关 / 查找 / 标签胶囊(始终显示) / 源代码开关 / 窗口控制
+src/ipc/index.ts            唯一碰 invoke 的地方（含 popupAppMenu → Rust popup_app_menu）
 src/search.ts               查找匹配规则（纯文本层，两种模式共用）
 src/styles/content.css      自写的内容层排版（标题/段落/列表/表格/代码块/公式/图表/打印）
 src/styles/chrome.css       自写的外壳层（侧栏/tab/文件树/状态栏/下拉菜单/搜索输入框）
@@ -127,19 +131,99 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 + `ln -sf /usr/bin/makensis /usr/local/bin/makensis.exe`。细节见 `docs/BUILD.md`。
 **Windows 安装包未签名**，装的时候要点「更多信息 → 仍要运行」；支持 Windows 10/11 x64、Windows 11 ARM64、Windows 10 32 位（未验证 Windows 7/8，Tauri 2 / Rust / WebView2 已不支持）。
 
-## 5. 当前界面方向：**经典模式**（2026-10-09 变更）
+## 5. 当前界面方向：**参考界面风格**（2026-12-24 变更；此前 2026-10-09 的「经典模式」已废弃）
 
-用户要求对标 Typora 的**经典窗口样式**（他提供了实测截图）：**系统原生标题栏 + 菜单栏**，不是自绘外壳。
+用户给了一张其他 md 编辑器的截图（`PixPin_2026-12-24_10-08-35.png`，在仓库根，未提交），要求借鉴它的界面：
+**自绘标题栏（`decorations: false`）+ 浅蓝灰画布 + 白色圆角卡片 + 胶囊标签/文件树 + 白色状态栏**。
+内容排版（标题/段落/表格等）与文案仍对标 Typora（`docs/TYPORA_PARITY.md` 为准）。
 
-- `tauri.conf.json` 必须保持 `decorations: true` —— 无边框窗口在 Windows 上**不显示菜单栏**
-- 菜单栏是 `src-tauri/src/menu.rs` 的**系统原生菜单**：下拉位置/悬停/键盘导航/加速键全归 OS
+- `tauri.conf.json` 现在 `decorations: false`：**原生菜单栏不再显示**，但它仍是 `src-tauri/src/menu.rs` 的同一份原生菜单
+  —— setup 里 `app.set_menu(menu.clone())` 后 `win.hide_menu()`（防 Windows 在客户区画菜单栏），
+  再用 `popup_app_menu` 命令（`AppMenu(Mutex<Option<Menu<Wry>>>)`）让 ☰ 按钮调 `window.popup_menu(menu)` 在原位弹出。
+  加速键走 Tauri 的 `TranslateAcceleratorW`（`manager.menu.menus` 里的 HACCEL，与菜单栏是否显示无关），`update_menu` 照旧改勾选/可用/最近文件。
 - **菜单项 id 与 `src/App.tsx` 的 `onMenu()` switch 必须一致**（id 是动作名，不是文案），改一边必须改另一边；
   `src/shortcuts.ts` 的 `EDITOR_KEYS` 也共用同一批 id
-- 已删除：自绘标题栏 `Titlebar.tsx`、☰ 菜单 `Megamenu.tsx`、HTML 菜单栏 `Menubar.tsx`
-- 无边框模式那套 `#top-titlebar` / `#w-traffic-lights` CSS 也删了
+- **顶部两行（2026-12-24 三次调整后的最终形态）**：
+  - 第一行 `.app-navbar`（高 36px，`--navbar-h`）：**原生菜单的七个顶层项平铺成文字按钮**（文件 编辑 段落 格式 视图 主题 帮助，`#menu-<name>`）。
+    **下拉菜单是自绘的**（`src/menus.ts` 镜像 `menu.rs` 的结构/文案/菜单项 id → `Titlebar.tsx` 的 `MenuList`/`.menu-popup` 渲染；
+    卡片式圆角/配色跟随主题变量，支持二级子菜单、勾选 ✓、禁用、快捷键文案；点条目仍走 `App.onMenu(id)`，与原生菜单事件同一入口；
+    Esc / 点空白 / 失焦关闭）。`menu.rs` 那份原生菜单仍挂着（加速键 `TranslateAcceleratorW` + `update_menu` 同步；菜单栏 `hide_menu()` 不显示）。
+    **改菜单项时 `menu.rs` 与 `src/menus.ts` 两边一起改**（第三处是 `App.tsx` 的 `onMenu()` switch）。
+  - 右侧保留查找 `#tb-search`、源代码 `#tb-source`、窗口控制 `#tb-min/#tb-max/#tb-close`；☰、侧栏开关按钮、右侧 `#toc-fab` 三横线都已删。
+  - 第二行 `.app-tabbar`（高 40px，`--tabbar-h`）：**打开的文件的标签栏（始终显示）**，位于正文卡片上方（`left: var(--sidebar-width)` 当侧栏展开，
+    侧栏收起时从 0 开始）；左侧同一带（y 36~76）是侧栏的「文件/大纲」tab（`#typora-sidebar` top = `--navbar-h`，`.info-panel-tab-wrapper` 高 = `--tabbar-h`）——两者上下齐平。
+  - `--chrome-h: 76px`（两行之和）：`.typora-content` / `#md-searchpanel` 的 top 以及搜索面板打开时的偏移都读它
+  - `data-tauri-drag-region` 交给 Tauri 注入的 drag.js 处理拖拽/双击最大化（bare 属性只认直接点中的元素，所以按钮天然不拖）；窗口关闭按钮必须先走 `requestClose`（freshMarkdown + 未保存确认）
+- **底色统一**：除正文卡片外，导航栏/标签栏/侧栏/画布全部用 `--canvas-bg`（浅色 `#e7ecf4`；深色 `#0c1118`；主题里 `--side-bar-bg-color`、`--titlebar-bg` 与 `--canvas-bg` 同值；
+  只有 `#write` 卡片与它底部的 `.ty-footer` 是 `--card-bg` 白/深色卡片色）
+- **悬浮卡片 + 卡片底部状态栏**：`.typora-content` 是 flex 列（`top: --chrome-h; bottom: 0; overflow: hidden; padding: 2px var(--canvas-right-gap) 12px var(--canvas-pad-x)`；
+  侧栏展开时 `padding-left: 0` → 卡片贴侧栏；`--canvas-right-gap: 10px` 是 `--canvas-pad-x`(14px) 的一半 → **右侧间隙减半**；底部 12px 画布缝；
+  **padding-top 2px → 卡片顶边(78px)与侧栏「搜索当前文件夹」输入框顶边齐平**（76+2））
+  - **卡片分两层（2026-12-24 五次调整）**：`#write`（`.typora-content #write`）是外壳 —— 圆角 + `overflow: hidden` + 不滚动；
+    里面 **`.write-scroll` 才是滚动容器**（`flex:1; min-height:0; overflow-y:auto; margin-top: var(--card-radius); margin-right: 4px`（滚动条与卡片右边框留 4px 缝），`padding: 32px max(32px, calc((100% - 900px) / 2)) 64px`）。
+    `margin-top` 让滚动条轨道起点下移到圆角直边段内 → **滚到最上方时滚动条不会从卡片圆角外面探出去**（圆角裁切 + 起点下移双保险）。
+    源码模式同构：`.source-editor`（外壳，overflow hidden）> `.source-scroll`（滚动，cm-editor 在内）。
+    打字机插件 scroller 是 `closest('.write-scroll')`；探针断言 `#write` overflow hidden + `.write-scroll` overflowY auto + marginTop ≥ radius；
+    卡片铺满画布、行宽靠 `.write-scroll` 的左右内边距把正文夹在 ~900px；`max-width: none` 压过主题预览 iframe 的 860px
+  - `.ty-footer` 不再是 fixed：在 `.typora-content` flex 列里紧跟 `#write` 下方（`flex: 0 0 var(--statusbar-h)`、`position: relative`），同卡片底色/左右边框/下圆角/阴影、无上边框 → 和卡片是同一张悬浮白卡片的底部一条；
+    左 = 侧栏开关 + 文件目录，右 = N 词 / LF-CRLF / 字符集 / ⚙ 齿轮（偏好设置）；**已去掉「已保存/未保存」和「约 N 分钟读完」**；弹出菜单在 `.ty-footer` 内绝对定位（相对 footer）
+- 侧栏：默认宽 248px（原 270），「文件/大纲」tab 两个**等分侧栏宽度**（`flex: 1 1 0`，随拖宽伸缩，太窄省略号）、选中白底胶囊；
+  文件树选中行是蓝色胶囊（`--active-file-bg-color/--active-file-text-color`）、搜索框带放大镜图标
+- **偏好设置（2026-12-24 复刻 Inkora 0.3.1 除「外观」外的全部功能）**：
+  - 结构：左分类导航 `通用 / 编辑器 / 图像 / Markdown / 导出 / 文件` + 底部「快捷键」入口（弹窗 `.panel-modal-prefs` 860×min(560px,86vh)，只右侧 `.pref-content` 滚动）。
+    数据在 `src/settings.ts`（`inkmark.settings.v1`，结构镜像 Inkora 的 settings.json：general/editor/image/markdown/export/files），
+    首次运行从旧版分散键（`inkmark.spellcheck` / `inkmark.codeIndent` / `inkmark.syntax.*` 等）迁移。组件用 `useSettings()` 订阅，非 React 模块用 `getSettings()`。
+  - **已接线（真生效）**：
+    通用：启动时(restore/new/folder)+启动文件夹+选择；自动保存+延迟(0.5–60s，替代旧 autosaveMs)；切换标签页时保存(saveOnSwitch，switchTabRaw 里 saveIfDirtyRef)；
+    恢复未保存的草稿(快照读写总开关，关掉会清快照)；记录最近打开的文件和文件夹；恢复默认。
+    编辑器：自动补全括号和引号（源码模式 closeBrackets + 代码块）；用 Markdown 符号包裹选中文字（WYSIWYG `*`→emphasis、`` ` ``→inlineCode、`~`→strikethrough、`=`→mark、`$`→math_inline）；
+    智能引号/智能破折号（MarkdownEditor 的 inputAssistPlugin handleTextInput，跳过代码块/行内代码）；键入时检查拼写；打字音效；打字机模式下光标保持居中（typewriter 插件开关）；
+    代码块：显示行号 / 长行自动换行（代码块+源码模式）/ 默认语言+沿用上次语言（applyCodeLang）/ 缩进宽度 2/3/4；新文件的换行符（newDoc 用 settings.editor.lineEnding）；
+    保存时在文末添加空行（saveToPath 写盘时补尾换行）；段落首行缩进（根节点类 `inkmark-indent-first-line`，CSS text-indent:2em）。
+    图像：插入图片时（none 保持原位 / copyCurrent 文档目录 / copyAssets / copyNamedAssets `${文档名}.assets` / custom `${filename}` 支持）→ Rust `copy_image`/`save_image` 新增 `subdir` 参数；
+    优先使用相对路径（沿用旧行为：在文档目录内直接引用不复制）；相对路径以 ./ 开头 / 空格转义为 %20（imageFormatSrc；`paths.ts` 的 resolveImagePath 会 decode %20）。
+    Markdown：内联公式/下标/上标/高亮/图表（旧 5 个开关迁到 settings.markdown）；表情短代码 `:smile:`→😄（`emojiShortcodes.ts` 提取自 Inkora 的 1903 条 gemoji 映射，`transformEmoji`；
+    **syntaxRemark 的 remarkSyntax 现在跑完整 syntaxTransformer —— 之前只 normalizeImageTitles，emoji 不生效）；公式块自动编号（CSS counter，根节点类 `inkmark-math-numbering`）；
+    写入文件的 Markdown 风格：标题样式 atx/setext + 无序列表符号 -/*/+（toMarkdownExtensions 里塞 `bullet` / `setext`）；
+    **注意**：mdast-util-to-markdown 校验 `bullet` 与 `bulletOther` 必须不同，不能两个都传同一个字符（会抛 “Expected bullet and bulletOther to be different”，当时搞得打开文件全失败）。
+    导出：导出使用的主题（themeCss(exportThemeId)）；导出完成后 reveal/open/none（afterExportAction，HTML/图片/PDF/Pandoc 导出后都调）；在 HTML 中内嵌本地图片开关；
+    保留大纲侧边栏 + 初始状态（`exportOutline.ts` 用原生 `<details>/<summary>` 生成，无脚本；twoLevels/expanded/collapsed）；图片分辨率 1×/2×/3×（html2canvas scale）；
+    Pandoc 路径 + 状态徽章（Rust `pandoc_status`、import/export_pandoc 的 `pandoc` 参数）；PDF 纸张/方向/页边距（`export_pdf` 的 `PdfOptions` → Windows 用 `ICoreWebView2Environment6::CreatePrintSettings` 设 PageWidth/Height/Margin/Orientation）；
+    每个一级标题另起一页（根节点类 `inkmark-pdf-pagebreak-h1` + @media print h1 break-before）。
+    文件：默认扩展名（新建文件保存过滤器首选项 defaultSaveFilters）；文件侧边栏 显示(仅 Markdown/全部/Glob) + Glob 表达式 + 显示隐藏文件 + 文件夹优先 + 排序方式(自然/名称/修改/创建) + 升序降序
+    → Rust `read_dir_tree(path, opts: Option<TreeOptions>)`（glob 匹配 + 元数据时间排序）；设置改了重读文件树。
+  - **占位禁用（标「尚未实现」）**：语言（界面仅简体中文）、保留版本历史/每个文档保留的版本数、在光标附近显示 Markdown 标记、选中文字时显示格式条、斜杠菜单、表情自动补全、
+    复制时以 Markdown 源码作为纯文本、严格模式、保留单换行符、通过命令上传图片/上传命令/PicGo 预设、PDF 页眉/页脚（Windows 原生 PrintToPdf 不支持 header/footer 模板）。
+  - 原「外观（主题网格）」分类按用户要求（除外观）移除；主题切换仍在「主题」菜单。
+- **弹窗（2026-12-24）**：菜单「帮助」只有 快捷键 / 关于… / 检查更新…（**「许可与出处」已取消**）；
+  关于面板 `.about-panel` 居中布局（图标 84px、名称、标语、**一行元信息 `.about-meta-row`：平台（当前系统：Rust `system_info` 命令 → `std::env::consts::OS/ARCH`，显示如 `Windows · x64`；拿不到退回 UA 判断）+ 版本胶囊 `.about-version`（`版本 0.1.4`，恢复之前胶囊样式）**，
+  底部 `© 2026 inkmark`；**已去掉 许可/框架/编辑器 行和「界面与主题为自写…」说明行**），弹窗用 `.panel-modal.panel-modal-about`（宽 440px）；
+  「已是最新版本」右下角 `update-toast` 3 秒自动消失（`useEffect` 里 `setTimeout(setUpdateStatus('idle'), 3000)`，仍可点击立即关闭）
+- **启动性能（2026-12-24）**：
+  - 入口只留外壳：`MarkdownEditor` / `SourceEditor` 用 `React.lazy` 拆异步 chunk（Suspense fallback 是**空白** `#write.write-loading` 卡片，不放骨架条/闪动）；
+    `export.ts`、katex/mermaid/flowchart.js 按需 `import()`。首屏初始 JS 2.6MB → 0.36MB
+  - **窗口隐藏启动**（`tauri.conf.json` `"visible": false` + `"backgroundColor": "#e7ecf4"`）：App 挂载后的 `useEffect` 调 `getCurrentWindow().show()` 再 `setFocus()`
+    （capabilities 里要 `core:window:allow-show` / `allow-set-focus`）；`index.html` 末尾内联了 1.5s 兜底 `plugin:window|show`。
+    这样 Windows 上 WebView2 初始化的那 ~1s 不会再露出一个空白窗口 —— 窗口一出现就是已画好的界面（`index.html` 还有极简占位：底色 + 空白卡片，内联脚本按 localStorage 切深色）
+  - 为什么还觉得慢：WebView2 冷启动初始化（msedgewebview2 进程/环境创建）在窗口显示之前完成，是 Tauri/WebView2 的固有成本；Rust 侧 setup（建菜单）不是瓶颈
+- 侧栏：默认宽 248px（原 270），「文件/大纲」tab 两个**等分侧栏宽度**（`flex: 1 1 0`，随拖宽伸缩，太窄省略号）、选中白底胶囊；
+  文件树选中行是蓝色胶囊（`--active-file-bg-color/--active-file-text-color`）、搜索框带放大镜图标
+- **启动性能（2026-12-24 一并处理「窗口开得快但界面明显要加载」）**：
+  - `index.html` 内联了启动骨架（画布底色 + 顶部两行占位 + 白色圆角卡片 + 3 条骨架条；内联脚本按 localStorage 切深色），WebView 一有像素就不白屏；
+    Tauri 窗口 `backgroundColor: "#e7ecf4"`（WebView 首帧前也是底色）
+  - `src/App.tsx`：`MarkdownEditor` / `SourceEditor` 用 `React.lazy` 拆成异步 chunk（`Suspense` fallback 是 `#write.write-loading` 卡片骨架）；`export.ts` 改在 `doExport` 里动态 `import`
+  - `src/editor/syntaxExtensions.ts`：katex / mermaid / flowchart.js 改成按需 `import()`（`loadKatex/loadMermaid/loadFlowchartLib`，js-sequence 本来就是动态的）
+  - 结果：首屏初始 JS 2.6MB → **0.36MB**（index 334KB + CSS 46KB + runtime）；FCP 248ms → 112ms（本机）
+- 主题新增变量：`--canvas-bg / --card-bg / --card-border / --card-shadow / --titlebar-bg / --titlebar-border / --chrome-fg / --chrome-hover-bg /
+  --chrome-active-bg / --chrome-active-fg / --tab-active-bg / --tab-active-fg / --tab-hover-bg / --sidebar-input-bg`
+  （`theme-github.css` 与 `theme-night.css` 都要定义；用户主题没定义的会退回 App.css/chrome.css 里的 fallback）
+- 已删除：`src/Tabbar.tsx`（并入 `src/Titlebar.tsx`）、`#top-titlebar`/`#w-traffic-lights` 旧样式（2026-10-09 那批）、
+  `Megamenu.tsx`、`Menubar.tsx`
 - `src/typora/` 目录**已经不存在了**（三步拆除见第 2 节）：排版/主题/外壳全是自写的
   `src/styles/*.css`。现在对照 Typora 只有两个**仓库外的只读参照物**：本机 `/mnt/d/Typora/resources/`
   （文案 `locales/zh-Hans.lproj/*.json` + 度量）和实测截图。**文档里凡是写「用 `src/typora/` 的原版 CSS」的都是旧话**
+- 改 UI 后记得跑 `npm run probe`（先用 `npm run dev` 起 1420）。探针里对旧设计（单标签不显示标签条、字符集是最右项等）的断言已随新设计更新；
+  截图验证可用 Playwright 的 `openApp`（`scripts/ui-probe/harness.cjs`）再 `page.screenshot`
 
 ## 6. 必须注意的坑
 
@@ -192,6 +276,19 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 16. **侧栏开关图标要对标 Typora #outline-btn**：展开时显示左箭头 `<`（别 rotate 180 变成向右）；收起时显示空心圆，悬停才变实心；按钮最小宽 30px 居中。
 17. **侧栏 tab 必须真的可见可点**：`.info-panel-tab-wrapper` 高 54px（对齐 Typora native-window 的 `.sidebar-content{top:54px}`），`.info-panel-tab` margin-top 12px；之前 wrapper 只有 12px 高、子项高度被压成 0 又被 `.sidebar-content` 盖住，导致「文件/大纲」看不见也点不到。探针用 elementFromPoint + 真实 click 守着。侧栏只有文件/大纲 tab，原「查找」tab 已并入文件栏。
     **文件树 `folder` 是树根，不是当前文档目录**：打开树内文件只展开并加载祖先目录（`revealInTree`），不能把 `folder` 改成文件父目录，否则顶层过滤只剩当前目录。
+
+19. **无边框窗口（`decorations: false`）+ 自绘菜单的两件配套**（2026-12-24）：
+    ① setup 里 `app.set_menu(menu)` 后要 `win.hide_menu()` —— 否则 Windows 可能在客户区画原生菜单栏盖住自绘顶部导航；
+    ② 导航栏的下拉菜单已改为前端自绘（`src/menus.ts` 镜像 `menu.rs`，点条目 → `App.onMenu(id)`）；原生菜单仍挂着是为了**键盘加速键**
+    （`TranslateAcceleratorW` 读 `manager.menu.menus` 的 HACCEL，不看菜单栏是否可见）和 `update_menu` 同步，所以 `menu.rs` 与 `src/menus.ts` 要同步改。
+    Tauri 的 `drag.js` 仍是默认注入的（`data-tauri-drag-region`），别自己在 mousedown 里重复 `startDragging`。
+20. **探针的 `#write` 宽度/卡片断言依赖 `.typora-content` 这个祖先**：主题里的 `#write` 规则是给主题预览 iframe 用的（860px/30px），
+    应用里的卡片样式写在 App.css 的 `.typora-content #write`（特异性更高）；改宽度时别把两处搞混。
+
+21. **首屏要快：重库一律动态 import，别再往 App/入口静态 import 编辑器或图表库**（2026-12-24）：`MarkdownEditor`/`SourceEditor` 是 `lazy`，
+    `export.ts`、katex/mermaid/flowchart 是动态 `import()`；入口只应留 React + 外壳 UI + 小工具。往入口静态引一个 mermaid/katex 就会让首屏回到 2MB+。
+    `index.html` 内有启动骨架（`.boot`），React `createRoot(...).render` 会整块替换它；`main.tsx` 负责移除 `html.boot-dark`。
+    卡片的 `#write` 在 Suspense fallback 和真实编辑器里是同一个 id（`.typora-content #write` 卡片样式对两者都生效）。
 
 ## 6.5 已知 bug（未修，下次动手从这里挑）
 

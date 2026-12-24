@@ -62,7 +62,6 @@ mod id {
     pub const TOGGLE_SOURCE: &str = "toggle-source";
     pub const SHORTCUTS: &str = "shortcuts";
     pub const ABOUT: &str = "about";
-    pub const LICENSE: &str = "license";
     pub const FIND: &str = "find";
     pub const FIND_REPLACE: &str = "find-replace";
     pub const LINK: &str = "link";
@@ -295,8 +294,6 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<(Menu<Wry>, MenuState)> {
             lk(item(SHORTCUTS, "快捷键", None)?),
             lk(item(ABOUT, "关于…", None)?),
             lk(item(CHECK_UPDATE, "检查更新…", None)?),
-            lk(sep()?),
-            lk(item(LICENSE, "许可与出处", None)?),
         ],
     )?;
 

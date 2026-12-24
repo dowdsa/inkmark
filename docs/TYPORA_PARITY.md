@@ -1,5 +1,63 @@
 # Typora 1:1 复刻对照表
 
+> ## ⚠️ 2026-12-24 界面整改：参考界面风格（覆盖下方 2026-10-09 的「经典模式」窗口外壳）
+>
+> 用户给了其他 md 编辑器的截图（仓库根 `PixPin_2026-12-24_10-08-35.png`），要求借鉴其界面。外壳已改：
+> **自绘标题栏（`tauri.conf.json` → `decorations: false`）+ 浅蓝灰画布（`--canvas-bg`）+ 白色圆角纸张卡片（`.typora-content #write`）
+> + 胶囊标签/文件树/侧栏 tab + 白色状态栏（路径 · 字数 · LF/CRLF · 字符集 · 齿轮）**。
+>
+> 2026-12-24 二次调整（用户反馈）：去掉状态栏「已保存/未保存」与「约 N 分钟读完」；侧栏「文件/大纲」tab 等分侧栏宽度并随拖宽伸缩。
+>
+> 2026-12-24 三次调整（用户反馈）：
+> - **顶部两行**：原菜单栏七项（文件/编辑/段落/格式/视图/主题/帮助）平铺成最顶部的功能导航栏 `.app-navbar`（点按钮下方弹出对应原生子菜单，`popup_submenu` 命令）；
+>   ☰ 与侧栏开关按钮删除；打开的文件标签移到第二行 `.app-tabbar`（始终显示）。正文右缘 `#toc-fab` 三横线删除。总高 76px（`--chrome-h`）
+> - **底色统一**：除白色悬浮正文卡片外，导航栏/标签栏/侧栏/状态栏/画布全用 `--canvas-bg`；状态栏不再与卡片连体（`background: var(--canvas-bg)`、无边框圆角阴影）
+> - **悬浮卡片**：卡片贴侧栏（侧栏展开时 `.typora-content` padding-left 0）、四角圆角，与底部状态栏留 12px 缝
+> - 启动性能：入口拆包（lazy 编辑器/图表库）、`index.html` 启动骨架 + 窗口 backgroundColor
+>
+> 2026-12-24 四次调整（用户反馈）：
+> - 状态栏移回**正文卡片底部**（`.ty-footer` 是 `.typora-content` flex 列里卡片下方的一条，同卡片底色/边框/下圆角，与卡片是一整张悬浮卡片；底部留 12px 画布缝）
+> - 右侧窗口间隙减半（`--canvas-right-gap: 10px`）；**滚动条进卡片里**：`#write`/`.source-editor` 成为滚动容器（`.typora-content` 不再滚动，`overflow:hidden`），打字机插件 scroller 改 `closest('#write')`
+> - 打开文件的标签栏放到正文卡片上方（`.app-tabbar` left = 侧栏宽），侧栏「文件/大纲」与它在同一带（y 36~76）上下齐平（`#typora-sidebar` top = `--navbar-h`，tab wrapper 高 = `--tabbar-h`）
+> - 导航栏七个菜单的下拉改为**自绘菜单**（`src/menus.ts` 镜像 `menu.rs`；卡片圆角/配色跟随 UI，支持子菜单/勾选/禁用/快捷键文案；点条目走同一个 `onMenu(id)`）；原生菜单仍保留作加速键
+>
+> 2026-12-24 五次调整：窗口改为 `visible: false` 隐藏启动，前端 React 挂载后 `show()`（+ `setFocus()`，index.html 1.5s 兜底），WebView2 初始化期间不再露空白窗口；编辑器 Suspense fallback 改为空白卡片（去掉骨架条闪动），启动占位同样极简。
+>
+> 2026-12-24 六次调整（用户反馈）：
+> - 卡片分两层：`#write` 外壳（圆角 + `overflow:hidden`），`.write-scroll` 滚动容器（`margin-top: var(--card-radius)`）→ 滚到最上方时滚动条不超出卡片圆角；源码模式 `.source-editor` > `.source-scroll` 同构
+> - `.typora-content` padding-top 8px → 2px：正文卡片顶边与侧栏搜索框顶边齐高（78px）
+> - 「已是最新版本」提示 3 秒自动消失（不用点击）
+> - 删除「许可与出处」菜单与面板；关于面板改居中卡片布局并补充平台/框架/编辑器与许可说明
+>
+> 2026-12-24 七次调整（用户反馈）：
+> - 滚动条与卡片右边框之间留 4px 缝（`.write-scroll` / `.source-scroll` 加 `margin-right: 4px`）
+> - 关于面板精简：去掉框架/编辑器两行和「界面与主题为自写…」说明行；保留三行 —— **平台（当前系统+架构，Rust `system_info` 命令探测，如 Windows · x64）/ 版本 / 许可** + 「© 2026 inkmark」；版本号不再重复写「版本」
+>
+> 2026-12-24 八次调整（用户反馈）：关于面板去掉「许可」行；平台与版本号放在同一行（`.about-meta-row`，平台文字 + 版本胶囊），版本号恢复胶囊样式（`版本 0.1.4`）；底部保留「© 2026 inkmark」
+>
+> 2026-12-24 九次调整（用户反馈）：偏好设置改**左侧分类导航**（`.pref-nav`）+ 右侧内容区独立滚动（`.pref-content`）；弹窗加宽到 860×min(560px,86vh)（`.panel-modal-prefs`）。
+>
+> 2026-12-24 十次调整（用户要求复刻本机 Inkora 0.3.1 的偏好设置，**除「外观」外全部**）：
+> 分类改为 通用 / 编辑器 / 图像 / Markdown / 导出 / 文件（+ 快捷键入口）；数据层 `src/settings.ts`（schema 镜像 Inkora settings.json：general/editor/image/markdown/export/files，旧 localStorage 键自动迁移）。
+> 已接线：自动保存+延迟、切换标签页时保存、恢复未保存的草稿、记录最近文件、启动时恢复/新文档/指定文件夹、恢复默认；
+> 智能引号/破折号、Markdown 符号包裹选中、行号/自动换行/默认语言/沿用上次语言/缩进 2-3-4、新文件换行符、文末换行、打字音效、打字机居中、段落首行缩进、拼写检查；
+> 图片插入时（原位置/文档目录/assets/`${filename}.assets`/自定义，Rust copy_image+save_image 支持 subdir）、`./` 前缀、空格转义 %20；
+> 内联公式/下标/上标/高亮/图表/表情短代码(:smile:→😄)/公式块编号/标题风格 atx-setext/无序列表符号 -*+；
+> 导出主题、导出后动作、HTML 内嵌图片、HTML 大纲侧边栏（原生 details，无脚本）+ 初始状态、图片分辨率、Pandoc 路径与状态、PDF 纸张/方向/页边距/一级标题另起一页；
+> 文件侧边栏过滤（仅 Markdown/全部/Glob）、显示隐藏文件、文件夹优先、排序与方向、新文件默认扩展名。
+> 尚未实现（面板内禁用并标注）：语言、版本历史、光标处显示语法标记、格式条、斜杠菜单、表情自动补全、复制为 Markdown 源码、严格模式/保留单换行、上传命令/PicGo 预设、PDF 页眉页脚。
+>
+> - 原生菜单仍是 `src-tauri/src/menu.rs` 那一份（`app.set_menu` 后 `win.hide_menu()`）：☰ 按钮调 Rust `popup_app_menu` → `window.popup_menu(menu)`
+>   原位弹出；菜单 id / 加速键 / `update_menu` 勾选全部原样有效。**所以「窗口必须 decorations: true」那条已不成立**
+> - 窗口按钮（最小化/最大化还原/关闭）在 `src/Titlebar.tsx`，用 `@tauri-apps/api/window`；关闭走 `requestClose`（先 flush + 未保存确认）；
+>   拖拽/双击最大化交给 Tauri 注入的 `data-tauri-drag-region` 脚本
+> - 标签页胶囊放进标题栏并**始终显示**当前文档（不再是「多于一个才显示」）；`src/Tabbar.tsx` 已删除
+> - 侧栏默认宽 248px；tab/文件树选中行改为胶囊高亮；搜索框带放大镜图标；正文右缘有 `#toc-fab` 大纲快捷按钮
+> - 下方第 1/3 节描述的是 Typora 原版外壳（`#top-titlebar` 等，早已不在仓库），**度量/文案参考仍有效**；
+>   第 2 节的尺寸表仍有效，但当前外壳尺寸以 `AGENTS.md` 第 5 节与 `src/App.css` 顶部变量（`--titlebar-h: 44px`、`--statusbar-h: 32px`、sidebar 248px）为准
+> - 深色主题（`theme-night.css`）同步定义了新变量；改外壳配色时两个主题文件对着改
+>
+
 > ## ⚠️ 方向变更：改对标「经典模式」（2026-10-09）
 >
 > 用户给了本机 Typora 的实际截图（`D:\临时文件\images\typora.png`）：**系统原生窗口标题栏 + 菜单栏**

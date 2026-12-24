@@ -62,10 +62,6 @@ interface SidebarProps {
   onOpenHit: (hit: SearchHit) => void
 }
 
-/* 空占位（Typora window.html 的 <div style="flex:1">）：让「文件」靠左、「大纲/查找」靠右，
-   两个 tab 组之间留空白。全挤在一起、或者只用一个占位，tab 位置就和 Typora 对不上 */
-const FlexSpacer = () => <div style={{ flex: 1 }} />
-
 function Tab({
   id,
   label,
@@ -379,7 +375,6 @@ export function Sidebar({
         <div className="info-panel-tab-wrapper ty-tab-wrapper">
           <Tab id="info-panel-tab-file" label="文件" onTab={() => onTab('files')} />
           <Tab id="info-panel-tab-outline" label="大纲" onTab={() => onTab('outline')} />
-          <FlexSpacer />
         </div>
         <div className="sidebar-content" id="sidebar-content">
           {tab === 'files' && (

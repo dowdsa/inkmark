@@ -34,6 +34,8 @@ class ErrorBoundary extends React.Component<
 // 必须在 import App 之后调：content.css / chrome.css / App.css 是 Vite 在模块求值时注入的，
 // 主题 <style> 要排在它们后面才能覆盖默认值
 applyThemeTransient(currentThemeId())
+// 启动骨架的深色类用完撤掉：之后 html 背景走主题变量（--canvas-bg），不再被 index.html 的内联规则压住
+document.documentElement.classList.remove('boot-dark')
 
 ReactDOM.createRoot(document.querySelector("#root") as HTMLElement).render(
   <React.StrictMode>

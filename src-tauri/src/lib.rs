@@ -189,6 +189,21 @@ fn read_file(path: String) -> Result<FileContent, String> {
 }
 
 /// 文件当前修改时间；文件不存在/不可读时返回 None
+/// 关于面板显示的当前系统平台 / 架构（编译期常量，不碰磁盘）
+#[tauri::command]
+fn system_info() -> SystemInfo {
+    SystemInfo {
+        os: std::env::consts::OS.to_string(),
+        arch: std::env::consts::ARCH.to_string(),
+    }
+}
+
+#[derive(serde::Serialize)]
+pub struct SystemInfo {
+    os: String,
+    arch: String,
+}
+
 #[tauri::command(async)]
 fn stat_mtime(path: String) -> Option<u64> {
     file_mtime(&path).ok()
@@ -338,40 +353,175 @@ fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     (ab.len() - ai).cmp(&(bb.len() - bi))
 }
 
-/// 读一层目录：文件夹在前、文件在后，各按自然排序；只显示文件夹和 Typora 支持的文本文件
+/// 文件侧边栏的显示/排序选项（偏好设置 → 文件；serde 默认值 = 旧行为）
+#[derive(serde::Deserialize, Default, Clone)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TreeOptions {
+    /// markdown（仅 Markdown/文本）/ all / custom（glob）
+    pub filter: Option<String>,
+    pub glob: Option<String>,
+    pub show_hidden: Option<bool>,
+    pub folders_first: Option<bool>,
+    /// natural / name / mtime / ctime
+    pub sort: Option<String>,
+    /// asc / desc
+    pub sort_dir: Option<String>,
+}
+
+/// 展开 `{a,b}`（支持一层，够日常用）
+fn expand_braces(pat: &str) -> Vec<String> {
+    if let (Some(open), Some(close)) = (pat.find('{'), pat.find('}')) {
+        if open < close {
+            let (pre, rest) = pat.split_at(open);
+            let inner = &rest[1..close - open];
+            let post = &rest[close - open + 1..];
+            return inner
+                .split(',')
+                .flat_map(|alt| expand_braces(&format!("{pre}{alt}{post}")))
+                .collect();
+        }
+    }
+    vec![pat.to_string()]
+}
+
+/// 极简 glob 匹配（`**` 跨目录、`*`/`?` 不跨 `/`、`{a,b}` 展开）
+fn glob_match(pat: &str, text: &str) -> bool {
+    fn m(p: &[u8], t: &[u8]) -> bool {
+        if p.is_empty() {
+            return t.is_empty();
+        }
+        // `**/` 可以匹配零层目录
+        if p.starts_with(b"**/") {
+            if m(&p[3..], t) {
+                return true;
+            }
+            if !t.is_empty() {
+                return m(p, &t[1..]);
+            }
+        }
+        if p.starts_with(b"**") {
+            return m(&p[2..], t) || (!t.is_empty() && m(p, &t[1..]));
+        }
+        match p[0] {
+            b'*' => m(&p[1..], t) || (!t.is_empty() && t[0] != b'/' && m(p, &t[1..])),
+            b'?' => !t.is_empty() && t[0] != b'/' && m(&p[1..], &t[1..]),
+            c => !t.is_empty() && t[0] == c && m(&p[1..], &t[1..]),
+        }
+    }
+    let text = text.replace('\\', "/");
+    expand_braces(pat).iter().any(|pat| {
+        let pat = pat.replace('\\', "/");
+        let pat = pat.trim_start_matches("./");
+        m(pat.as_bytes(), text.trim_start_matches('/').as_bytes())
+            || (pat.as_bytes().first() == Some(&b'*') && m(pat.as_bytes(), text.as_bytes()))
+    })
+}
+
+fn unix_secs(t: std::io::Result<std::time::SystemTime>) -> u64 {
+    t.ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// 读一层目录（文件侧边栏的选项来自偏好设置 → 文件）：
+/// 默认文件夹在前、按自然顺序、只显示文件夹和 Markdown/文本文件（旧行为）；
+/// 可切换 显示隐藏文件 / 过滤规则(glob) / 排序字段与方向。
 #[tauri::command(async)]
-fn read_dir_tree(path: String) -> Result<Vec<FileNode>, String> {
+fn read_dir_tree(path: String, opts: Option<TreeOptions>) -> Result<Vec<FileNode>, String> {
+    const MD_EXTS: &[&str] = &[
+        "md", "markdown", "mdown", "mkd", "mkdn", "mdwn", "mdx", "qmd", "rmd", "txt", "text",
+    ];
+    let o = opts.unwrap_or_default();
+    let filter = o.filter.as_deref().unwrap_or("markdown").to_string();
+    let glob = o.glob.clone().unwrap_or_default();
+    let show_hidden = o.show_hidden.unwrap_or(false);
+    let folders_first = o.folders_first.unwrap_or(true);
+    let sort = o.sort.as_deref().unwrap_or("natural").to_string();
+    let desc = o.sort_dir.as_deref().unwrap_or("asc") == "desc";
+
     let entries = fs::read_dir(&path).map_err(|e| format!("读取目录失败 {path}: {e}"))?;
-    let mut out = Vec::new();
+    let mut items: Vec<(FileNode, u64, u64)> = Vec::new();
     for entry in entries.flatten() {
         let p = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
+        if name.starts_with('.') && !show_hidden {
             continue; // .git 等隐藏项
         }
         let is_dir = p.is_dir();
-        let ext = p
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        // 同 Typora：文件夹 + Markdown/文本文件
-        if !is_dir && !matches!(ext.as_str(), "md" | "markdown" | "mkd" | "txt") {
-            continue;
+        if !is_dir {
+            let ext = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let keep = match filter.as_str() {
+                "all" => true,
+                "custom" => {
+                    let rel = p.to_string_lossy().replace('\\', "/");
+                    glob_match(&glob, &rel) || glob_match(&glob, &name)
+                }
+                _ => MD_EXTS.contains(&ext.as_str()),
+            };
+            if !keep {
+                continue;
+            }
         }
-        out.push(FileNode {
-            name,
-            path: p.to_string_lossy().into_owned(),
-            is_dir,
-            has_sub: is_dir,
-        });
+        let meta = fs::metadata(&p);
+        let mtime = meta.as_ref().map(|m| unix_secs(m.modified())).unwrap_or(0);
+        let ctime = meta.as_ref().map(|m| unix_secs(m.created())).unwrap_or(0);
+        items.push((
+            FileNode {
+                name,
+                path: p.to_string_lossy().into_owned(),
+                is_dir,
+                has_sub: is_dir,
+            },
+            mtime,
+            ctime,
+        ));
     }
-    out.sort_by(|a, b| {
-        b.is_dir
-            .cmp(&a.is_dir)
-            .then_with(|| natural_cmp(&a.name, &b.name))
+    items.sort_by(|(a, am, ac), (b, bm, bc)| {
+        let group = if folders_first {
+            b.is_dir.cmp(&a.is_dir)
+        } else {
+            std::cmp::Ordering::Equal
+        };
+        let ord = match sort.as_str() {
+            "name" => a
+                .name
+                .to_ascii_lowercase()
+                .cmp(&b.name.to_ascii_lowercase())
+                .then_with(|| a.name.cmp(&b.name)),
+            "mtime" => am.cmp(bm),
+            "ctime" => ac.cmp(bc),
+            _ => natural_cmp(&a.name, &b.name),
+        };
+        let ord = if desc { ord.reverse() } else { ord };
+        group.then(ord)
     });
-    Ok(out)
+    Ok(items.into_iter().map(|(n, _, _)| n).collect())
+}
+
+/// 自定义 pandoc 路径：留空就用 PATH 里的 pandoc
+fn pandoc_bin(custom: Option<&str>) -> String {
+    custom
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("pandoc")
+        .to_string()
+}
+
+/// 偏好设置 → 导出 → Pandoc 状态徽章（装没装 / 自定义路径是否可用）
+#[tauri::command(async)]
+fn pandoc_status(pandoc: Option<String>) -> bool {
+    use std::process::{Command, Stdio};
+    Command::new(pandoc_bin(pandoc.as_deref()))
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok()
 }
 
 /// 导出 Word/EPUB/LaTeX 等：调系统 Pandoc（Typora 的这些格式也是 Pandoc）。
@@ -382,10 +532,11 @@ fn export_pandoc(
     target: String,
     markdown: String,
     resource_dir: Option<String>,
+    pandoc: Option<String>,
 ) -> Result<(), String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
-    let mut cmd = Command::new("pandoc");
+    let mut cmd = Command::new(pandoc_bin(pandoc.as_deref()));
     cmd.args(["-f", "markdown", "-t", &format, "-o", &target]);
     if let Some(dir) = resource_dir
         .as_deref()
@@ -434,9 +585,13 @@ fn export_pandoc(
 /// 注意这里必须把**文件路径**交给 pandoc（docx/epub 是压缩包，不能走 stdin）。
 /// pandoc 不在 PATH 返回 PANDOC_MISSING（前端据此弹安装指引）。
 #[tauri::command(async)]
-fn import_pandoc(format: String, source: String) -> Result<String, String> {
+fn import_pandoc(
+    format: String,
+    source: String,
+    pandoc: Option<String>,
+) -> Result<String, String> {
     use std::process::{Command, Stdio};
-    let out = Command::new("pandoc")
+    let out = Command::new(pandoc_bin(pandoc.as_deref()))
         .args(["-f", &format, "-t", "gfm", &source])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -863,7 +1018,7 @@ mod tests {
         fs::write(dir.join("notes.txt"), "x").unwrap();
         fs::write(dir.join("image.png"), "x").unwrap();
 
-        let nodes = read_dir_tree(dir.to_string_lossy().into()).unwrap();
+        let nodes = read_dir_tree(dir.to_string_lossy().into(), None).unwrap();
         let names: Vec<&str> = nodes.iter().map(|n| n.name.as_str()).collect();
         // 文件夹在前；.git 藏掉；png 不显示；数字按值排序（2 在 10 前）
         assert_eq!(names, vec!["sub", "2.md", "10.md", "notes.txt"]);
@@ -871,6 +1026,81 @@ mod tests {
         assert!(!nodes[1].is_dir && !nodes[1].has_sub);
 
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn read_dir_tree_options_filter_sort_hidden() {
+        let dir = std::env::temp_dir().join(format!("inkmark-tree-opts-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        fs::write(dir.join("a.md"), "x").unwrap();
+        fs::write(dir.join("b.txt"), "x").unwrap();
+        fs::write(dir.join("img.png"), "x").unwrap();
+        fs::write(dir.join(".hidden.md"), "x").unwrap();
+        let path = dir.to_string_lossy().into_owned();
+
+        // 默认：只有 md/文本，不含隐藏文件和 png，文件夹在前
+        let def = read_dir_tree(path.clone(), None).unwrap();
+        let names: Vec<&str> = def.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names, vec!["sub", "a.md", "b.txt"]);
+
+        // 所有文件 + 显示隐藏：png 和 .hidden.md 都在
+        let all = read_dir_tree(
+            path.clone(),
+            Some(TreeOptions {
+                filter: Some("all".into()),
+                show_hidden: Some(true),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+        let names: Vec<&str> = all.iter().map(|n| n.name.as_str()).collect();
+        assert!(names.contains(&"img.png") && names.contains(&".hidden.md") && names[0] == "sub");
+
+        // 自定义 glob：只要 *.txt
+        let custom = read_dir_tree(
+            path.clone(),
+            Some(TreeOptions {
+                filter: Some("custom".into()),
+                glob: Some("**/*.{txt}".into()),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+        let names: Vec<&str> = custom.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names, vec!["sub", "b.txt"]);
+
+        // 排序：名称倒序 + 文件夹优先，目录仍在最前
+        let sorted = read_dir_tree(
+            path.clone(),
+            Some(TreeOptions {
+                sort: Some("name".into()),
+                sort_dir: Some("desc".into()),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+        let names: Vec<&str> = sorted.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names, vec!["sub", "b.txt", "a.md"]);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_image_custom_subdir() {
+        let dir = std::env::temp_dir().join(format!("inkmark-img-sub-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let rel = save_image(
+            dir.to_string_lossy().into(),
+            "a.png".into(),
+            base64::engine::general_purpose::STANDARD.encode(b"data"),
+            Some("notes.assets".into()),
+        )
+        .unwrap();
+        assert_eq!(rel, "notes.assets/a.png");
+        assert_eq!(fs::read(dir.join("notes.assets/a.png")).unwrap(), b"data".to_vec());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -955,6 +1185,7 @@ mod tests {
             dir.to_string_lossy().into(),
             "img-1.png".into(),
             base64::engine::general_purpose::STANDARD.encode(b"\x89PNG-fake"),
+            None,
         )
         .unwrap();
         assert_eq!(rel, "assets/img-1.png");
@@ -967,6 +1198,7 @@ mod tests {
             dir.to_string_lossy().into(),
             "img-1.png".into(),
             base64::engine::general_purpose::STANDARD.encode(b"second"),
+            None,
         )
         .unwrap();
         assert_eq!(rel2, "assets/img-1-2.png");
@@ -1221,7 +1453,7 @@ mod tests {
             .map(|bytes| {
                 let dir = dir.to_string_lossy().into_owned();
                 let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-                std::thread::spawn(move || save_image(dir, "same.png".into(), data))
+                std::thread::spawn(move || save_image(dir, "same.png".into(), data, None))
             })
             .collect();
         let rels: Vec<String> = handles
@@ -1324,24 +1556,43 @@ fn write_unique_asset(
     unreachable!()
 }
 
-fn asset_rel_path(dest: &Path) -> Result<String, String> {
-    dest.file_name()
-        .map(|n| format!("assets/{}", n.to_string_lossy()))
-        .ok_or_else(|| format!("无法取文件名: {dest:?}"))
-}
 
 /// 粘贴图片落盘：写入 `doc目录/assets/文件名`（重名自动加后缀），返回文档内的相对路径
 #[tauri::command(async)]
-fn save_image(dir: String, name: String, data: String) -> Result<String, String> {
+fn save_image(
+    dir: String,
+    name: String,
+    data: String,
+    subdir: Option<String>,
+) -> Result<String, String> {
     use std::io::Write;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data)
         .map_err(|e| format!("图片数据解码失败: {e}"))?;
-    let assets = PathBuf::from(&dir).join("assets");
-    fs::create_dir_all(&assets).map_err(|e| format!("创建 assets 目录失败: {e}"))?;
-    let dest = write_unique_asset(&assets, &name, |f| f.write_all(&bytes))
+    // subdir 相对文档目录（默认 assets）；绝对路径也可（偏好设置的「自定义文件夹」）
+    let sub = subdir
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("assets");
+    let base = PathBuf::from(&dir);
+    let target_dir = if Path::new(sub).is_absolute() {
+        PathBuf::from(sub)
+    } else {
+        base.join(sub)
+    };
+    fs::create_dir_all(&target_dir).map_err(|e| format!("创建图片目录失败: {e}"))?;
+    let dest = write_unique_asset(&target_dir, &name, |f| f.write_all(&bytes))
         .map_err(|e| format!("图片写入失败: {e}"))?;
-    asset_rel_path(&dest)
+    image_rel_path(&base, &dest)
+}
+
+/// 图片写入后的文档内引用路径：在文档目录内 → 相对路径（正斜杠），否则用绝对路径
+fn image_rel_path(base: &Path, dest: &Path) -> Result<String, String> {
+    if let Ok(rel) = dest.strip_prefix(base) {
+        return Ok(rel.to_string_lossy().replace('\\', "/"));
+    }
+    Ok(dest.to_string_lossy().into_owned())
 }
 
 // ── 菜单里需要后端配合的功能 ────────────────────────────────────────────────
@@ -1411,20 +1662,30 @@ fn list_user_themes(app: tauri::AppHandle) -> Vec<UserTheme> {
 
 /// 插入图片：把外部文件复制到 文档目录/assets/（重名自动加后缀），返回文档内的相对路径
 #[tauri::command(async)]
-fn copy_image(dir: String, src: String) -> Result<String, String> {
+fn copy_image(dir: String, src: String, subdir: Option<String>) -> Result<String, String> {
     let src_path = PathBuf::from(&src);
     let name = src_path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .ok_or_else(|| format!("无法从路径取文件名: {src}"))?;
-    let assets = PathBuf::from(&dir).join("assets");
-    fs::create_dir_all(&assets).map_err(|e| format!("创建 assets 目录失败: {e}"))?;
+    let sub = subdir
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("assets");
+    let base = PathBuf::from(&dir);
+    let target_dir = if Path::new(sub).is_absolute() {
+        PathBuf::from(sub)
+    } else {
+        base.join(sub)
+    };
+    fs::create_dir_all(&target_dir).map_err(|e| format!("创建图片目录失败: {e}"))?;
     let mut src_file = fs::File::open(&src_path).map_err(|e| format!("复制图片失败 {src}: {e}"))?;
-    let dest = write_unique_asset(&assets, &name, |f| {
+    let dest = write_unique_asset(&target_dir, &name, |f| {
         std::io::copy(&mut src_file, f).map(|_| ())
     })
     .map_err(|e| format!("复制图片失败 {src}: {e}"))?;
-    asset_rel_path(&dest)
+    image_rel_path(&base, &dest)
 }
 
 /// 插入图片用：把一个本地文件读成 base64（未保存的文档要先把图暂存到内存，首次保存再落盘）
@@ -1552,12 +1813,27 @@ fn search_in_folder(root: String, query: String) -> SearchResult {
 // 命令必须是 async：同步命令跑在主线程上，而 with_webview 要把闭包派发到主线程，
 // 在主线程上等回调会直接死锁。
 
+/// PDF 导出选项（偏好设置 → 导出 → PDF）
+#[derive(serde::Deserialize, Default, Clone)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PdfOptions {
+    /// A4 / A3 / A5 / Letter / Legal / Tabloid
+    pub page_size: Option<String>,
+    pub landscape: Option<bool>,
+    /// 页边距（毫米）
+    pub margin_mm: Option<f64>,
+}
+
 #[tauri::command]
-async fn export_pdf(app: tauri::AppHandle, path: String) -> Result<(), String> {
+async fn export_pdf(
+    app: tauri::AppHandle,
+    path: String,
+    options: Option<PdfOptions>,
+) -> Result<(), String> {
     let win = app
         .get_webview_window("main")
         .ok_or_else(|| "找不到主窗口".to_string())?;
-    print_to_pdf(&win, &path)
+    print_to_pdf(&win, &path, options.unwrap_or_default())
 }
 
 /// 当前平台是否支持原生导出 PDF（不弹系统打印对话框）
@@ -1566,10 +1842,24 @@ async fn pdf_export_native() -> bool {
     cfg!(target_os = "windows")
 }
 
+/// 纸张尺寸（英寸，宽 × 高）
 #[cfg(target_os = "windows")]
-fn print_to_pdf(win: &tauri::WebviewWindow, path: &str) -> Result<(), String> {
+fn pdf_paper_inches(size: &str) -> (f64, f64) {
+    match size {
+        "A3" => (11.69, 16.54),
+        "A5" => (5.83, 8.27),
+        "Letter" => (8.5, 11.0),
+        "Legal" => (8.5, 14.0),
+        "Tabloid" => (11.0, 17.0),
+        _ => (8.27, 11.69), // A4
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn print_to_pdf(win: &tauri::WebviewWindow, path: &str, opts: PdfOptions) -> Result<(), String> {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2PrintSettings, ICoreWebView2_7,
+        ICoreWebView2Environment6, ICoreWebView2PrintSettings, ICoreWebView2_7,
+        COREWEBVIEW2_PRINT_ORIENTATION_LANDSCAPE, COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT,
     };
     use webview2_com::PrintToPdfCompletedHandler;
     use windows::core::{Interface, HSTRING};
@@ -1581,6 +1871,33 @@ fn print_to_pdf(win: &tauri::WebviewWindow, path: &str) -> Result<(), String> {
             let core =
                 unsafe { platform.controller().CoreWebView2() }.map_err(|e| e.to_string())?;
             let webview7: ICoreWebView2_7 = core.cast().map_err(|e| e.to_string())?;
+            // 打印设置：纸张/方向/页边距（来自偏好设置；拿不到就退回 WebView2 默认）
+            let settings: Option<ICoreWebView2PrintSettings> = (|| {
+                let env6: ICoreWebView2Environment6 =
+                    platform.environment().cast().ok()?;
+                let st = unsafe { env6.CreatePrintSettings() }.ok()?;
+                let (mut w, mut h) = pdf_paper_inches(opts.page_size.as_deref().unwrap_or("A4"));
+                let landscape = opts.landscape.unwrap_or(false);
+                if landscape {
+                    std::mem::swap(&mut w, &mut h);
+                }
+                let margin_in = opts.margin_mm.unwrap_or(18.0).clamp(0.0, 50.0) / 25.4;
+                unsafe {
+                    let _ = st.SetPageWidth(w);
+                    let _ = st.SetPageHeight(h);
+                    let _ = st.SetMarginTop(margin_in);
+                    let _ = st.SetMarginBottom(margin_in);
+                    let _ = st.SetMarginLeft(margin_in);
+                    let _ = st.SetMarginRight(margin_in);
+                    let _ = st.SetOrientation(if landscape {
+                        COREWEBVIEW2_PRINT_ORIENTATION_LANDSCAPE
+                    } else {
+                        COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT
+                    });
+                    let _ = st.SetShouldPrintBackgrounds(true);
+                }
+                Some(st)
+            })();
             let done = tx.clone();
             // webview2-com 的 completed_callback 宏：闭包收 2 个参数（HRESULT→Result<()>、BOOL→bool）
             let handler = PrintToPdfCompletedHandler::create(Box::new(
@@ -1597,7 +1914,7 @@ fn print_to_pdf(win: &tauri::WebviewWindow, path: &str) -> Result<(), String> {
             unsafe {
                 webview7.PrintToPdf(
                     &HSTRING::from(&target),
-                    None::<&ICoreWebView2PrintSettings>,
+                    settings.as_ref(),
                     &handler,
                 )
             }
@@ -1625,7 +1942,7 @@ fn print_to_pdf(win: &tauri::WebviewWindow, path: &str) -> Result<(), String> {
 // 不拿未验证的 FFI 冒充「原生」。Windows 路径（用户实际用的那个）是原生实现。
 // macOS：wry 提供 WKWebView 打印（系统打印对话框）；直接调 WebKit 导出 PDF 需要 ObjC FFI，先走对话框回退。
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn print_to_pdf(win: &tauri::WebviewWindow, _path: &str) -> Result<(), String> {
+fn print_to_pdf(win: &tauri::WebviewWindow, _path: &str, _opts: PdfOptions) -> Result<(), String> {
     win.print().map_err(|e| e.to_string())
 }
 
@@ -1640,6 +1957,11 @@ pub fn run() {
             let (menu, state) = build_menu(app.handle())?;
             app.set_menu(menu)?;
             app.manage(state);
+            // 无边框窗口不画原生菜单栏（顶部导航栏弹出子菜单、快捷键照样可用）；不隐藏的话
+            // Windows 会把菜单栏直接画在客户区顶上，和自绘顶部导航栏叠在一起
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.hide_menu();
+            }
             Ok(())
         })
         // 菜单项 id 原样抛给前端，动作分发在 src/App.tsx 的 onMenu()
@@ -1658,6 +1980,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             read_file,
             write_file,
+            system_info,
             stat_mtime,
             read_dir_tree,
             get_recent_files,
@@ -1667,6 +1990,7 @@ pub fn run() {
             read_snapshot,
             clear_snapshot,
             update_menu,
+            pandoc_status,
             themes_dir,
             list_user_themes,
             copy_image,

@@ -94,8 +94,17 @@ export interface FileNode {
 }
 
 /** 读一层目录：文件夹在前、文件在后，自然排序 */
-export function readDirTree(path: string): Promise<FileNode[]> {
-  return invoke<FileNode[]>('read_dir_tree', { path })
+export interface TreeOptions {
+  filter?: 'markdown' | 'all' | 'custom'
+  glob?: string
+  showHidden?: boolean
+  foldersFirst?: boolean
+  sort?: 'natural' | 'name' | 'mtime' | 'ctime'
+  sortDir?: 'asc' | 'desc'
+}
+
+export function readDirTree(path: string, opts?: TreeOptions): Promise<FileNode[]> {
+  return invoke<FileNode[]>('read_dir_tree', opts ? { path, opts } : { path })
 }
 
 
@@ -177,8 +186,8 @@ export function listUserThemes(): Promise<UserTheme[]> {
 }
 
 /** 插入图片：把外部文件复制到 文档目录/assets/，返回相对路径 */
-export function copyImage(dir: string, src: string): Promise<string> {
-  return invoke<string>('copy_image', { dir, src })
+export function copyImage(dir: string, src: string, subdir?: string): Promise<string> {
+  return invoke<string>('copy_image', { dir, src, subdir: subdir ?? null })
 }
 
 const DOCX_FILTERS = [{ name: 'Word', extensions: ['docx'] }]
@@ -192,8 +201,15 @@ export function exportPandoc(
   target: string,
   markdown: string,
   resourceDir?: string,
+  pandoc?: string,
 ): Promise<void> {
-  return invoke('export_pandoc', { format, target, markdown, resourceDir })
+  return invoke('export_pandoc', {
+    format,
+    target,
+    markdown,
+    resourceDir,
+    pandoc: pandoc?.trim() || null,
+  })
 }
 
 /** 快速打开：递归列出目录下的 Markdown/文本文件（truncated=达到上限，结果不全） */
@@ -222,8 +238,8 @@ export function openFileWithFilters(
 }
 
 /** 导入：让 Pandoc 把 source 转成 markdown 文本返回。错误含 PANDOC_MISSING = 没装 pandoc */
-export function importPandoc(format: string, source: string): Promise<string> {
-  return invoke<string>('import_pandoc', { format, source })
+export function importPandoc(format: string, source: string, pandoc?: string): Promise<string> {
+  return invoke<string>('import_pandoc', { format, source, pandoc: pandoc?.trim() || null })
 }
 
 /** 开始监听某文件的外部改动（替换上一次的监听）；事件名 inkmark://file-changed */
@@ -287,8 +303,14 @@ export function savePdfDialog(): Promise<string | null> {
  * （Windows = WebView2 PrintToPdf，与 Typora 在 Electron 里的 printToPDF 等价），
  * **不是**让你在系统打印对话框里自己选打印机。
  */
-export function exportPdfNative(path: string): Promise<void> {
-  return invoke('export_pdf', { path })
+export interface PdfExportOptions {
+  pageSize?: 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal' | 'Tabloid'
+  landscape?: boolean
+  marginMm?: number
+}
+
+export function exportPdfNative(path: string, options?: PdfExportOptions): Promise<void> {
+  return invoke('export_pdf', options ? { path, options } : { path })
 }
 
 /** Windows 支持直接写 PDF；Linux/macOS 回退系统打印对话框（不先让用户选不存在的输出路径） */
@@ -318,6 +340,26 @@ export function saveImage(
   dir: string,
   name: string,
   data: string,
+  subdir?: string,
 ): Promise<string> {
-  return invoke<string>('save_image', { dir, name, data })
+  return invoke<string>('save_image', { dir, name, data, subdir: subdir ?? null })
+}
+
+
+
+
+export interface SystemInfo {
+  os: string
+  arch: string
+}
+
+/** 当前系统平台/架构（关于面板显示用；Rust std::env::consts） */
+export function systemInfo(): Promise<SystemInfo> {
+  return invoke<SystemInfo>('system_info')
+}
+
+
+/** 检测 pandoc 是否可用（export 分类的状态徽章；自定义路径可为空） */
+export function pandocStatus(pandocPath?: string): Promise<boolean> {
+  return invoke<boolean>('pandoc_status', { pandoc: pandocPath || null })
 }
