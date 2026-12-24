@@ -1277,6 +1277,185 @@ const { openApp, checker } = require('./harness.cjs')
     } finally {
       await upd.close()
     }
+
+    // ⑦e 偏好设置新接线：Markdown 标记 / 格式条 / 复制源码 / 斜杠 / 表情 / 自动链接 / 严格模式
+    const pf = await openApp({ chromium })
+    try {
+      const pp = pf.page
+      await pf.loadDemo()
+      // 光标在粗体里 → 显示 ** 标记
+      await pp.evaluate(() => {
+        const strong = document.querySelector('#write strong')
+        const range = document.createRange()
+        range.setStart(strong.firstChild, 1)
+        range.collapse(true)
+        const sel = getSelection()
+        sel.removeAllRanges()
+        sel.addRange(range)
+        document.querySelector('#write .ProseMirror').focus()
+      })
+      await pp.waitForTimeout(250)
+      c.ok(
+        '偏好设置·光标附近显示 Markdown 标记：粗体里出现 ** 提示（仅 decoration）',
+        await pp.evaluate(() => [...document.querySelectorAll('.md-syntax-hint')].map((x) => x.textContent).join('') === '****'),
+      )
+      c.ok(
+        '偏好设置·光标附近显示 Markdown 标记：非光标块不显示标记',
+        await pp.evaluate(() => {
+          const h1 = document.querySelector('#write h1')
+          return !h1 || !h1.querySelector('.md-syntax-hint')
+        }),
+      )
+      // 选中粗体 → 格式条出现且粗体按钮 active
+      await pp.evaluate(() => {
+        const strong = document.querySelector('#write strong')
+        const range = document.createRange()
+        range.selectNodeContents(strong)
+        const sel = getSelection()
+        sel.removeAllRanges()
+        sel.addRange(range)
+        document.querySelector('#write .ProseMirror').focus()
+      })
+      await pp.waitForTimeout(250)
+      const bubble = await pp.evaluate(() => {
+        const el = document.querySelector('.inkmark-bubble-menu')
+        if (!el || el.hidden) return null
+        return {
+          marks: [...el.querySelectorAll('button')].map((b) => b.dataset.mark),
+          active: el.querySelector('button.active')?.dataset.mark ?? '',
+        }
+      })
+      c.ok('偏好设置·选中文字显示格式条：选区上方出现粗体/斜体/删除线/行内代码按钮', Boolean(bubble) && bubble.marks.includes('strong') && bubble.marks.includes('strike_through'), JSON.stringify(bubble))
+      c.ok('格式条反映当前格式：粗体按钮高亮', bubble?.active === 'strong')
+      // 复制时纯文本是 Markdown 源码
+      await pp.keyboard.press('Control+A')
+      await pp.waitForTimeout(200)
+      const copied = await pp.evaluate(() => {
+        const ev = new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData: new DataTransfer() })
+        document.querySelector('#write .ProseMirror').dispatchEvent(ev)
+        return { prevented: ev.defaultPrevented, text: ev.clipboardData.getData('text/plain') }
+      })
+      c.ok(
+        '偏好设置·复制时以 Markdown 源码作为纯文本：纯文本是 Markdown（粗体/行内代码标记）',
+        copied.prevented && copied.text.includes('**粗体**') && copied.text.includes('`行内代码`'),
+        copied.text.slice(0, 50),
+      )
+      // 严格模式 → 根节点类 + 提交样式
+      await pf.menu('preferences')
+      await pp.click('#pref-nav-markdown')
+      await pp.waitForTimeout(150)
+      await pp.click('.pref-row:has-text("严格模式") input[type="checkbox"]')
+      await pp.waitForTimeout(250)
+      c.ok(
+        '偏好设置·严格模式：切到根节点类 inkmark-collapse-soft-break（单换行折叠为空格）',
+        await pp.evaluate(() => {
+          const app = document.querySelector('.app')
+          const p = document.querySelector('#write p')
+          return app?.className.includes('inkmark-collapse-soft-break') && p && getComputedStyle(p).whiteSpace === 'normal'
+        }),
+      )
+      await pp.click('.pref-row:has-text("严格模式") input[type="checkbox"]')
+      await pp.waitForTimeout(150)
+      await pp.keyboard.press('Escape')
+      await pp.waitForTimeout(250)
+      // 自动链接：正文键入网址 + 空格 → 变成链接
+      await pp.keyboard.press('Control+N')
+      await pp.waitForTimeout(700)
+      await pp.click('#write .ProseMirror')
+      await pp.keyboard.type('visit https://example.com now')
+      await pp.waitForTimeout(400)
+      const auto = await pp.evaluate(() => {
+        const a = document.querySelector('#write a')
+        return { text: a?.textContent ?? '', href: a?.getAttribute('href') ?? '' }
+      })
+      c.ok('偏好设置·自动把网址转换为链接：键入网址后自动生成链接', auto.text === 'https://example.com' && auto.href === 'https://example.com', JSON.stringify(auto))
+      // 斜杠菜单 + 表情自动补全
+      await pp.keyboard.press('Control+N')
+      await pp.waitForTimeout(700)
+      await pp.click('#write .ProseMirror')
+      await pp.keyboard.type('/h1')
+      await pp.waitForTimeout(250)
+      c.ok('偏好设置·斜杠菜单：输入 /h1 过滤出标题 1', await pp.evaluate(() => {
+        const el = document.querySelector('.slash-menu-popup')
+        return Boolean(el && !el.hidden && el.textContent.includes('标题 1') && !el.textContent.includes('无序列表'))
+      }))
+      await pp.keyboard.press('Enter')
+      await pp.waitForTimeout(300)
+      c.ok('斜杠菜单选择「标题 1」→ 当前行变成 h1', await pf.has('#write h1'))
+      await pp.keyboard.press('Enter')
+      await pp.keyboard.type(':smile')
+      await pp.waitForTimeout(250)
+      c.ok('偏好设置·表情自动补全：输入 :smile 出现 😄 候选', await pp.evaluate(() => {
+        const el = document.querySelector('.emoji-autocomplete-popup')
+        return Boolean(el && !el.hidden && el.textContent.includes('😄'))
+      }))
+      await pp.keyboard.press('Enter')
+      await pp.waitForTimeout(250)
+      c.ok('表情自动补全选中后插入 😄 并替换 :smile', await pp.evaluate(() => {
+        const ps = [...document.querySelectorAll('#write p')]
+        return ps[ps.length - 1]?.textContent === '😄'
+      }))
+      // 保留版本历史 + 查看/恢复；图片上传命令
+      await pf.loadDemo()
+      await pp.click('#write .ProseMirror')
+      await pp.keyboard.type('历史编辑 ')
+      await pp.waitForTimeout(350)
+      await pp.evaluate(() => (window.__historySaved = []))
+      await pp.keyboard.press('Control+S')
+      await pp.waitForTimeout(700)
+      const savedHist = await pp.evaluate(() => window.__historySaved ?? [])
+      c.ok(
+        '偏好设置·保留版本历史：保存前把上一版内容传给 save_history_version',
+        savedHist.length === 1 && savedHist[0].content.length > 100 && savedHist[0].limit === 40,
+        JSON.stringify({ n: savedHist.length, limit: savedHist[0]?.limit }),
+      )
+      await pp.evaluate(() => {
+        window.__historyList = [{ id: '00000000000000000002-000001.md', timestamp: Date.now() - 60000, size: 4567 }]
+        window.__historyContent = '# 历史版本\n\n来自历史版本的内容'
+      })
+      await pf.menu('preferences')
+      await pp.click('#pref-nav-general')
+      await pp.waitForTimeout(150)
+      const histBtn = await pp.$('.pref-row:has-text("历史版本") button')
+      c.ok('偏好设置·通用→历史版本按钮已启用并打开版本列表', Boolean(histBtn) && !(await histBtn.isDisabled()))
+      await histBtn.click()
+      await pp.waitForTimeout(350)
+      c.ok('历史版本面板列出可恢复版本', await pp.evaluate(() => document.querySelector('.history-panel')?.textContent.includes('恢复此版本')))
+      await pp.click('.history-row button')
+      await pp.waitForTimeout(800)
+      c.ok(
+        '恢复历史版本：编辑器内容替换为该版本且标记未保存（●）',
+        await pp.evaluate(() => document.querySelector('#write .ProseMirror')?.textContent.includes('来自历史版本的内容') && document.querySelector('.tab-item.active')?.textContent.includes('●')),
+      )
+      // 上传命令：选 PicGo 预设 → 插图走 upload_image 的 URL
+      await pf.menu('preferences')
+      await pp.click('#pref-nav-image')
+      await pp.waitForTimeout(150)
+      await pp.click('.pref-row:has-text("PicGo-Core") button')
+      await pp.waitForTimeout(150)
+      await pp.keyboard.press('Escape')
+      await pp.waitForTimeout(200)
+      await pp.evaluate(() => {
+        window.__dialogPath = '/tmp/pic.png'
+        window.__uploadUrl = 'https://cdn.example.com/uploaded.png'
+        window.__calls.length = 0
+      })
+      await pf.menu('image')
+      await pp.waitForTimeout(700)
+      const up = await pp.evaluate(() => ({
+        call: window.__calls.find((c) => c[0] === 'upload_image')?.[1] ?? null,
+        src: document.querySelector('#write img[data-md-src]')?.getAttribute('data-md-src') ?? '',
+      }))
+      c.ok(
+        '偏好设置·上传命令：选 PicGo-Core 预设后插图调用 upload_image 并用返回 URL 作为图片地址',
+        up.call?.command === 'picgo upload' && up.call?.src === '/tmp/pic.png' && up.src === 'https://cdn.example.com/uploaded.png',
+        JSON.stringify(up),
+      )
+      c.ok('偏好设置新接线：无 pageerror', pf.realErrors().length === 0, pf.realErrors().join(' | ').slice(0, 200))
+    } finally {
+      await pf.close()
+    }
+
   } catch (e) {
     // finally 里的 process.exit 会把异常吞掉（曾经 masking 了一个右键点击失败），必须显式记一笔
     c.ok('探针自身无异常', false, String(e).slice(0, 300))

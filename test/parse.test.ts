@@ -164,6 +164,25 @@ test('表情短代码 :smile: → 😄（开关打开时），未知短代码保
   assert.equal(off, ':smile:')
 })
 
+test('自动把网址转换为链接（autoLink）：关闭时保留裸网址文本，打开时转为链接', () => {
+  // 关：裸网址保持文本且 round-trip 不改变、不转义
+  const off = pipeline(sw({ autoLink: false }))
+  assert.equal(String(off.processSync('访问 https://example.com 和 www.test.com。')).trim(), '访问 https://example.com 和 www.test.com。')
+  assert.deepEqual(inlineTypes(sw({ autoLink: false }), '访问 https://example.com'), ['text'])
+  // 开：裸网址转 link（GFM 自动链接），句末中文标点留在链接外
+  const on = pipeline(sw({ autoLink: true }))
+  const tree = on.runSync(on.parse('访问 https://example.com 和 www.test.com。')) as unknown as {
+    children: { children?: { type: string; url?: string; value?: string }[] }[]
+  }
+  const para = tree.children[0]
+  const links = para.children?.filter((c) => c.type === 'link') ?? []
+  assert.equal(links.length, 2)
+  assert.equal(links[0].url, 'https://example.com')
+  assert.equal(links[1].url, 'http://www.test.com')
+  // 显式链接不受开关影响
+  assert.deepEqual(inlineTypes(sw({ autoLink: false }), '[x](https://x.com)'), ['link'])
+})
+
 test('写入文件的 Markdown 风格：标题 setext / 无序列表符号 *', () => {
   const [once] = roundTrip(sw({ headingStyle: 'setext', bulletMarker: '*' }), '# Title\n\n- a\n- b\n')
   assert.ok(/^Title\n=+\n/.test(once), once)

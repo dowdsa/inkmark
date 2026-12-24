@@ -64,6 +64,7 @@ src/editor/MarkdownEditor.tsx  Milkdown 装配 + 查找装饰器 + 专注/打字
 src/editor/SourceEditor.tsx    CodeMirror 源码模式（含 @codemirror/search）
 src/editor/syntaxExtensions.ts  Markdown 扩展语法的界面/渲染侧（schema、KaTeX node view、图表 widget）
 src/editor/syntaxRemark.ts     同上但只管 remark/mdast 层 —— **刻意浏览器无关**，所以单测能直接跑它
+src/editor/assistPlugins.ts   偏好设置交互插件：语法标记/格式条/斜杠菜单/表情补全/复制为 Markdown
 src/editor/highlightStyle.ts   代码块/源码模式的语法高亮样式（颜色走 --code-* 主题变量，浅深色自动跟随）
 test/*.test.ts               单测（node 内置 runner，npm test）：parse=语法开关 round-trip + GFM 单波浪线补丁；
                             path-separators=按事故命名的 Windows 分隔符回归锁（6.5.1）
@@ -175,15 +176,25 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     首次运行从旧版分散键（`inkmark.spellcheck` / `inkmark.codeIndent` / `inkmark.syntax.*` 等）迁移。组件用 `useSettings()` 订阅，非 React 模块用 `getSettings()`。
   - **已接线（真生效）**：
     通用：启动时(restore/new/folder)+启动文件夹+选择；自动保存+延迟(0.5–60s，替代旧 autosaveMs)；切换标签页时保存(saveOnSwitch，switchTabRaw 里 saveIfDirtyRef)；
-    恢复未保存的草稿(快照读写总开关，关掉会清快照)；记录最近打开的文件和文件夹；恢复默认。
-    编辑器：自动补全括号和引号（源码模式 closeBrackets + 代码块）；用 Markdown 符号包裹选中文字（WYSIWYG `*`→emphasis、`` ` ``→inlineCode、`~`→strikethrough、`=`→mark、`$`→math_inline）；
+    恢复未保存的草稿(快照读写总开关，关掉会清快照)；记录最近打开的文件和文件夹；恢复默认；
+    **保留版本历史**（keepHistory + historyLimit）：保存前把上一版内容经 Rust `save_history_version` 存到 `app_config_dir/history/<路径哈希>/<时间戳>.md`，
+    按 limit 只留最近 N 版；`list_history_versions` / `read_history_version` + `HistoryPanel`（偏好设置 → 通用 → 查看历史版本…）可列出并恢复，恢复后内容算未保存。
+    编辑器：自动补全括号和引号（源码模式 closeBrackets + 代码块）；用 Markdown 符号包裹选中文字（WYSIWYG `*`→emphasis、`` ` ``→inlineCode、`~`→**strike_through**（Milkdown 实际 mark 名，不是 strikethrough）、`=`→mark、`$`→math_inline）；
     智能引号/智能破折号（MarkdownEditor 的 inputAssistPlugin handleTextInput，跳过代码块/行内代码）；键入时检查拼写；打字音效；打字机模式下光标保持居中（typewriter 插件开关）；
+    **语法标记**（syntaxHints）：`assistPlugins.ts` 的 `syntaxHintsPlugin` 只加 Decoration.widget，光标在粗体/斜体/删除线/行内代码/高亮/上下标/链接/标题时显示淡色 `**` `*` `~~` `` ` `` `==` `~` `^` `[]()` `# `（不进入文档/导出）；
+    **格式条**（bubbleMenu）：选中非空文字时在选区上方显示 B/I/S/`</>`/== 按钮，直接 toggle PM mark（点击不丢选区）；
+    **斜杠菜单**（slashMenu）：空段落/空白后输入 `/` 弹出 正文/标题1-3/无序/有序/引用/代码块/表格/分割线，过滤后回车/点击走 `runExec` 同一套菜单命令；
+    **表情自动补全**（emojiAutocomplete）：WYSIWYG 自绘候选框 + 源码模式 CodeMirror `autocompletion` source，输入 `:smile` 候选中回车插入 😄（源码模式 exact match 排最前）；
+    **复制时以 Markdown 源码作为纯文本**（copyAsMarkdown）：WYSIWYG copy 事件用临时 ProseMirror doc 走 serializer 得到 Markdown 写 `text/plain`，HTML 仍保留给富文本粘贴。
     代码块：显示行号 / 长行自动换行（代码块+源码模式）/ 默认语言+沿用上次语言（applyCodeLang）/ 缩进宽度 2/3/4；新文件的换行符（newDoc 用 settings.editor.lineEnding）；
     保存时在文末添加空行（saveToPath 写盘时补尾换行）；段落首行缩进（根节点类 `inkmark-indent-first-line`，CSS text-indent:2em）。
     图像：插入图片时（none 保持原位 / copyCurrent 文档目录 / copyAssets / copyNamedAssets `${文档名}.assets` / custom `${filename}` 支持）→ Rust `copy_image`/`save_image` 新增 `subdir` 参数；
-    优先使用相对路径（沿用旧行为：在文档目录内直接引用不复制）；相对路径以 ./ 开头 / 空格转义为 %20（imageFormatSrc；`paths.ts` 的 resolveImagePath 会 decode %20）。
+    优先使用相对路径（沿用旧行为：在文档目录内直接引用不复制）；相对路径以 ./ 开头 / 空格转义为 %20（imageFormatSrc；`paths.ts` 的 resolveImagePath 会 decode %20）；
+    **上传命令 / PicGo 预设**：`upload` 选项调用 Rust `upload_image(command, src|data/name)`（shell 执行用户配置命令并把图片路径追加为最后一个参数，stdout 提取第一个 http(s) URL，粘贴图片先写临时文件后清理），PicGo-Core/PicGo/PicList 按钮填入 `picgo upload` / `piclist upload` 并切到上传。
     Markdown：内联公式/下标/上标/高亮/图表（旧 5 个开关迁到 settings.markdown）；表情短代码 `:smile:`→😄（`emojiShortcodes.ts` 提取自 Inkora 的 1903 条 gemoji 映射，`transformEmoji`；
     **syntaxRemark 的 remarkSyntax 现在跑完整 syntaxTransformer —— 之前只 normalizeImageTitles，emoji 不生效）；公式块自动编号（CSS counter，根节点类 `inkmark-math-numbering`）；
+    **自动把网址转换为链接**（autoLink）：开启时 GFM autolink + `transformAutoLink`（清理中文标点尾巴）+ 输入空格时给 URL 加 link mark；关闭时从 micromark `text`、fromMarkdown transforms、toMarkdown unsafe 规则里移除 autolink 部分，裸网址保持原文且不被转义；
+    **严格模式 / 保留单换行符**：任一关闭单换行时根节点加 `inkmark-collapse-soft-break`（CSS 对段落/标题/列表/引用/表格 white-space:normal，把单换行折成空格；源码仍保留原换行；strict 优先于 preserveLineBreaks）。
     写入文件的 Markdown 风格：标题样式 atx/setext + 无序列表符号 -/*/+（toMarkdownExtensions 里塞 `bullet` / `setext`）；
     **注意**：mdast-util-to-markdown 校验 `bullet` 与 `bulletOther` 必须不同，不能两个都传同一个字符（会抛 “Expected bullet and bulletOther to be different”，当时搞得打开文件全失败）。
     导出：导出使用的主题（themeCss(exportThemeId)）；导出完成后 reveal/open/none（afterExportAction，HTML/图片/PDF/Pandoc 导出后都调）；在 HTML 中内嵌本地图片开关；
@@ -192,8 +203,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     每个一级标题另起一页（根节点类 `inkmark-pdf-pagebreak-h1` + @media print h1 break-before）。
     文件：默认扩展名（新建文件保存过滤器首选项 defaultSaveFilters）；文件侧边栏 显示(仅 Markdown/全部/Glob) + Glob 表达式 + 显示隐藏文件 + 文件夹优先 + 排序方式(自然/名称/修改/创建) + 升序降序
     → Rust `read_dir_tree(path, opts: Option<TreeOptions>)`（glob 匹配 + 元数据时间排序）；设置改了重读文件树。
-  - **占位禁用（标「尚未实现」）**：语言（界面仅简体中文）、保留版本历史/每个文档保留的版本数、在光标附近显示 Markdown 标记、选中文字时显示格式条、斜杠菜单、表情自动补全、
-    复制时以 Markdown 源码作为纯文本、严格模式、保留单换行符、通过命令上传图片/上传命令/PicGo 预设、PDF 页眉/页脚（Windows 原生 PrintToPdf 不支持 header/footer 模板）。
+  - **仍占位禁用（标「尚未实现」）**：语言（界面仅简体中文；需整站/原生菜单 i18n）、PDF 页眉/页脚（WebView2 PrintToPdf 只暴露 HeaderTitle/FooterUri，不支持 ${pageNo}/${totalPages} 自定义模板）。
   - 原「外观（主题网格）」分类按用户要求（除外观）移除；主题切换仍在「主题」菜单。
 - **弹窗（2026-12-24）**：菜单「帮助」只有 快捷键 / 关于… / 检查更新…（**「许可与出处」已取消**）；
   关于面板 `.about-panel` 居中布局（图标 84px、名称、标语、**一行元信息 `.about-meta-row`：平台（当前系统：Rust `system_info` 命令 → `std::env::consts::OS/ARCH`，显示如 `Windows · x64`；拿不到退回 UA 判断）+ 版本胶囊 `.about-version`（`版本 0.1.4`，恢复之前胶囊样式）**，
@@ -364,7 +374,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     **改样式必须改后面那一份**，改前面那份会被静默覆盖。
 17. **菜单 id 要四处手工对齐**：`src-tauri/src/menu.rs` 的 `mod id` ↔ `src/App.tsx` 的 `onMenu()` ↔
     `src/shortcuts.ts` 的 `EDITOR_KEYS` ↔ `src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键表（第四份是纯文案，最容易被忘）。
-18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **126 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
+18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **158 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
     `docs/REGRESSION.md` 与 `scripts/ui-probe/README.md` 已不再写条数，将来要写就用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）。
     **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：缩放、自动保存计时、
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
@@ -437,7 +447,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     「优先相对路径」只在图片位于文档目录内时生效（`../` 开头仍复制进 assets/）。
 32. **其它审计修复**：侧栏顶层过滤用 `samePath`；文件夹搜索 250ms 去抖 + 丢弃过期结果；Windows 大小写改名允许；
     PDF 导出在源码模式禁用并提示；导出 HTML 图表渲染失败保留源码；删掉死代码（printDoc/zoomLevel/matchLine/未用 SVG）。
-33. **测试**：Rust 23 个单测（含编码写回、显式字符集与缓存迁移、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 35 条（含 YAML front matter round-trip、headings 跳过 frontmatter、路径 UNC/大小写、NSIS、capabilities scope）；探针 126 条（含 frontmatter 元数据块+保存回写、图表/更新弹窗/状态栏/字符集/侧栏拖宽/空栏入口）。
+33. **测试**：Rust 23 个单测（含编码写回、显式字符集与缓存迁移、图片重名/并发、符号链接环、搜索跳过 node_modules/超大文件、更新 JSON 校验、快照多标签图片）；npm test 35 条（含 YAML front matter round-trip、headings 跳过 frontmatter、路径 UNC/大小写、NSIS、capabilities scope）；探针 158 条（含 frontmatter 元数据块+保存回写、图表/更新弹窗/状态栏/字符集/侧栏拖宽/空栏入口）。
 
 **2026-10-12 二次审计修复（pre-push / 探针 / cargo test 覆盖）**
 34. **本地图片真正能显示**：Markdown 图片保留相对 src，编辑器里经 `resolveImagePath` + `convertFileSrc` 按当前文档目录转 asset URL；启用 `assetProtocol`（scope `**`）。同时修了 remark 把无 title 图片解析成 `null`、Milkdown imageSchema 只收 string 导致整张图被丢掉的原生 bug（`normalizeImageTitles`）。

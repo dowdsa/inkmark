@@ -3,7 +3,13 @@ import type { ReactNode } from 'react'
 import { version } from '../package.json'
 import appIcon from '../src-tauri/icons/128x128.png'
 import { useSettings, updateSettings, resetSettings, type AppSettings } from './settings'
-import { systemInfo, pandocStatus } from './ipc'
+import {
+  systemInfo,
+  pandocStatus,
+  listHistoryVersions,
+  readHistoryVersion,
+  type HistoryVersion,
+} from './ipc'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import type { Theme } from './theme'
 
@@ -194,7 +200,15 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 
 const NOT_YET = '尚未实现'
 
-function GeneralPane({ s }: { s: AppSettings }) {
+function GeneralPane({
+  s,
+  hasPath,
+  onOpenHistory,
+}: {
+  s: AppSettings
+  hasPath: boolean
+  onOpenHistory?: () => void
+}) {
   const g = s.general
   const pickFolder = async () => {
     try {
@@ -281,24 +295,35 @@ function GeneralPane({ s }: { s: AppSettings }) {
             onChange={(v) => updateSettings({ general: { recoverDrafts: v } })}
           />
         </Row>
-        <Row label="保留版本历史" hint={`${NOT_YET}：每次保存时留存历史版本`}>
+        <Row label="保留版本历史" hint="每次保存时留存上一版内容到配置目录，可随时恢复">
           <Toggle
             checked={g.keepHistory}
             label="保留版本历史"
-            disabled
             onChange={(v) => updateSettings({ general: { keepHistory: v } })}
           />
         </Row>
         {g.keepHistory && (
-          <Row label="每个文档保留的版本数">
-            <NumberInput
-              value={g.historyLimit}
-              min={5}
-              max={500}
-              disabled
-              onChange={(v) => updateSettings({ general: { historyLimit: v } })}
-            />
-          </Row>
+          <>
+            <Row label="每个文档保留的版本数">
+              <NumberInput
+                value={g.historyLimit}
+                min={5}
+                max={500}
+                onChange={(v) => updateSettings({ general: { historyLimit: v } })}
+              />
+            </Row>
+            <Row label="历史版本" hint="保存时自动留存上一版；可恢复任意历史版本">
+              <button
+                type="button"
+                className="pref-btn"
+                disabled={!hasPath}
+                title={hasPath ? undefined : '当前文档尚未保存'}
+                onClick={onOpenHistory}
+              >
+                查看历史版本…
+              </button>
+            </Row>
+          </>
         )}
       </Group>
 
@@ -329,17 +354,29 @@ function EditorPane({ s }: { s: AppSettings }) {
   return (
     <>
       <Group title="书写">
-        <Row label="在光标附近显示 Markdown 标记" hint={`${NOT_YET}：所见即所得下不显示 Markdown 标记`}>
-          <Toggle checked={e.syntaxHints} label="在光标附近显示 Markdown 标记" disabled onChange={() => {}} />
+        <Row label="在光标附近显示 Markdown 标记" hint="光标所在文字周围以淡色显示 ** / * / ~~ / ` 等标记（所见即所得）">
+          <Toggle
+            checked={e.syntaxHints}
+            label="在光标附近显示 Markdown 标记"
+            onChange={(v) => setE({ syntaxHints: v })}
+          />
         </Row>
-        <Row label="选中文字时显示格式条">
-          <Toggle checked={e.bubbleMenu} label="选中文字时显示格式条" disabled onChange={() => {}} />
+        <Row label="选中文字时显示格式条" hint="选中文字时在选区上方显示粗体/斜体/删除线/行内代码/高亮按钮">
+          <Toggle
+            checked={e.bubbleMenu}
+            label="选中文字时显示格式条"
+            onChange={(v) => setE({ bubbleMenu: v })}
+          />
         </Row>
-        <Row label="斜杠菜单" hint={`${NOT_YET}：输入 / 插入内容`}>
-          <Toggle checked={e.slashMenu} label="斜杠菜单" disabled onChange={() => {}} />
+        <Row label="斜杠菜单" hint="在空行输入 / 打开插入菜单（标题、列表、代码块、表格等）">
+          <Toggle checked={e.slashMenu} label="斜杠菜单" onChange={(v) => setE({ slashMenu: v })} />
         </Row>
-        <Row label="表情自动补全" hint={`${NOT_YET}：输入 :smile 提示表情`}>
-          <Toggle checked={e.emojiAutocomplete} label="表情自动补全" disabled onChange={() => {}} />
+        <Row label="表情自动补全" hint="输入 :smile 时提示表情并插入（源码模式同样可用）">
+          <Toggle
+            checked={e.emojiAutocomplete}
+            label="表情自动补全"
+            onChange={(v) => setE({ emojiAutocomplete: v })}
+          />
         </Row>
         <Row label="自动补全括号和引号" hint="源码模式与代码块内输入括号/引号时自动配对">
           <Toggle
@@ -429,12 +466,11 @@ function EditorPane({ s }: { s: AppSettings }) {
       </Group>
 
       <Group title="复制与保存">
-        <Row label="复制时以 Markdown 源码作为纯文本" hint={`${NOT_YET}`}>
+        <Row label="复制时以 Markdown 源码作为纯文本" hint="复制选区时纯文本写入 Markdown 源码（粘贴到富文本编辑器仍保留格式）">
           <Toggle
             checked={e.copyAsMarkdown}
             label="复制时以 Markdown 源码作为纯文本"
-            disabled
-            onChange={() => {}}
+            onChange={(v) => setE({ copyAsMarkdown: v })}
           />
         </Row>
         <Row label="新文件的换行符">
@@ -474,7 +510,7 @@ function ImagePane({ s }: { s: AppSettings }) {
               { value: 'copyAssets', label: '复制到 ./assets 文件夹' },
               { value: 'copyNamedAssets', label: '复制到 ./${filename}.assets 文件夹' },
               { value: 'custom', label: '复制到指定文件夹' },
-              { value: 'upload', label: '通过命令上传（尚未实现）', disabled: true },
+              { value: 'upload', label: '通过命令上传' },
             ]}
           />
         </Row>
@@ -511,24 +547,35 @@ function ImagePane({ s }: { s: AppSettings }) {
         </Row>
       </Group>
       <Group title="图片上传">
-        <Row label="上传命令" hint={`${NOT_YET}：执行命令上传图片并用返回的 URL 替换路径`}>
+        <Row label="上传命令" hint="执行命令上传图片，并把图片路径追加为最后一个参数；从输出里提取 http(s) URL。">
           <TextCommit
             value={im.uploadCommand}
             placeholder="picgo upload"
             mono
-            disabled
-            onCommit={() => {}}
+            onCommit={(v) => updateSettings({ image: { uploadCommand: v } })}
           />
         </Row>
         <Row label="预设">
           <div className="pref-inline-row">
-            <button type="button" className="pref-btn" disabled>
+            <button
+              type="button"
+              className="pref-btn"
+              onClick={() => updateSettings({ image: { uploadCommand: 'picgo upload', insertAction: 'upload' } })}
+            >
               PicGo-Core
             </button>
-            <button type="button" className="pref-btn" disabled>
+            <button
+              type="button"
+              className="pref-btn"
+              onClick={() => updateSettings({ image: { uploadCommand: 'picgo upload', insertAction: 'upload' } })}
+            >
               PicGo
             </button>
-            <button type="button" className="pref-btn" disabled>
+            <button
+              type="button"
+              className="pref-btn"
+              onClick={() => updateSettings({ image: { uploadCommand: 'piclist upload', insertAction: 'upload' } })}
+            >
               PicList
             </button>
           </div>
@@ -575,11 +622,15 @@ function MarkdownPane({ s }: { s: AppSettings }) {
         </Row>
       </Group>
       <Group title="换行">
-        <Row label="严格模式" hint={`${NOT_YET}：按 CommonMark 规范，单个换行不显示为换行`}>
-          <Toggle checked={m.strict} label="严格模式" disabled onChange={() => {}} />
+        <Row label="严格模式" hint="按 CommonMark 规范：单个换行渲染为空格（源码仍保留原换行）">
+          <Toggle checked={m.strict} label="严格模式" onChange={(v) => setM({ strict: v })} />
         </Row>
-        <Row label="保留单换行符" hint={`${NOT_YET}`}>
-          <Toggle checked={m.preserveLineBreaks} label="保留单换行符" disabled onChange={() => {}} />
+        <Row label="保留单换行符" hint="关闭后单个换行渲染为空格；源码仍保留原换行">
+          <Toggle
+            checked={m.preserveLineBreaks}
+            label="保留单换行符"
+            onChange={(v) => setM({ preserveLineBreaks: v })}
+          />
         </Row>
       </Group>
       <Group title="写入文件的 Markdown">
@@ -854,10 +905,14 @@ function FilesPane({ s }: { s: AppSettings }) {
 
 export function PrefsPanel({
   themes,
+  hasPath = false,
   onOpenShortcuts,
+  onOpenHistory,
 }: {
   themes: Theme[]
+  hasPath?: boolean
   onOpenShortcuts?: () => void
+  onOpenHistory?: () => void
 }) {
   const s = useSettings()
   const [cat, setCat] = useState<PrefCat>('general')
@@ -890,13 +945,95 @@ export function PrefsPanel({
         </button>
       </aside>
       <div className="pref-content" role="tabpanel" aria-labelledby={`pref-nav-${cat}`}>
-        {cat === 'general' && <GeneralPane s={s} />}
+        {cat === 'general' && <GeneralPane s={s} hasPath={hasPath} onOpenHistory={onOpenHistory} />}
         {cat === 'editor' && <EditorPane s={s} />}
         {cat === 'image' && <ImagePane s={s} />}
         {cat === 'markdown' && <MarkdownPane s={s} />}
         {cat === 'export' && <ExportPane s={s} themes={themes} />}
         {cat === 'files' && <FilesPane s={s} />}
       </div>
+    </div>
+  )
+}
+
+/** 当前文档的历史版本列表（偏好设置 → 通用 → 历史版本） */
+export function HistoryPanel({
+  path,
+  onRestore,
+}: {
+  path: string | null
+  onRestore: (content: string) => void
+}) {
+  const [items, setItems] = useState<HistoryVersion[] | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let alive = true
+    if (!path) {
+      setItems([])
+      return
+    }
+    setItems(null)
+    listHistoryVersions(path)
+      .then((list) => {
+        if (alive) setItems(list)
+      })
+      .catch((e) => {
+        if (alive) {
+          setItems([])
+          setError(e instanceof Error ? e.message : String(e))
+        }
+      })
+    return () => {
+      alive = false
+    }
+  }, [path])
+  const restore = async (id: string) => {
+    if (!path) return
+    setBusyId(id)
+    setError(null)
+    try {
+      const content = await readHistoryVersion(path, id)
+      onRestore(content)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusyId(null)
+    }
+  }
+  return (
+    <div className="megamenu-menu-panel history-panel">
+      <h1>历史版本</h1>
+      <p className="pref-note">
+        {path ? `当前文档：${path}` : '当前文档尚未保存，没有历史版本。'}
+      </p>
+      {error && <div className="pref-note history-error">{error}</div>}
+      {!path ? null : items == null ? (
+        <div className="pref-note">正在读取历史版本…</div>
+      ) : items.length === 0 ? (
+        <div className="pref-note">还没有历史版本。再次保存后，上一版内容会出现在这里。</div>
+      ) : (
+        <div className="history-list">
+          {items.map((it) => (
+            <div className="history-row" key={it.id}>
+              <div className="history-meta">
+                <div className="history-time">
+                  {new Date(it.timestamp).toLocaleString('zh-CN', { hour12: false })}
+                </div>
+                <div className="history-size">{(it.size / 1024).toFixed(1)} KB</div>
+              </div>
+              <button
+                type="button"
+                className="pref-btn"
+                disabled={busyId != null}
+                onClick={() => void restore(it.id)}
+              >
+                {busyId === it.id ? '恢复中…' : '恢复此版本'}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

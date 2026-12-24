@@ -80,6 +80,13 @@ window.__TAURI_INTERNALS__ = {
     if (cmd === 'search_in_folder') return { hits: ${hits}, truncated: false };
     if (cmd === 'list_markdown_files') return { files: ['/tmp/demo.md', '/tmp/notes/todo.md', '/tmp/notes/journal.md', '/tmp/readme.txt'], truncated: false };
     if (cmd === 'copy_image') return 'assets/img.png';
+    if (cmd === 'upload_image') return window.__uploadUrl ?? 'https://cdn.example.com/uploaded.png';
+    if (cmd === 'save_history_version') {
+      window.__historySaved = (window.__historySaved || []).concat([args]);
+      return null;
+    }
+    if (cmd === 'list_history_versions') return window.__historyList ?? [];
+    if (cmd === 'read_history_version') return window.__historyContent ?? '# 历史版本\\n\\n来自历史版本的内容';
     if (cmd === 'read_file_base64') return 'aGVsbG8=';
     if (cmd === 'pdf_export_native') return false;
     return null;

@@ -38,12 +38,15 @@ export interface SyntaxSwitches {
   headingStyle?: 'atx' | 'setext'
   /** 无序列表序列化符号 */
   bulletMarker?: '-' | '*' | '+'
+  /** 自动把正文里的网址转为链接（偏好设置 → Markdown） */
+  autoLink?: boolean
 }
 
 export type MdastNode = {
   type: string
   value?: string
   title?: string | null
+  url?: string
   children?: MdastNode[]
 }
 
@@ -89,6 +92,61 @@ export function transformEmoji(tree: MdastNode) {
         EMOJI_SHORTCODES[name] ?? EMOJI_SHORTCODES[name.toLowerCase()] ?? m,
       )
     }
+  }
+  walk(tree)
+}
+
+
+/** 文本里的裸网址转成 link 节点（自动把网址转换为链接；跳过代码/已有链接） */
+export function transformAutoLink(tree: MdastNode) {
+  const re = /(?<![\w/])(https?:\/\/[^\s<>"'`]+|www\.[^\s<>"'`]+)/gi
+  const skip = new Set(['code', 'inlineCode', 'link', 'linkReference', 'definition', 'image', 'html', 'yaml'])
+  const trimTail = (s: string): string => {
+    let out = s
+    while (/[.,;:!?，。；：！？]/.test(out.slice(-1))) out = out.slice(0, -1)
+    while (out.endsWith(')') && (out.match(/\(/g)?.length ?? 0) < (out.match(/\)/g)?.length ?? 0)) out = out.slice(0, -1)
+    while (out.endsWith(']') && (out.match(/\[/g)?.length ?? 0) < (out.match(/\]/g)?.length ?? 0)) out = out.slice(0, -1)
+    return out
+  }
+  const walk = (node: MdastNode) => {
+    if (!node.children || skip.has(node.type)) return
+    const next: MdastNode[] = []
+    for (const child of node.children) {
+      // GFM 自动链接字面量会把句末中文标点也吃进 URL（如 www.a.com。），这里把尾部标点还给正文
+      if (child.type === 'link' && child.url && child.children?.length === 1 && child.children[0].type === 'text') {
+        const rawText = child.children[0].value ?? ''
+        const isAuto =
+          /^(https?:\/\/|www\.)/i.test(rawText) &&
+          (child.url === rawText || child.url === `http://${rawText}`)
+        if (isAuto) {
+          const trimmed = trimTail(rawText)
+          if (trimmed && trimmed !== rawText) {
+            child.children[0].value = trimmed
+            child.url = /^www\./i.test(trimmed) ? `http://${trimmed}` : trimmed
+            next.push(child, { type: 'text', value: rawText.slice(trimmed.length) })
+            continue
+          }
+        }
+      }
+      if (child.type === 'text' && child.value) {
+        let last = 0
+        for (const m of child.value.matchAll(re)) {
+          const raw = trimTail(m[0])
+          if (!raw) continue
+          const idx = m.index ?? 0
+          if (idx > last) next.push({ type: 'text', value: child.value.slice(last, idx) })
+          const url = /^www\./i.test(raw) ? `http://${raw}` : raw
+          next.push({ type: 'link', url, children: [{ type: 'text', value: raw }] })
+          last = idx + raw.length
+        }
+        if (last === 0) next.push(child)
+        else if (last < child.value.length) next.push({ type: 'text', value: child.value.slice(last) })
+      } else {
+        if (!skip.has(child.type)) walk(child)
+        next.push(child)
+      }
+    }
+    node.children = next
   }
   walk(tree)
 }
@@ -176,6 +234,51 @@ export function registerSyntaxExtensions(processor: Processor, switches: SyntaxS
   // 注：序列化时字面 `~` 仍会被转义成 `\~`（mdast-util-to-markdown 的**内置默认** unsafe
   // 表里就有 `~`，而 options.unsafe 只能增不能减默认项）。这是语义无损的噪音（重新解析
   // 回来仍是 `~`），所以不修；不要以为打了解析侧补丁就顺带解决了它
+  // 自动链接开关关闭：移除 GFM autolink-literal 的 tokenizer（显式 [x](url)/<url> 不受影响）
+  if (switches.autoLink === false) {
+    for (const ext of data.micromarkExtensions ?? []) {
+      const e = ext as { text?: Record<number, unknown> }
+      if (!e?.text) continue
+      const copy: Record<number, unknown> = {}
+      for (const [key, val] of Object.entries(e.text)) {
+        const isAuto = (x: unknown) =>
+          typeof x === 'object' && x !== null && /Autolink$/.test(String((x as { name?: unknown }).name ?? ''))
+        if (Array.isArray(val)) {
+          const kept = val.filter((x) => !isAuto(x))
+          if (kept.length) copy[Number(key)] = kept
+        } else if (!isAuto(val)) {
+          copy[Number(key)] = val
+        }
+      }
+      e.text = copy
+    }
+    // mdast-util-gfm 还会在 fromMarkdown 后处理里把 text 里的裸网址转链接（独立于 tokenizer），一起移除。
+    // remark-gfm 把 gfmFromMarkdown() 返回的扩展数组整体 push 进来，所以这一层可能是嵌套数组。
+    for (const ext of data.fromMarkdownExtensions ?? []) {
+      const list = Array.isArray(ext) ? ext : [ext]
+      for (const e of list) {
+        const item = e as { transforms?: unknown[] }
+        if (Array.isArray(item?.transforms)) {
+          item.transforms = item.transforms.filter(
+            (fn) => !(typeof fn === 'function' && /AutolinkLiterals/i.test(fn.name)),
+          )
+        }
+      }
+    }
+    // toMarkdown 里 GFM autolink 的 unsafe 规则会把关闭自动链接后的裸网址转义成 `https\://`
+    for (const ext of data.toMarkdownExtensions ?? []) {
+      const list = Array.isArray(ext) ? ext : [ext]
+      for (const e of list) {
+        const item = e as { extensions?: unknown[] }
+        if (Array.isArray(item?.extensions)) {
+          item.extensions = item.extensions.filter((child) => {
+            const unsafe = (child as { unsafe?: { character?: string }[] })?.unsafe
+            return !(Array.isArray(unsafe) && unsafe.some((u) => u.character === '@'))
+          })
+        }
+      }
+    }
+  }
   if (switches.highlight) {
     add('micromarkExtensions', pandocMark())
     add('fromMarkdownExtensions', pandocMarkFromMarkdown)
@@ -217,6 +320,7 @@ export function syntaxTransformer(switches: SyntaxSwitches) {
   return () => (tree: MdastNode) => {
     normalizeImageTitles(tree)
     transformSubSup(tree, switches.subscript, switches.superscript)
+    if (switches.autoLink) transformAutoLink(tree)
     if (switches.emoji) transformEmoji(tree)
   }
 }

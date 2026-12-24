@@ -7,7 +7,7 @@ import { version } from '../package.json'
 import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
 import type { SourceEditorHandle } from './editor/SourceEditor'
 import { EDITOR_KEYS, eventKey } from './shortcuts'
-import { AboutPanel, PrefsPanel, ShortcutsPanel } from './panels'
+import { AboutPanel, HistoryPanel, PrefsPanel, ShortcutsPanel } from './panels'
 import { useSettings, getSettings } from './settings'
 import { playTypingSound } from './typingSound'
 import { addHtmlOutline } from './exportOutline'
@@ -65,6 +65,8 @@ import {
   saveImage,
   saveImageDialog,
   savePdfDialog,
+  saveHistoryVersion,
+  uploadImage,
   searchInFolder,
   watchFile,
   IMPORT_FILTERS,
@@ -248,7 +250,7 @@ export default function App() {
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('files')
   // 菜单栏里弹出的面板；null = 没开
   const [dialog, setDialog] = useState<
-    null | 'prefs' | 'about' | 'shortcuts' | 'link'
+    null | 'prefs' | 'about' | 'shortcuts' | 'link' | 'history'
   >(null)
   const [linkUrl, setLinkUrl] = useState('')
   // ── 检查更新 ──
@@ -283,6 +285,7 @@ export default function App() {
       emoji: settings.markdown.emoji,
       headingStyle: settings.markdown.headingStyle,
       bulletMarker: settings.markdown.bulletMarker,
+      autoLink: settings.markdown.autoLink,
     }),
     [
       settings.markdown.highlight,
@@ -293,6 +296,7 @@ export default function App() {
       settings.markdown.emoji,
       settings.markdown.headingStyle,
       settings.markdown.bulletMarker,
+      settings.markdown.autoLink,
     ],
   )
   const autosaveMs = settings.general.autoSave ? settings.general.autoSaveDelay : 0
@@ -551,6 +555,19 @@ export default function App() {
         if (getSettings().editor.finalNewline) {
           const eol = ending === 'crlf' ? '\r\n' : '\n'
           if (!/\r?\n$/.test(fileText)) fileText += eol
+        }
+        // 偏好设置 → 通用 → 保留版本历史：保存成功前，把上一版已保存内容留档（同一文件才留）
+        if (
+          getSettings().general.keepHistory &&
+          pathRef.current &&
+          samePath(path, pathRef.current) &&
+          savedRef.current !== finalMd
+        ) {
+          try {
+            await saveHistoryVersion(path, savedRef.current, getSettings().general.historyLimit)
+          } catch {
+            /* 历史留档失败不影响本次保存 */
+          }
         }
         const result = await writeDocFile(path, fileText, encodingRef.current)
         const actualEncoding = normalizeEncoding(result.encoding)
@@ -1247,6 +1264,16 @@ export default function App() {
       const src = await openImageDialog()
       if (!src) return
       const name = basename(src)
+      if (getSettings().image.insertAction === 'upload') {
+        const command = getSettings().image.uploadCommand.trim()
+        if (!command) {
+          showError('请先在偏好设置 → 图像 → 上传命令中填写上传命令')
+          return
+        }
+        const url = await uploadImage(command, { src })
+        wysiwygRef.current?.insertImage(url, name)
+        return
+      }
       const path = pathRef.current
       if (!path) {
         // 未保存文档：偏好设置为「保持原位置不动」时直接引用原文件；其余先暂存内存，首次保存时落盘
@@ -1672,6 +1699,15 @@ export default function App() {
     })().catch(showError)
   }, [freshMarkdown, showError])
 
+  /** 历史版本恢复：替换当前编辑器内容并重挂（保持未保存状态，由用户决定是否保存覆盖） */
+  const restoreHistoryContent = useCallback((markdown: string) => {
+    contentRef.current = markdown
+    setContent(markdown)
+    caretRef.current = null
+    setEditorKey((v) => v + 1)
+    setDialog(null)
+  }, [])
+
   /** 关闭窗口：干净则直接关，脏则弹确认。先 flush：去抖窗口里的输入必须算「未保存」 */
   /** 关窗口：有脏 tab 就逐个切过去弹确认（保存/不保存继续下一个，取消中断关窗） */
   const requestClose = useCallback(() => {
@@ -1729,17 +1765,26 @@ export default function App() {
       }
       try {
         const data = await toBase64(file)
-        const name = `img-${Date.now()}.${ext}`
+        const name = file.name || `img-${Date.now()}.${ext}`
+        if (getSettings().image.insertAction === 'upload') {
+          const command = getSettings().image.uploadCommand.trim()
+          if (!command) {
+            showError('请先在偏好设置 → 图像 → 上传命令中填写上传命令')
+            return null
+          }
+          return await uploadImage(command, { data, name })
+        }
+        const uniqueName = `img-${Date.now()}.${ext}`
         const curPath = pathRef.current
         const dir = curPath ? dirname(curPath) : null
         if (!dir || !curPath) {
-          const unique = uniquePendingName(name)
-          pendingImages.current.push({ name: unique, data, mime: file.type || mimeFromName(name) })
+          const unique = uniquePendingName(uniqueName)
+          pendingImages.current.push({ name: unique, data, mime: file.type || mimeFromName(uniqueName) })
           return imageFormatSrc(`assets/${unique}`)
         }
         // 偏好设置 → 图像 → 插入图片时（复制到指定文件夹；粘贴/拖入的图必须落盘，none 也按 assets 处理）
         const sub = imageCopySubdir(curPath) ?? 'assets'
-        return imageFormatSrc(await saveImage(dir, name, data, sub))
+        return imageFormatSrc(await saveImage(dir, uniqueName, data, sub))
       } catch (e) {
         showError(e)
         return null
@@ -2366,6 +2411,7 @@ export default function App() {
     sidebarVisible ? 'sidebar-open' : '',
     folder == null && 'ty-no-mount-folder',
     settings.editor.indentFirstLine && 'inkmark-indent-first-line',
+    (settings.markdown.strict || !settings.markdown.preserveLineBreaks) && 'inkmark-collapse-soft-break',
     settings.markdown.mathNumbering && 'inkmark-math-numbering',
     settings.export.pdfPageBreakH1 && 'inkmark-pdf-pagebreak-h1',
   ]
@@ -2533,7 +2579,15 @@ export default function App() {
             </button>
             <div className="panel-modal-body">
               {dialog === 'prefs' && (
-                <PrefsPanel themes={themes} onOpenShortcuts={() => setDialog('shortcuts')} />
+                <PrefsPanel
+                  themes={themes}
+                  hasPath={Boolean(doc.path)}
+                  onOpenShortcuts={() => setDialog('shortcuts')}
+                  onOpenHistory={() => setDialog('history')}
+                />
+              )}
+              {dialog === 'history' && (
+                <HistoryPanel path={doc.path} onRestore={restoreHistoryContent} />
               )}
             {dialog === 'about' && <AboutPanel />}
             {dialog === 'shortcuts' && <ShortcutsPanel />}

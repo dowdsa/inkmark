@@ -45,7 +45,9 @@
 > 内联公式/下标/上标/高亮/图表/表情短代码(:smile:→😄)/公式块编号/标题风格 atx-setext/无序列表符号 -*+；
 > 导出主题、导出后动作、HTML 内嵌图片、HTML 大纲侧边栏（原生 details，无脚本）+ 初始状态、图片分辨率、Pandoc 路径与状态、PDF 纸张/方向/页边距/一级标题另起一页；
 > 文件侧边栏过滤（仅 Markdown/全部/Glob）、显示隐藏文件、文件夹优先、排序与方向、新文件默认扩展名。
-> 尚未实现（面板内禁用并标注）：语言、版本历史、光标处显示语法标记、格式条、斜杠菜单、表情自动补全、复制为 Markdown 源码、严格模式/保留单换行、上传命令/PicGo 预设、PDF 页眉页脚。
+> 2026-12-24 补实现：版本历史（app_config_dir/history + HistoryPanel 恢复）、光标处 Markdown 标记、选中格式条、斜杠菜单、表情自动补全（WYSIWYG + 源码模式）、
+> 复制为 Markdown 源码、严格模式/保留单换行（`inkmark-collapse-soft-break`）、自动链接（开关真正控制 GFM autolink + 输入即时链接）、上传命令/PicGo 预设（Rust `upload_image`）。
+> 仍禁用（标注尚未实现）：语言（界面仅简体中文）、PDF 页眉/页脚（WebView2 PrintToPdf 不支持自定义模板）。
 >
 > - 原生菜单仍是 `src-tauri/src/menu.rs` 那一份（`app.set_menu` 后 `win.hide_menu()`）：☰ 按钮调 Rust `popup_app_menu` → `window.popup_menu(menu)`
 >   原位弹出；菜单 id / 加速键 / `update_menu` 勾选全部原样有效。**所以「窗口必须 decorations: true」那条已不成立**

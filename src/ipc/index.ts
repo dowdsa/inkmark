@@ -68,6 +68,25 @@ export function writeFile(
   return invoke<WriteResult>('write_file', args)
 }
 
+export interface HistoryVersion {
+  id: string
+  timestamp: number
+  size: number
+}
+
+/** 保存当前文件的历史版本（保存前由前端调用；旧版本放在 app_config_dir/history） */
+export function saveHistoryVersion(path: string, content: string, limit: number): Promise<void> {
+  return invoke('save_history_version', { path, content, limit })
+}
+
+export function listHistoryVersions(path: string): Promise<HistoryVersion[]> {
+  return invoke<HistoryVersion[]>('list_history_versions', { path })
+}
+
+export function readHistoryVersion(path: string, id: string): Promise<string> {
+  return invoke<string>('read_history_version', { path, id })
+}
+
 /** 文件当前 mtime；文件不存在返回 null */
 export function statMtime(path: string): Promise<number | null> {
   return invoke<number | null>('stat_mtime', { path })
@@ -188,6 +207,19 @@ export function listUserThemes(): Promise<UserTheme[]> {
 /** 插入图片：把外部文件复制到 文档目录/assets/，返回相对路径 */
 export function copyImage(dir: string, src: string, subdir?: string): Promise<string> {
   return invoke<string>('copy_image', { dir, src, subdir: subdir ?? null })
+}
+
+/** 上传图片：执行偏好设置里的上传命令，返回图片 URL（src 是外部文件；data/name 是内存图片） */
+export function uploadImage(
+  command: string,
+  opts: { src?: string; data?: string; name?: string },
+): Promise<string> {
+  return invoke<string>('upload_image', {
+    command,
+    src: opts.src ?? null,
+    data: opts.data ?? null,
+    name: opts.name ?? null,
+  })
 }
 
 const DOCX_FILTERS = [{ name: 'Word', extensions: ['docx'] }]

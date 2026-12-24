@@ -585,11 +585,7 @@ fn export_pandoc(
 /// 注意这里必须把**文件路径**交给 pandoc（docx/epub 是压缩包，不能走 stdin）。
 /// pandoc 不在 PATH 返回 PANDOC_MISSING（前端据此弹安装指引）。
 #[tauri::command(async)]
-fn import_pandoc(
-    format: String,
-    source: String,
-    pandoc: Option<String>,
-) -> Result<String, String> {
+fn import_pandoc(format: String, source: String, pandoc: Option<String>) -> Result<String, String> {
     use std::process::{Command, Stdio};
     let out = Command::new(pandoc_bin(pandoc.as_deref()))
         .args(["-f", &format, "-t", "gfm", &source])
@@ -1008,6 +1004,41 @@ mod tests {
     }
 
     #[test]
+    fn upload_url_extracts_first_http_url() {
+        assert_eq!(
+            extract_upload_url("uploading...\nhttps://i.example.com/a.png?x=1"),
+            Some("https://i.example.com/a.png?x=1".to_string())
+        );
+        assert_eq!(
+            extract_upload_url("![img](http://img.example/x.png).\n"),
+            Some("http://img.example/x.png".to_string())
+        );
+        assert_eq!(extract_upload_url("no url here"), None);
+    }
+
+    #[test]
+    fn history_versions_save_prune_and_read() {
+        let dir = std::env::temp_dir().join(format!(
+            "inkmark-history-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        for i in 1..=4 {
+            save_history_in(&dir, &format!("version {i}"), 3).unwrap();
+        }
+        let list = list_history_in(&dir);
+        assert_eq!(list.len(), 3);
+        // 最新写入的是 version 4；读回一个历史版本并检查内容属于这几个之一
+        let newest = read_history_in(&dir, &list[0].id).unwrap();
+        assert!(newest.starts_with("version "));
+        assert!(read_history_in(&dir, "../escape.md").is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn read_dir_tree_shows_dirs_first_and_filters_unsupported() {
         let dir = std::env::temp_dir().join(format!("inkmark-tree-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -1099,7 +1130,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(rel, "notes.assets/a.png");
-        assert_eq!(fs::read(dir.join("notes.assets/a.png")).unwrap(), b"data".to_vec());
+        assert_eq!(
+            fs::read(dir.join("notes.assets/a.png")).unwrap(),
+            b"data".to_vec()
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1556,7 +1590,6 @@ fn write_unique_asset(
     unreachable!()
 }
 
-
 /// 粘贴图片落盘：写入 `doc目录/assets/文件名`（重名自动加后缀），返回文档内的相对路径
 #[tauri::command(async)]
 fn save_image(
@@ -1585,6 +1618,266 @@ fn save_image(
     let dest = write_unique_asset(&target_dir, &name, |f| f.write_all(&bytes))
         .map_err(|e| format!("图片写入失败: {e}"))?;
     image_rel_path(&base, &dest)
+}
+
+/// 上传图片：按偏好设置里的命令执行（如 `picgo upload`），把图片路径作为最后一个参数传入，
+/// 从 stdout 提取返回的 URL。命令由用户自己配置，等同于在终端运行；失败时把 stderr 带回来。
+#[tauri::command(async)]
+fn upload_image(
+    command: String,
+    src: Option<String>,
+    data: Option<String>,
+    name: Option<String>,
+) -> Result<String, String> {
+    let cmd = command.trim();
+    if cmd.is_empty() {
+        return Err("未配置上传命令（偏好设置 → 图像 → 上传命令）".into());
+    }
+    // 外部文件直接用原路径；粘贴/拖入的内存图片先写临时文件，结束后清理
+    let mut temp_dir: Option<PathBuf> = None;
+    let image_path: PathBuf = if let Some(src) = src.filter(|s| !s.trim().is_empty()) {
+        let p = PathBuf::from(&src);
+        if !p.is_file() {
+            return Err(format!("上传的图片不存在: {src}"));
+        }
+        p
+    } else if let Some(data) = data {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "inkmark-upload-{}-{}",
+            std::process::id(),
+            SEQ.fetch_add(1, AtomicOrdering::Relaxed)
+        ));
+        fs::create_dir_all(&dir).map_err(|e| format!("创建上传临时目录失败: {e}"))?;
+        let fname = name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("image.png")
+            .to_string();
+        let fname = fname
+            .chars()
+            .map(|c| {
+                if c == '/' || c == '\\' || c == ':' {
+                    '_'
+                } else {
+                    c
+                }
+            })
+            .collect::<String>();
+        let path = dir.join(fname);
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .map_err(|e| format!("图片数据解码失败: {e}"))?;
+        fs::write(&path, bytes).map_err(|e| format!("写上传临时文件失败: {e}"))?;
+        temp_dir = Some(dir);
+        path
+    } else {
+        return Err("没有可上传的图片".into());
+    };
+    let path_str = image_path.to_string_lossy().into_owned();
+    #[cfg(target_os = "windows")]
+    let quoted = format!("\"{}\"", path_str.replace('"', "\""));
+    #[cfg(not(target_os = "windows"))]
+    let quoted = format!("'{}'", path_str.replace('\'', "'\\''"));
+    let full = format!("{cmd} {quoted}");
+    #[cfg(target_os = "windows")]
+    let child = std::process::Command::new("cmd")
+        .args(["/C", &full])
+        .output();
+    #[cfg(not(target_os = "windows"))]
+    let child = std::process::Command::new("sh")
+        .args(["-c", &full])
+        .output();
+    let output = match child {
+        Ok(o) => o,
+        Err(e) => {
+            if let Some(dir) = temp_dir {
+                let _ = fs::remove_dir_all(dir);
+            }
+            return Err(format!("执行上传命令失败: {e}"));
+        }
+    };
+    // 先删临时目录再返回
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    if let Some(dir) = temp_dir {
+        let _ = fs::remove_dir_all(dir);
+    }
+    if !output.status.success() {
+        let detail = stderr.trim();
+        let msg = if detail.is_empty() {
+            format!("上传命令失败（退出码 {:?}）", output.status.code())
+        } else {
+            format!("上传命令失败: {}", detail.lines().last().unwrap_or(detail))
+        };
+        return Err(msg);
+    }
+    extract_upload_url(&stdout).ok_or_else(|| {
+        let out = stdout.trim();
+        if out.is_empty() {
+            "上传命令没有输出 URL".to_string()
+        } else {
+            format!(
+                "上传命令输出里没有 URL: {}",
+                out.chars().take(160).collect::<String>()
+            )
+        }
+    })
+}
+
+/// 从上传命令输出里取第一个 http(s) URL（PicGo / PicList 会先打印日志再打印 URL）
+fn extract_upload_url(stdout: &str) -> Option<String> {
+    for line in stdout.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        for (idx, _) in line
+            .match_indices("http://")
+            .chain(line.match_indices("https://"))
+        {
+            let rest = &line[idx..];
+            let end = rest
+                .find(|c: char| {
+                    c.is_whitespace() || matches!(c, '"' | '\'' | ')' | ']' | '>' | '<' | '`')
+                })
+                .unwrap_or(rest.len());
+            let url = rest[..end]
+                .trim_end_matches(|c: char| matches!(c, '.' | ',' | ';' | ':' | '!'))
+                .to_string();
+            if !url.is_empty() {
+                return Some(url);
+            }
+        }
+    }
+    None
+}
+
+// ── 版本历史（偏好设置 → 通用 → 保留版本历史）─────────────────────────────
+//
+// 每次保存前把上一版已保存内容存到 app_config_dir/history/<路径哈希>/<时间戳>.md，
+// 每个文档只保留最近 historyLimit 个版本（按文件名时间戳倒序）。旧版本只读，不参与自动保存。
+
+fn history_path_key(path: &str) -> String {
+    // FNV-1a 64：不引额外依赖，只用来给历史目录分桶（同路径不同大小写按原样区分）
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in path.as_bytes() {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
+}
+
+fn history_dir(app: &tauri::AppHandle, path: &str) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("无法定位配置目录: {e}"))?
+        .join("history")
+        .join(history_path_key(path));
+    fs::create_dir_all(&dir).map_err(|e| format!("创建历史目录失败: {e}"))?;
+    Ok(dir)
+}
+
+#[derive(serde::Serialize)]
+struct HistoryVersion {
+    id: String,
+    /// 保存时间（毫秒，UNIX 纪元；来自文件名，避免额外元数据）
+    timestamp: u64,
+    size: u64,
+}
+
+fn history_timestamp(id: &str) -> u64 {
+    id.split('-')
+        .next()
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0)
+}
+
+fn list_history_in(dir: &Path) -> Vec<HistoryVersion> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<HistoryVersion> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let p = entry.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("md") {
+                return None;
+            }
+            let id = p.file_name()?.to_str()?.to_string();
+            let meta = entry.metadata().ok()?;
+            if !meta.is_file() {
+                return None;
+            }
+            Some(HistoryVersion {
+                timestamp: history_timestamp(&id),
+                size: meta.len(),
+                id,
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| b.id.cmp(&a.id));
+    out
+}
+
+fn save_history_in(dir: &Path, content: &str, limit: usize) -> Result<(), String> {
+    if content.is_empty() {
+        return Ok(());
+    }
+    fs::create_dir_all(dir).map_err(|e| format!("创建历史目录失败: {e}"))?;
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let seq = SEQ.fetch_add(1, AtomicOrdering::Relaxed);
+    let id = format!("{ms:020}-{seq:06}.md");
+    fs::write(dir.join(&id), content).map_err(|e| format!("写入历史版本失败: {e}"))?;
+    // 只保留最近 limit 个（文件名时间戳升序，删最早的）
+    let mut files: Vec<String> = list_history_in(dir).into_iter().map(|v| v.id).collect();
+    let keep = limit.clamp(1, 1000);
+    if files.len() > keep {
+        // list_history_in 是倒序；截掉前面保留的，剩下的删掉
+        for id in files.drain(keep..) {
+            let _ = fs::remove_file(dir.join(id));
+        }
+    }
+    Ok(())
+}
+
+fn read_history_in(dir: &Path, id: &str) -> Result<String, String> {
+    if id.is_empty() || Path::new(id).file_name().and_then(|x| x.to_str()) != Some(id) {
+        return Err("无效的历史版本标识".into());
+    }
+    fs::read_to_string(dir.join(id)).map_err(|e| format!("读取历史版本失败: {e}"))
+}
+
+#[tauri::command(async)]
+fn save_history_version(
+    app: tauri::AppHandle,
+    path: String,
+    content: String,
+    limit: usize,
+) -> Result<(), String> {
+    let dir = history_dir(&app, &path)?;
+    save_history_in(&dir, &content, limit)
+}
+
+#[tauri::command(async)]
+fn list_history_versions(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<Vec<HistoryVersion>, String> {
+    let dir = history_dir(&app, &path)?;
+    Ok(list_history_in(&dir))
+}
+
+#[tauri::command(async)]
+fn read_history_version(app: tauri::AppHandle, path: String, id: String) -> Result<String, String> {
+    let dir = history_dir(&app, &path)?;
+    read_history_in(&dir, &id)
 }
 
 /// 图片写入后的文档内引用路径：在文档目录内 → 相对路径（正斜杠），否则用绝对路径
@@ -1873,8 +2166,7 @@ fn print_to_pdf(win: &tauri::WebviewWindow, path: &str, opts: PdfOptions) -> Res
             let webview7: ICoreWebView2_7 = core.cast().map_err(|e| e.to_string())?;
             // 打印设置：纸张/方向/页边距（来自偏好设置；拿不到就退回 WebView2 默认）
             let settings: Option<ICoreWebView2PrintSettings> = (|| {
-                let env6: ICoreWebView2Environment6 =
-                    platform.environment().cast().ok()?;
+                let env6: ICoreWebView2Environment6 = platform.environment().cast().ok()?;
                 let st = unsafe { env6.CreatePrintSettings() }.ok()?;
                 let (mut w, mut h) = pdf_paper_inches(opts.page_size.as_deref().unwrap_or("A4"));
                 let landscape = opts.landscape.unwrap_or(false);
@@ -1911,14 +2203,8 @@ fn print_to_pdf(win: &tauri::WebviewWindow, path: &str, opts: PdfOptions) -> Res
                 },
             ));
             // 第二个参数是打印设置（可选）：None = 默认（A4、默认边距）
-            unsafe {
-                webview7.PrintToPdf(
-                    &HSTRING::from(&target),
-                    settings.as_ref(),
-                    &handler,
-                )
-            }
-            .map_err(|e| e.to_string())
+            unsafe { webview7.PrintToPdf(&HSTRING::from(&target), settings.as_ref(), &handler) }
+                .map_err(|e| e.to_string())
         })();
         if let Err(e) = result {
             let _ = tx.send(Err(e));
@@ -1994,6 +2280,10 @@ pub fn run() {
             themes_dir,
             list_user_themes,
             copy_image,
+            upload_image,
+            save_history_version,
+            list_history_versions,
+            read_history_version,
             read_file_base64,
             write_base64_file,
             search_in_folder,

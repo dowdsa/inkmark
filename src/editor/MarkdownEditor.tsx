@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useRef } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useRef } from 'react'
 import type { Ref } from 'react'
 import 'prosemirror-view/style/prosemirror.css'
 import {
@@ -54,10 +54,18 @@ import {
   useInstance,
 } from '@milkdown/react'
 import { convertFileSrc } from '@tauri-apps/api/core'
-import { getSettings } from '../settings'
+import { getSettings, subscribeSettings } from '../settings'
 import { findOffset, wordAt } from '../caret.ts'
 import { resolveImagePath } from '../paths.ts'
 import { taskCheckboxPlugin } from './taskCheckbox.ts'
+import {
+  assistRefreshKey,
+  bubbleMenuPlugin,
+  copyMarkdownPlugin,
+  emojiAutocompletePlugin,
+  slashMenuPlugin,
+  syntaxHintsPlugin,
+} from './assistPlugins.ts'
 import { inkmarkHighlightStyle } from './highlightStyle.ts'
 import { findMatchesInText, type SearchOpts } from '../search.ts'
 import {
@@ -404,7 +412,7 @@ const inputAssistPlugin = $prose(
                 : text === '`'
                   ? 'inlineCode'
                   : text === '~'
-                    ? 'strikethrough'
+                    ? 'strike_through'
                     : 'mark'
             const markType = schema.marks[markName]
             if (!markType) return false
@@ -415,6 +423,32 @@ const inputAssistPlugin = $prose(
             return true
           }
           if (inCode || from !== to) return false
+          // 自动把网址转换为链接：网址后敲空格时给前面的 URL 加上 link mark（偏好设置 → Markdown）
+          if (text === ' ' && getSettings().markdown.autoLink) {
+            const linkMark = state.schema.marks.link
+            const blockStart = $from.start()
+            const before = state.doc.textBetween(blockStart, from, '\n')
+            const lineStart = before.lastIndexOf('\n') + 1
+            const line = before.slice(lineStart)
+            const m = /(https?:\/\/[^\s<>"'`]+|www\.[^\s<>"'`]+)$/.exec(line)
+            if (linkMark && m) {
+              let raw = m[0]
+              while (/[.,;:!?，。；：！？]$/.test(raw)) raw = raw.slice(0, -1)
+              if (raw && !$from.marks().some((mk) => mk.type === linkMark)) {
+                const uStart = blockStart + lineStart + m.index
+                const uEnd = uStart + raw.length
+                if (!state.doc.rangeHasMark(uStart, uEnd, linkMark)) {
+                  const href = /^www\./i.test(raw) ? `http://${raw}` : raw
+                  view.dispatch(
+                    state.tr
+                      .insertText(text, from)
+                      .addMark(uStart, uEnd, linkMark.create({ href })),
+                  )
+                  return true
+                }
+              }
+            }
+          }
           // 智能破折号：-- → –，--- → —
           if (es.smartDashes && text === '-') {
             const before2 = from >= 2 ? state.doc.textBetween(from - 2, from) : ''
@@ -638,6 +672,68 @@ function EditorInner({
     [],
   )
 
+  /** 菜单里的编辑/格式化命令（App 的 onMenu、斜杠菜单共用）；必须在 useImperativeHandle 之前定义 */
+  const runExec = useCallback(
+    (id: string) => {
+      const view = getView()
+      if (!view) return
+      const instance = getInstance()
+      if (!instance) return
+      const commands = instance.ctx.get(commandsCtx)
+      // cmd 的类型是泛型 Command，逐个显式写类型不划算；这里的 id 来自菜单，是封闭集合
+      const run = (cmd: { key: unknown }, payload?: unknown) => {
+        commands.call(cmd.key as never, payload as never)
+        view.focus()
+      }
+      if (id.startsWith('heading-')) {
+        run(wrapInHeadingCommand, Number(id.slice('heading-'.length)))
+      } else if (id === 'paragraph') {
+        run(wrapInHeadingCommand, 0) // 0 = 退成正文
+      } else if (id === 'strong') {
+        run(toggleStrongCommand)
+      } else if (id === 'emphasis') {
+        run(toggleEmphasisCommand)
+      } else if (id === 'strikethrough') {
+        run(toggleStrikethroughCommand)
+      } else if (id === 'inline-code') {
+        run(toggleInlineCodeCommand)
+      } else if (id === 'blockquote') {
+        run(wrapInBlockquoteCommand)
+      } else if (id === 'code-block') {
+        run(createCodeBlockCommand)
+        applyCodeLang(view)
+      } else if (id === 'bullet-list') {
+        run(wrapInBulletListCommand)
+      } else if (id === 'ordered-list') {
+        run(wrapInOrderedListCommand)
+      } else if (id === 'table') {
+        run(insertTableCommand, { row: 3, col: 3 })
+      } else if (id === 'hr') {
+        run(insertHrCommand)
+      } else if (id === 'undo') {
+        run(undoCommand)
+      } else if (id === 'redo') {
+        run(redoCommand)
+      } else if (id === 'select-all') {
+        // ProseMirror 的 selectAll 是裸 Command（没有 .key），不能走 commandsCtx.call
+        selectAllCommand(view.state, view.dispatch)
+        view.focus()
+      } else if (id === 'clear-format') {
+        // Typora 的「清除格式」= 去掉行内标记 + 块级类型退回正文；Milkdown 没有现成命令，自己拼事务
+        const { from, to } = view.state.selection
+        const tr = view.state.tr
+        for (const mark of Object.values(view.state.schema.marks)) {
+          tr.removeMark(from, to, mark)
+        }
+        view.dispatch(tr)
+        run(turnIntoTextCommand)
+      }
+    },
+    [loading], // eslint-disable-line react-hooks/exhaustive-deps
+  )
+  const execRef = useRef(runExec)
+  execRef.current = runExec
+
   useImperativeHandle(
     ref,
     () => ({
@@ -666,61 +762,7 @@ function EditorInner({
         const out = instance.ctx.get(serializerCtx)(view.state.doc)
         return await (out as string | Promise<string>)
       },
-      exec(id) {
-        const view = getView()
-        if (!view) return
-        const instance = getInstance()
-        if (!instance) return
-        const commands = instance.ctx.get(commandsCtx)
-        // cmd 的类型是泛型 Command，逐个显式写类型不划算；这里的 id 来自菜单，是封闭集合
-        const run = (cmd: { key: unknown }, payload?: unknown) => {
-          commands.call(cmd.key as never, payload as never)
-          view.focus()
-        }
-        if (id.startsWith('heading-')) {
-          run(wrapInHeadingCommand, Number(id.slice('heading-'.length)))
-        } else if (id === 'paragraph') {
-          run(wrapInHeadingCommand, 0) // 0 = 退成正文
-        } else if (id === 'strong') {
-          run(toggleStrongCommand)
-        } else if (id === 'emphasis') {
-          run(toggleEmphasisCommand)
-        } else if (id === 'strikethrough') {
-          run(toggleStrikethroughCommand)
-        } else if (id === 'inline-code') {
-          run(toggleInlineCodeCommand)
-        } else if (id === 'blockquote') {
-          run(wrapInBlockquoteCommand)
-        } else if (id === 'code-block') {
-          run(createCodeBlockCommand)
-          applyCodeLang(view)
-        } else if (id === 'bullet-list') {
-          run(wrapInBulletListCommand)
-        } else if (id === 'ordered-list') {
-          run(wrapInOrderedListCommand)
-        } else if (id === 'table') {
-          run(insertTableCommand, { row: 3, col: 3 })
-        } else if (id === 'hr') {
-          run(insertHrCommand)
-        } else if (id === 'undo') {
-          run(undoCommand)
-        } else if (id === 'redo') {
-          run(redoCommand)
-        } else if (id === 'select-all') {
-          // ProseMirror 的 selectAll 是裸 Command（没有 .key），不能走 commandsCtx.call
-          selectAllCommand(view.state, view.dispatch)
-          view.focus()
-        } else if (id === 'clear-format') {
-          // Typora 的「清除格式」= 去掉行内标记 + 块级类型退回正文；Milkdown 没有现成命令，自己拼事务
-          const { from, to } = view.state.selection
-          const tr = view.state.tr
-          for (const mark of Object.values(view.state.schema.marks)) {
-            tr.removeMark(from, to, mark)
-          }
-          view.dispatch(tr)
-          run(turnIntoTextCommand)
-        }
-      },
+      exec: runExec,
       insertLink(url) {
         const view = getView()
         if (!view) return
@@ -877,6 +919,15 @@ function EditorInner({
     view.focus()
   }, [loading, initialCaret, defaultValue])
 
+  // 偏好设置变化（不重挂编辑器的交互类设置）：发一个空事务让 assist 插件立即重算
+  useEffect(() => {
+    const un = subscribeSettings(() => {
+      const view = getView()
+      if (view) view.dispatch(view.state.tr.setMeta(assistRefreshKey, true))
+    })
+    return un
+  }, [loading]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // 打字机模式：开关状态用 ref 给插件读（插件只在挂载时建一次）
   const typewriterRef = useRef(false)
   typewriterRef.current = Boolean(typewriter)
@@ -950,6 +1001,18 @@ function EditorInner({
     builder = builder.use(imageViewPlugin(docDirRef, resolveImageRef))
     return builder
       .use(inputAssistPlugin)
+      .use(syntaxHintsPlugin())
+      .use(bubbleMenuPlugin())
+      .use(slashMenuPlugin(execRef))
+      .use(emojiAutocompletePlugin())
+      .use(
+        copyMarkdownPlugin(() => {
+          const instance = getInstance()
+          if (!instance) return null
+          return (doc: PMNode) =>
+            instance.ctx.get(serializerCtx)(doc) as string | Promise<string>
+        }),
+      )
       .use(taskCheckboxPlugin)
       .use(searchPlugin)
       .use(focusPlugin(focusModeRef))

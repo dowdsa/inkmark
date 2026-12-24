@@ -39,10 +39,37 @@ import {
   closeBracketsKeymap,
   autocompletion,
   completionKeymap,
+  type CompletionContext,
+  type CompletionResult,
 } from '@codemirror/autocomplete'
 import { parseHeadings } from '../headings.ts'
 import { findMatchesInText, type SearchOpts } from '../search.ts'
 import { getSettings } from '../settings'
+import { EMOJI_SHORTCODES } from './emojiShortcodes.ts'
+
+/** 表情自动补全（偏好设置 → 编辑器）：源码模式输入 :smile 弹出候选 */
+function emojiCompletion(context: CompletionContext): CompletionResult | null {
+  if (!getSettings().editor.emojiAutocomplete) return null
+  const word = context.matchBefore(/:([a-z0-9_+-]{1,30})$/i)
+  if (!word) return null
+  const query = word.text.slice(1).toLowerCase()
+  const keys = Object.keys(EMOJI_SHORTCODES)
+    .filter((k) => k.startsWith(query) || k.includes(query))
+    .sort((a, b) => Number(b.startsWith(query)) - Number(a.startsWith(query)) || a.length - b.length || a.localeCompare(b))
+    .slice(0, 12)
+  if (!keys.length) return null
+  return {
+    from: word.from,
+    options: keys.map((k) => ({
+      label: `:${k}:`,
+      detail: EMOJI_SHORTCODES[k],
+      apply: EMOJI_SHORTCODES[k],
+      sortText: `${k === query ? '0' : '1'}${k}`,
+      type: 'emoji',
+    })),
+    validFor: /^:[\w+-]*$/,
+  }
+}
 
 /** 源码模式的基础扩展（原 basicSetup 的清单）：按偏好设置 → 编辑器 开关 自动配对括号 / 长行换行 / 缩进宽度 */
 function sourceSetup() {
@@ -60,7 +87,7 @@ function sourceSetup() {
     syntaxHighlighting(inkmarkHighlightStyle, { fallback: true }),
     bracketMatching(),
     ...(e.autoPairBrackets ? [closeBrackets()] : []),
-    autocompletion(),
+    autocompletion({ override: [emojiCompletion] }),
     rectangularSelection(),
     crosshairCursor(),
     highlightActiveLine(),
