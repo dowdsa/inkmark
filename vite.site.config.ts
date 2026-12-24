@@ -1,7 +1,5 @@
 import { defineConfig } from 'vite'
-// @ts-expect-error type error without @types/node package
 import { resolve } from 'node:path'
-// @ts-expect-error type error without @types/node package
 import process from 'node:process'
 import react from '@vitejs/plugin-react'
 

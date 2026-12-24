@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { getSettings, subscribeSettings } from './settings'
+import { getSettings, subscribeSettings } from './settings.ts'
 
 /**
  * 界面语言（偏好设置 → 通用 → 语言）。

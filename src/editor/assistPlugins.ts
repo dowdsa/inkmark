@@ -12,9 +12,10 @@ import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import type { Node as PMNode } from '@milkdown/kit/prose/model'
 import { $prose } from '@milkdown/kit/utils'
-import { getSettings } from '../settings'
+import { isImeComposing } from '../ime.ts'
+import { getSettings } from '../settings.ts'
 import { t } from '../i18n.ts'
-import { EMOJI_SHORTCODES } from './emojiShortcodes'
+import { EMOJI_SHORTCODES } from './emojiShortcodes.ts'
 
 export const assistRefreshKey = new PluginKey('inkmarkAssistRefresh')
 
@@ -151,7 +152,7 @@ function makeCompletionPlugin(opts: {
       props: {
         handleKeyDown(view, e) {
           if (!popup.visible) return false
-          if (e.isComposing || e.keyCode === 229) return false
+          if (isImeComposing(e)) return false
           const entries = popup.entries
           if (!entries.length) return false
           if (e.key === 'ArrowDown') {

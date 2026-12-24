@@ -295,11 +295,13 @@ export function registerSyntaxExtensions(processor: Processor, switches: SyntaxS
   // 顶层键会被合并进 options —— 见其 configure.js 的 default 分支）
   // bulletOther 必须和 bullet 不同（mdast-util-to-markdown 校验），嵌套列表才交替符号
   const bullet = switches.bulletMarker ?? '-'
-  add('toMarkdownExtensions', {
+  const markdownStyle: Record<string, unknown> = {
     bullet,
-    ...(bullet === '*' ? { bulletOther: '+' as const } : bullet === '+' ? { bulletOther: '*' as const } : {}),
     setext: switches.headingStyle === 'setext',
-  })
+  }
+  if (bullet === '*') markdownStyle.bulletOther = '+'
+  else if (bullet === '+') markdownStyle.bulletOther = '*'
+  add('toMarkdownExtensions', markdownStyle)
 }
 
 /**

@@ -1885,13 +1885,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
       if (target?.closest('#write, .source-editor')) {
-        if (
-          e.key.length === 1 ||
-          e.key === 'Backspace' ||
-          e.key === 'Enter' ||
-          e.isComposing ||
-          e.keyCode === 229
-        ) {
+        if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Enter' || isImeComposing(e)) {
           lastEditAtRef.current = Date.now()
         }
       }

@@ -1,6 +1,6 @@
-import type { Theme } from './theme'
-import { basename } from './paths'
-import { t } from './i18n'
+import type { Theme } from './theme.ts'
+import { basename } from './paths.ts'
+import { t } from './i18n.ts'
 
 /**
  * 顶部功能导航栏的自绘下拉菜单（2026-12-24：菜单风格跟随 UI，不再弹系统原生菜单）。
@@ -191,5 +191,7 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
         item('about', t('关于…')),
         item('check-update', t('检查更新…')),
       ]
+    default:
+      return []
   }
 }

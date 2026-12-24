@@ -203,7 +203,7 @@ function merge<T>(base: T, patch: unknown): T {
 
 /** 旧版分散 localStorage 键 → 新 schema（只在第一次没有 settings.v1 时跑一次） */
 function migrateLegacy(): AppSettings {
-  const s: AppSettings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as AppSettings
+  const s: AppSettings = structuredClone(DEFAULT_SETTINGS)
   const ls = (k: string): string | null => {
     try {
       return localStorage.getItem(k)
@@ -265,7 +265,7 @@ export function updateSettings(patch: DeepPartial<AppSettings>): void {
 
 /** 全部恢复默认 */
 export function resetSettings(): void {
-  current = JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as AppSettings
+  current = structuredClone(DEFAULT_SETTINGS)
   persist()
   for (const l of [...listeners]) l()
 }

@@ -3,7 +3,7 @@
  * 用原生 <details>/<summary> 做折叠（不注入任何脚本，导出文件更安全）。
  * 初始状态：twoLevels = 前两级展开，expanded = 全部展开，collapsed = 全部折叠。
  */
-import { t } from './i18n'
+import { t } from './i18n.ts'
 
 export type OutlineMode = 'twoLevels' | 'expanded' | 'collapsed'
 

@@ -1,8 +1,8 @@
 // Tauri IPC 封装层：所有跨端调用收口在这里，前端其余代码不直接碰 invoke
 import { invoke } from '@tauri-apps/api/core'
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
-import type { TextEncoding } from '../encoding'
-import { t } from '../i18n'
+import type { TextEncoding } from '../encoding.ts'
+import { t } from '../i18n.ts'
 
 const MD_FILTERS = [{ name: 'Markdown', extensions: ['md', 'markdown'] }]
 /** 导出 HTML 用；saveFileDialog 默认还是 Markdown 过滤器 */

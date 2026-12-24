@@ -515,6 +515,8 @@ Windows 原生菜单的观感确认（我这边看不到）。
 
 62. **审计修复（2026-12-25）**：①外部改动监听不再 1.5s 忽略所有事件：延迟 200ms 后按 `mtimeRef` 比对，紧跟自己保存的外部写入会弹冲突/跟进；②`read_file` 对含 NUL 或 `GB18030.decode` 出错的文件直接报错，不再缓存 GB18030 后写坏；③pending 图片用 `pendingImageName` 归一 `./`/`%20`，重名落盘后 `remapPendingImagePaths` 同时改写转义引用；`saveToPath` 在路径改写时 `setEditorKey` 重挂编辑器同步实际路径；④更新清单强制 HTTPS + 32 位 MD5 + 正数大小，下载核心抽 `write_and_verify_update` 并用 Rust 单测覆盖校验失败清理；⑤下载期间弹窗禁止关闭并用 ref 防重复下载，Rust part 文件名带 pid+序号；⑥deb/macOS 不再伪装重启：按钮显示「打开安装包」，`restart_update` 打开安装包且不退出应用；⑦admin 反馈列表 effect 仅在 `section==='feedback'` 运行并把 `section` 加入依赖；⑧删除未使用的 `themePreviewDoc`、`subSupTransformer`。
 
+63. **Lens 清理（2026-12-25）**：devDependency 加 `@types/node`（MIT）并新增 `test/tsconfig.json` 让测试文件进 TS 项目；lens 工作区 error/warn 清零（原 23 个测试类型警告 + 18 个 ast-grep 警告）。`keyCode` 统一走 `isImeComposing`；`settings.ts` 用 `structuredClone`；被报的相对导入补 `.ts`；`menus.ts` switch 加 default；`syntaxRemark.ts` 去掉嵌套三元/条件空展开；`vite*.ts` 删除已多余的 `@ts-expect-error`。
+
 <!-- aoci:begin -->
 ## AOCI 仓库认知
 
