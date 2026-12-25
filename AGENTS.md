@@ -551,7 +551,7 @@ Windows 原生菜单的观感确认（我这边看不到）。
 
 65. **0.2.1 发布（2026-12-25）**：版本号 0.2.1 同步五处；七平台安装包已出并更新 `site/public/download/`（旧 0.2.0 包已清）：Windows x64 5,862,687 / `1ceaedcdfc4526c50e36ce9db9f0a457`、arm64 5,603,251 / `a5195330cbeba0ac126724d2b8d2bbd9`、x86 5,635,197 / `b27af376e6f4ca510a5ac553c5965001`；macOS arm64 7,112,403 / `4c7252f233f7d3bd0184d5cf6fba574c`、x64 7,430,280 / `d9e6d72f1413d3024fe88af9e272b161`（Actions run 51780752265）；Linux AppImage 86,657,528 / `3cd9c97073cb7e580583bc6785ec096f`、deb 8,076,448 / `945801ad0c812504b615e921da58452a`。本版含分栏预览（Ctrl+Shift+M）、文件栏文档列表切换、查找/替换栏嵌入卡片顶部、偏好分类标题、大纲紧凑排版、二级菜单悬停修复与启动恢复误判脏修复；官网更新日志与 latest notes 改为通俗说明；`site:build` 与 `site:check -- --deploy` 全通过。
 
-66. **文档列表点击后格式条残留修复（2026-12-25）**：选中文字出现 `.inkmark-bubble-menu` 后点击侧栏文档列表（尤其是当前项）时，格式条因失焦不触发 ProseMirror update 而一直留在页面上。`bubbleMenuPlugin` 现在监听编辑器 blur、外部 `pointerdown`（捕获阶段）并设置 dismissed 标志；点击外部立即隐藏，重新聚焦/选区变化才恢复；探针新增 3 条回归断言（选中出现 / 点击列表收起 / 无 pageerror，现共 214 处 `c.ok()`）。
+66. **文档列表点击后格式条残留修复（2026-12-25）**：选中文字出现 `.inkmark-bubble-menu` 后点击侧栏文档列表（尤其是当前项）时，格式条因失焦不触发 ProseMirror update 而一直留在页面上。`bubbleMenuPlugin` 现在监听编辑器 blur、外部 `pointerdown`（捕获阶段）并设置全局 `bubbleSuppressed`；点击外部/失焦/销毁编辑器立即隐藏并跨新挂载的编辑器生效，只有用户再次在编辑器内 pointerdown/keydown 才恢复，避免换文档后凭程序性选区弹出；探针新增 3 条回归断言（选中出现 / 点击列表收起 / 无 pageerror，现共 214 处 `c.ok()`）。
 
 <!-- aoci:begin -->
 ## AOCI 仓库认知

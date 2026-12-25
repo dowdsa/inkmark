@@ -1660,8 +1660,9 @@ const { openApp, checker } = require('./harness.cjs')
           return !h1 || !h1.querySelector('.md-syntax-hint')
         }),
       )
-      // 选中粗体 → 格式条出现且粗体按钮 active
+      // 选中粗体 → 格式条出现且粗体按钮 active（先模拟一次编辑器内 pointerdown，重置全局收起标记）
       await pp.evaluate(() => {
+        document.querySelector('#write .ProseMirror')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
         const strong = document.querySelector('#write strong')
         const range = document.createRange()
         range.selectNodeContents(strong)

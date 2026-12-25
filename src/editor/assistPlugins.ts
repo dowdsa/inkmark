@@ -30,7 +30,7 @@ function placePopup(el: HTMLElement, rect: { left: number; top: number; bottom: 
   el.hidden = false
   const w = el.offsetWidth
   const h = el.offsetHeight
-  let left = Math.max(8, Math.min(rect.left, window.innerWidth - w - 8))
+  const left = Math.max(8, Math.min(rect.left, window.innerWidth - w - 8))
   let top = rect.bottom + 6
   if (top + h > window.innerHeight - 8) top = Math.max(8, rect.top - h - 6)
   el.style.left = `${left}px`
@@ -422,13 +422,16 @@ const BUBBLE_BUTTONS: { mark: string; text: string; title: string }[] = [
   { mark: 'mark', text: '==', title: '高亮' },
 ]
 
+// 全局收起标记：点过编辑器外部/失焦/换文档后，新挂载的编辑器也不能凭程序性选区把格式条弹出来，
+// 必须等用户再次在编辑器内按下鼠标或键盘才恢复。
+let bubbleSuppressed = true
+
 /** 选中文字时显示格式条（固定在选区上方；点击不丢选区） */
 export function bubbleMenuPlugin() {
   return $prose(() => {
     let panel: HTMLDivElement | null = null
     let currentView: EditorView | null = null
     let buttons: HTMLButtonElement[] = []
-    let dismissed = false
     const ensurePanel = (view: EditorView) => {
       if (panel) return panel
       panel = document.createElement('div')
@@ -470,7 +473,7 @@ export function bubbleMenuPlugin() {
       const enabled = getSettings().editor.bubbleMenu
       const show =
         enabled &&
-        !dismissed &&
+        !bubbleSuppressed &&
         !sel.empty &&
         view.hasFocus() &&
         sel.$from.parent.type.name !== 'code_block'
@@ -489,7 +492,7 @@ export function bubbleMenuPlugin() {
       el.style.top = `${Math.min(a.top, b.top) - 42}px`
       el.hidden = false
       const w = el.offsetWidth
-      let left = Math.max(8, Math.min((a.left + b.left) / 2 - w / 2, window.innerWidth - w - 8))
+      const left = Math.max(8, Math.min((a.left + b.left) / 2 - w / 2, window.innerWidth - w - 8))
       let top = Math.min(a.top, b.top) - 42
       if (top < 8) top = Math.max(a.bottom, b.bottom) + 8
       el.style.left = `${left}px`
@@ -499,7 +502,6 @@ export function bubbleMenuPlugin() {
       key: new PluginKey('inkmarkBubbleMenu'),
       view(view) {
         currentView = view
-        let lastSelection = view.state.selection
         const onScroll = () => {
           if (currentView) refresh(currentView)
         }
@@ -507,37 +509,33 @@ export function bubbleMenuPlugin() {
           if (panel) panel.hidden = true
         }
         const onEditorBlur = () => {
-          dismissed = true
+          bubbleSuppressed = true
           hide()
         }
         const onEditorFocus = () => {
-          dismissed = false
           if (currentView) refresh(currentView)
         }
-        const onEditorPointerDown = () => {
-          dismissed = false
+        const onEditorInteraction = () => {
+          bubbleSuppressed = false
         }
         const onOutsidePointerDown = (event: PointerEvent) => {
           const target = event.target
           if (!(target instanceof Node)) return
           if (view.dom.contains(target)) return
           if (panel && panel.contains(target)) return
-          dismissed = true
+          bubbleSuppressed = true
           hide()
         }
         view.dom.addEventListener('blur', onEditorBlur)
         view.dom.addEventListener('focus', onEditorFocus)
-        view.dom.addEventListener('pointerdown', onEditorPointerDown)
+        view.dom.addEventListener('pointerdown', onEditorInteraction)
+        view.dom.addEventListener('keydown', onEditorInteraction)
         document.addEventListener('pointerdown', onOutsidePointerDown, true)
         window.addEventListener('scroll', onScroll, true)
         window.addEventListener('resize', onScroll)
         return {
           update(v) {
             currentView = v
-            if (!lastSelection.eq(v.state.selection)) {
-              lastSelection = v.state.selection
-              dismissed = false
-            }
             refresh(v)
           },
           destroy() {
@@ -546,7 +544,9 @@ export function bubbleMenuPlugin() {
             document.removeEventListener('pointerdown', onOutsidePointerDown, true)
             view.dom.removeEventListener('blur', onEditorBlur)
             view.dom.removeEventListener('focus', onEditorFocus)
-            view.dom.removeEventListener('pointerdown', onEditorPointerDown)
+            view.dom.removeEventListener('pointerdown', onEditorInteraction)
+            view.dom.removeEventListener('keydown', onEditorInteraction)
+            bubbleSuppressed = true
             panel?.remove()
             panel = null
             buttons = []
