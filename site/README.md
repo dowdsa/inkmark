@@ -1,6 +1,6 @@
 # inkmark 官网（React + Vite 静态站）
 
-`site/` 是官网的 React 前端工程：**React 19 + TypeScript + Vite，纯静态构建、不需要后端服务**，页面为黑白简约风格，不展示界面截图/录屏（`public/assets` 只保留 favicon 和分享图）。
+`site/` 是官网的 React 前端工程：**React 19 + TypeScript + Vite，纯静态构建、不需要后端服务**，页面为 Apple 编辑式风格（浅灰/白/墨色 + Apple 蓝、大标题、Bento 功能、深色性能舞台、平台切换下载），首屏是可直接输入的在线编辑器演示，右上角主题切换使用 DawnUI 的「日夜切换」滑块；不依赖界面截图/录屏（`public/assets` 只保留 favicon 和分享图）。
 生产构建产物在 `site/dist/`，丢到任意静态托管就能用；更新日志是独立页面 `/changelog.html`，首页与更新日志页之间带淡出/淡入过渡动画（`prefers-reduced-motion` 下关闭）。目录：
 
 ```text
@@ -9,6 +9,7 @@ site/
 ├── changelog.html             更新日志独立页入口（/changelog.html）
 ├── feedback.html              问题反馈独立页入口（/feedback.html）
 ├── src/App.tsx                官网页面（首页 + 更新日志页 + 反馈页共用外壳）
+├── src/LiveDemo.tsx           首屏「在线试写」编辑器演示（可编辑 Markdown + 实时预览）
 ├── src/data.tsx               功能卡片与特性清单数据
 ├── src/FeedbackPage.tsx       问题反馈页（POST FEEDBACK_API 提交 Bug / 整改建议）
 ├── src/config.ts              发布数据 RELEASE + PLATFORMS 下载配置 + FEEDBACK_API（部署时只改这里）
@@ -19,6 +20,7 @@ site/
 ├── src/styles.css             站点样式
 ├── src/main.tsx               React 挂载入口
 ├── public/assets/             静态资源：favicon 与分享图 og.png
+├── public/dawnui/             DawnUI「日夜切换」滑块许可 LICENSE.md（PolyForm Noncommercial 1.0.0，非商业使用）
 ├── public/latest.json         应用「检查更新」读的清单
 ├── public/download/           安装包放这里（默认下载地址指向它）
 ├── public/robots.txt          搜索引擎抓取规则 + sitemap 声明
