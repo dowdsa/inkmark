@@ -2129,6 +2129,36 @@ const { openApp, checker } = require('./harness.cjs')
       await splitApp.close()
     }
 
+    // 回归锁：选中文字时格式条出现；点击文档列表（含当前项）后必须收起，不能残留悬浮窗
+    const bubbleApp = await openApp({ chromium })
+    try {
+      const bp = bubbleApp.page
+      await bubbleApp.menu('open-folder')
+      await bp.waitForTimeout(1200)
+      await bp.evaluate(() => document.querySelector('#info-panel-tab-file')?.click())
+      await bp.waitForTimeout(300)
+      await bp.click('#file-view-toggle')
+      await bp.waitForTimeout(600)
+      await bp.click('#file-library-list .file-list-doc:first-child')
+      await bp.waitForTimeout(900)
+      await bp.click('#write .ProseMirror')
+      await bp.keyboard.press('Control+a')
+      await bp.waitForTimeout(250)
+      c.ok('文档列表：选中文字时格式条出现', await bp.evaluate(() => {
+        const b = document.querySelector('.inkmark-bubble-menu')
+        return !!b && !b.hidden && getComputedStyle(b).display !== 'none'
+      }))
+      await bp.click('#file-library-list .file-list-doc.active')
+      await bp.waitForTimeout(350)
+      c.ok('文档列表：点击列表项后格式条收起（不残留悬浮窗）', await bp.evaluate(() => {
+        const b = document.querySelector('.inkmark-bubble-menu')
+        return !b || b.hidden || getComputedStyle(b).display === 'none'
+      }))
+      c.ok('文档列表格式条回归无 pageerror', bubbleApp.realErrors().length === 0, bubbleApp.realErrors().join(' | ').slice(0, 200))
+    } finally {
+      await bubbleApp.close()
+    }
+
     // 启动恢复上次会话（偏好设置 → 通用 → 启动时）：一次并行读盘、只激活保存的那个标签，
     // 不能像以前逐个 openInTab 那样把每个文件都切一遍（页面连续闪几张文档）；窗口等恢复完再 show()
     const restoreApp = await openApp({

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-12-19T16:41:56Z",
-  "updated_at": "2026-12-25T13:57:02Z",
+  "updated_at": "2026-12-25T14:50:29Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -29,9 +29,9 @@
     },
     "AGENTS.md": {
       "role": "index",
-      "sha256": "9debdcfaace10f281dacd8fd3cbe467a32738ecd6cad1a9787872b411cf4d087",
-      "size": 106325,
-      "normalized_sha256": "9debdcfaace10f281dacd8fd3cbe467a32738ecd6cad1a9787872b411cf4d087"
+      "sha256": "5967d0943fa07cb003bb2c224007daa18c9fd68317657943444e26ea9f1881b8",
+      "size": 106866,
+      "normalized_sha256": "5967d0943fa07cb003bb2c224007daa18c9fd68317657943444e26ea9f1881b8"
     },
     "README.md": {
       "role": "index",
@@ -41,9 +41,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "92ef8036473b7f2dea7900da6c04be3c137dde2ed3060c0e75e167c126b33164",
-      "size": 64906,
-      "normalized_sha256": "92ef8036473b7f2dea7900da6c04be3c137dde2ed3060c0e75e167c126b33164"
+      "sha256": "9c5f8c8aafc756c119b183c88803b2c0c7d2a7eeb4818eb95617626e516f17a3",
+      "size": 65110,
+      "normalized_sha256": "9c5f8c8aafc756c119b183c88803b2c0c7d2a7eeb4818eb95617626e516f17a3"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -173,9 +173,9 @@
     },
     "scripts/ui-probe/checks.cjs": {
       "role": "index",
-      "sha256": "2df47514952c346fa2ef8698b2402e0da0ba7b382822d89756690f11ef577be5",
-      "size": 124784,
-      "normalized_sha256": "2df47514952c346fa2ef8698b2402e0da0ba7b382822d89756690f11ef577be5"
+      "sha256": "eeece129b19d3c9579a8fa9b84994903ae2a93f6cbbf5c66f153bcf1b4c89808",
+      "size": 126298,
+      "normalized_sha256": "eeece129b19d3c9579a8fa9b84994903ae2a93f6cbbf5c66f153bcf1b4c89808"
     },
     "scripts/ui-probe/demo.md": {
       "role": "index",
@@ -796,9 +796,9 @@
     },
     "src/editor/assistPlugins.ts": {
       "role": "index",
-      "sha256": "90b6877d692ebee64caef3273c17a4b6a4c6dfce5c8a4e202d6f994f1cbe1a1d",
-      "size": 20297,
-      "normalized_sha256": "90b6877d692ebee64caef3273c17a4b6a4c6dfce5c8a4e202d6f994f1cbe1a1d"
+      "sha256": "ba8cd3b8140b9818976623cb490ebc1f2bbdd1a58370c2e1e00700f1a0535623",
+      "size": 21777,
+      "normalized_sha256": "ba8cd3b8140b9818976623cb490ebc1f2bbdd1a58370c2e1e00700f1a0535623"
     },
     "src/editor/emojiShortcodes.ts": {
       "role": "index",

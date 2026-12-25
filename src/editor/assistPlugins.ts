@@ -428,6 +428,7 @@ export function bubbleMenuPlugin() {
     let panel: HTMLDivElement | null = null
     let currentView: EditorView | null = null
     let buttons: HTMLButtonElement[] = []
+    let dismissed = false
     const ensurePanel = (view: EditorView) => {
       if (panel) return panel
       panel = document.createElement('div')
@@ -469,6 +470,7 @@ export function bubbleMenuPlugin() {
       const enabled = getSettings().editor.bubbleMenu
       const show =
         enabled &&
+        !dismissed &&
         !sel.empty &&
         view.hasFocus() &&
         sel.$from.parent.type.name !== 'code_block'
@@ -497,19 +499,54 @@ export function bubbleMenuPlugin() {
       key: new PluginKey('inkmarkBubbleMenu'),
       view(view) {
         currentView = view
+        let lastSelection = view.state.selection
         const onScroll = () => {
           if (currentView) refresh(currentView)
         }
+        const hide = () => {
+          if (panel) panel.hidden = true
+        }
+        const onEditorBlur = () => {
+          dismissed = true
+          hide()
+        }
+        const onEditorFocus = () => {
+          dismissed = false
+          if (currentView) refresh(currentView)
+        }
+        const onEditorPointerDown = () => {
+          dismissed = false
+        }
+        const onOutsidePointerDown = (event: PointerEvent) => {
+          const target = event.target
+          if (!(target instanceof Node)) return
+          if (view.dom.contains(target)) return
+          if (panel && panel.contains(target)) return
+          dismissed = true
+          hide()
+        }
+        view.dom.addEventListener('blur', onEditorBlur)
+        view.dom.addEventListener('focus', onEditorFocus)
+        view.dom.addEventListener('pointerdown', onEditorPointerDown)
+        document.addEventListener('pointerdown', onOutsidePointerDown, true)
         window.addEventListener('scroll', onScroll, true)
         window.addEventListener('resize', onScroll)
         return {
           update(v) {
             currentView = v
+            if (!lastSelection.eq(v.state.selection)) {
+              lastSelection = v.state.selection
+              dismissed = false
+            }
             refresh(v)
           },
           destroy() {
             window.removeEventListener('scroll', onScroll, true)
             window.removeEventListener('resize', onScroll)
+            document.removeEventListener('pointerdown', onOutsidePointerDown, true)
+            view.dom.removeEventListener('blur', onEditorBlur)
+            view.dom.removeEventListener('focus', onEditorFocus)
+            view.dom.removeEventListener('pointerdown', onEditorPointerDown)
             panel?.remove()
             panel = null
             buttons = []
