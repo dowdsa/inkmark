@@ -932,6 +932,7 @@ export function PrefsPanel({
   const { t } = useI18n()
   const s = useSettings()
   const [cat, setCat] = useState<PrefCat>('general')
+  const activeLabel = PREFS_NAV.find(([id]) => id === cat)?.[1] ?? '通用'
   return (
     <div className="pref-panel">
       <aside className="pref-nav" role="tablist" aria-label={t('偏好设置分类')}>
@@ -960,13 +961,21 @@ export function PrefsPanel({
           {t('快捷键')}
         </button>
       </aside>
-      <div className="pref-content" role="tabpanel" aria-labelledby={`pref-nav-${cat}`}>
-        {cat === 'general' && <GeneralPane s={s} hasPath={hasPath} onOpenHistory={onOpenHistory} />}
-        {cat === 'editor' && <EditorPane s={s} />}
-        {cat === 'image' && <ImagePane s={s} />}
-        {cat === 'markdown' && <MarkdownPane s={s} />}
-        {cat === 'export' && <ExportPane s={s} themes={themes} />}
-        {cat === 'files' && <FilesPane s={s} />}
+      <div className="pref-main">
+        {/* 当前分类名：与弹窗右上角关闭按钮同一行、紧贴其左侧 */}
+        <div className="pref-head">
+          <span className="pref-cat-title" id="pref-cat-title">
+            {t(activeLabel, undefined, cat === 'files' ? 'Files' : undefined)}
+          </span>
+        </div>
+        <div className="pref-content" role="tabpanel" aria-labelledby={`pref-nav-${cat}`}>
+          {cat === 'general' && <GeneralPane s={s} hasPath={hasPath} onOpenHistory={onOpenHistory} />}
+          {cat === 'editor' && <EditorPane s={s} />}
+          {cat === 'image' && <ImagePane s={s} />}
+          {cat === 'markdown' && <MarkdownPane s={s} />}
+          {cat === 'export' && <ExportPane s={s} themes={themes} />}
+          {cat === 'files' && <FilesPane s={s} />}
+        </div>
       </div>
     </div>
   )
@@ -1121,6 +1130,7 @@ export function ShortcutsPanel() {
   const rows: [string, string][] = [
     ['Ctrl+O / Ctrl+S / Ctrl+Shift+S / Ctrl+N', t('打开 / 保存 / 另存为 / 新建')],
     ['Ctrl+/', t('切换源代码模式')],
+    ['Ctrl+Shift+M', t('切换分栏预览模式')],
     ['Ctrl+Shift+L', t('显示／隐藏侧边栏')],
     ['Ctrl+Shift+1 / 2 / 3', t('大纲 / 文件')],
     ['Ctrl+B / Ctrl+I', t('粗体 / 斜体')],

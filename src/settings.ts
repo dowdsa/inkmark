@@ -95,6 +95,7 @@ export interface AppSettings {
     sort: 'natural' | 'name' | 'mtime' | 'ctime'
     sortDir: 'asc' | 'desc'
     foldersFirst: boolean
+    view: 'tree' | 'list'
   }
 }
 
@@ -177,6 +178,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     sort: 'natural',
     sortDir: 'asc',
     foldersFirst: true,
+    view: 'tree',
   },
 }
 

@@ -56,6 +56,7 @@ const EN: Record<string, string> = {
   '文件列表': 'File List',
   '大纲': 'Outline',
   '源代码模式': 'Source Code Mode',
+  '分栏预览模式': 'Split Preview Mode',
   '显示／隐藏侧边栏': 'Show/Hide Sidebar',
   '专注模式': 'Focus Mode',
   '打字机模式': 'Typewriter Mode',
@@ -106,6 +107,8 @@ const EN: Record<string, string> = {
   // ── 标题栏 / 标签栏 ──
   '查找': 'Find',
   '查找（Ctrl+F）': 'Find (Ctrl+F)',
+  '关闭查找（Esc）': 'Close Find (Esc)',
+  '关闭查找': 'Close Find',
   '源代码模式（Ctrl+/）': 'Source Code Mode (Ctrl+/)',
   '最小化': 'Minimize',
   '最大化': 'Maximize',
@@ -113,6 +116,11 @@ const EN: Record<string, string> = {
 
   // ── 侧栏 ──
   '搜索当前文件夹': 'Search current folder',
+  '切换为文档列表': 'Switch to document list',
+  '切换为文件树': 'Switch to file tree',
+  '文档列表': 'Document list',
+  '结果不全：最多列出 5000 个文档': 'Results truncated: listing at most 5000 documents',
+
   '结果不全：最多扫描 500 个文件、返回 200 条命中': 'Results truncated: scanned at most 500 files, returned 200 matches',
   '加载中': 'Loading',
   '重命名': 'Rename',
@@ -405,6 +413,7 @@ const EN: Record<string, string> = {
   '版本 {version}': 'Version {version}',
   '打开 / 保存 / 另存为 / 新建': 'Open / Save / Save As / New',
   '切换源代码模式': 'Toggle source code mode',
+  '切换分栏预览模式': 'Toggle split preview mode',
   '大纲 / 文件': 'Outline / Files',
   '粗体 / 斜体': 'Bold / Italic',
   '一到六级标题 / 正文': 'Headings 1–6 / Paragraph',

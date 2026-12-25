@@ -1,9 +1,9 @@
-import { createContext, useContext, useRef, useState } from 'react'
+import { createContext, useContext, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Outline } from './Outline'
-import { basename, dirname, isSameOrInside, samePath } from './paths'
+import { basename, dirname, isSameOrInside, relativePath, samePath } from './paths'
 import { isImeComposing } from './ime.ts'
-import type { FileNode, SearchHit } from './ipc'
+import type { DocEntry, FileNode, SearchHit } from './ipc'
 import { useI18n } from './i18n'
 
 /**
@@ -61,6 +61,11 @@ interface SidebarProps {
   searchTruncated: boolean
   onSearch: (q: string) => void
   onOpenHit: (hit: SearchHit) => void
+  /** 文件 tab 视图：文件树 / 文档列表（扁平列出当前文件夹下所有 Markdown） */
+  viewMode: 'tree' | 'list'
+  onToggleView: () => void
+  documents: DocEntry[]
+  documentsBusy: boolean
 }
 
 function Tab({
@@ -247,6 +252,23 @@ const TreeCtx = createContext<TreeCtxValue>({
   setDragOver: () => {},
   dropInto: () => {},
 })
+/** 文档列表里的日期（参考图样式：中文「12月25日」，跨年带年份；英文 M/D/YYYY） */
+function formatDocDate(mtime: number | null | undefined, lang: 'zh' | 'en'): string {
+  if (!mtime) return ''
+  const d = new Date(mtime * 1000)
+  if (Number.isNaN(d.getTime())) return ''
+  const sameYear = d.getFullYear() === new Date().getFullYear()
+  if (lang === 'zh') {
+    const md = `${d.getMonth() + 1}月${d.getDate()}日`
+    return sameYear ? md : `${d.getFullYear()}年${md}`
+  }
+  try {
+    return d.toLocaleDateString('en-US', sameYear ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' })
+  } catch {
+    return d.toLocaleDateString()
+  }
+}
+
 const useTree = () => useContext(TreeCtx)
 
 export function Sidebar({
@@ -274,8 +296,12 @@ export function Sidebar({
   searchTruncated,
   onSearch,
   onOpenHit,
+  viewMode,
+  onToggleView,
+  documents,
+  documentsBusy,
 }: SidebarProps) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const resizing = useRef(false)
   // 右键菜单 / 重命名 / 删除确认
   const [ctxMenu, setCtxMenu] = useState<{ path: string; x: number; y: number } | null>(null)
@@ -318,6 +344,19 @@ export function Sidebar({
 
   const childrenOf = (parent: string): FileNode[] =>
     tree.filter((n) => !samePath(n.path, parent) && samePath(dirname(n.path), parent))
+
+  // 文档列表：只列文件（不显示文件夹/目录分组），按相对路径自然排序；标题用去扩展名的文件名
+  const docRows = useMemo(() => {
+    if (!folder) return []
+    return documents
+      .map((d) => ({
+        ...d,
+        title: basename(d.path).replace(/\.(md|markdown|mkd|txt)$/i, ''),
+        rel: relativePath(folder, d.path) ?? d.path,
+        dateLabel: formatDocDate(d.mtime, lang),
+      }))
+      .sort((a, b) => a.rel.localeCompare(b.rel, undefined, { numeric: true }))
+  }, [documents, folder, lang])
 
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault()
@@ -405,14 +444,39 @@ export function Sidebar({
                 </button>
               ) : (
                 <>
-                  <input
-                    id="file-library-search-input"
-                    className="form-control sidebar-file-search"
-                    placeholder={t('搜索当前文件夹')}
-                    spellCheck={false}
-                    value={searchQuery}
-                    onChange={(e) => onSearch(e.target.value)}
-                  />
+                  <div className="file-library-topbar">
+                    <input
+                      id="file-library-search-input"
+                      className="form-control sidebar-file-search"
+                      placeholder={t('搜索当前文件夹')}
+                      spellCheck={false}
+                      value={searchQuery}
+                      onChange={(e) => onSearch(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      id="file-view-toggle"
+                      className="file-view-toggle"
+                      title={viewMode === 'tree' ? t('切换为文档列表') : t('切换为文件树')}
+                      aria-label={viewMode === 'tree' ? t('切换为文档列表') : t('切换为文件树')}
+                      aria-pressed={viewMode === 'list'}
+                      onClick={onToggleView}
+                    >
+                      {viewMode === 'tree' ? (
+                        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" aria-hidden="true">
+                          <path d="M5.2 3.4h8.6M5.2 8h8.6M5.2 12.6h8.6" />
+                          <circle cx="2.3" cy="3.4" r=".9" fill="currentColor" stroke="none" />
+                          <circle cx="2.3" cy="8" r=".9" fill="currentColor" stroke="none" />
+                          <circle cx="2.3" cy="12.6" r=".9" fill="currentColor" stroke="none" />
+                        </svg>
+                      ) : (
+                        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M2 3.2h4.2l1.3 1.5h6.5v8H2V3.2z" />
+                          <path d="M2 6.4h12" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
                   {searchQuery.trim() ? (
                     <div id="file-library-search-result">
                       {searchHits.map((h, i) => (
@@ -432,6 +496,28 @@ export function Sidebar({
                         <div className="empty-file-placehoder">{t('结果不全：最多扫描 500 个文件、返回 200 条命中')}</div>
                       )}
                     </div>
+                  ) : viewMode === 'list' ? (
+                    documentsBusy && docRows.length === 0 ? (
+                      <div className="empty-file-placehoder">{t('加载中')}</div>
+                    ) : (
+                      <div id="file-library-list" className="file-library-list" role="listbox" aria-label={t('文档列表')}>
+                        {docRows.map((row) => (
+                          <button
+                            type="button"
+                            key={row.path}
+                            className={`file-list-doc${activePath != null && samePath(activePath, row.path) ? ' active' : ''}`}
+                            title={row.path}
+                            role="option"
+                            aria-selected={activePath != null && samePath(activePath, row.path)}
+                            onClick={() => onOpenFile(row.path)}
+                          >
+                            <span className="file-list-doc-title">{row.title}</span>
+                            {row.excerpt && <span className="file-list-doc-excerpt">{row.excerpt}</span>}
+                            {row.dateLabel && <span className="file-list-doc-date">{row.dateLabel}</span>}
+                          </button>
+                        ))}
+                      </div>
+                    )
                   ) : busy ? (
                     <div className="empty-file-placehoder">{t('加载中')}</div>
                   ) : (

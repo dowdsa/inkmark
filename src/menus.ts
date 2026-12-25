@@ -32,6 +32,7 @@ export interface MenuCheckState {
   sidebarVisible: boolean
   sidebarTab: 'files' | 'outline'
   sourceMode: boolean
+  splitMode: boolean
   focusMode: boolean
   typewriterMode: boolean
   recentFiles: string[]
@@ -171,6 +172,7 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
         ),
         sep,
         item('toggle-source', t('源代码模式'), 'Ctrl+/', false, s.sourceMode),
+        item('toggle-split', t('分栏预览模式'), 'Ctrl+Shift+M', false, s.splitMode),
         sep,
         item('focus-mode', t('专注模式'), 'F8', false, s.focusMode),
         item('typewriter-mode', t('打字机模式'), 'F9', false, s.typewriterMode),

@@ -46,8 +46,8 @@ export function Outline({ content, onJump }: OutlineProps) {
             key={index}
             role="button"
             tabIndex={0}
-            className="outline-item"
-            style={{ paddingLeft: (heading.level - 1) * 14 + 8 }}
+            className={`outline-item outline-level-${heading.level}`}
+            style={{ paddingLeft: (heading.level - 1) * 12 + 8 }}
             onClick={() => onJump(index)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {

@@ -157,7 +157,8 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
   - `data-tauri-drag-region` 交给 Tauri 注入的 drag.js 处理拖拽/双击最大化（bare 属性只认直接点中的元素，所以按钮天然不拖）；窗口关闭按钮必须先走 `requestClose`（freshMarkdown + 未保存确认）
 - **底色统一**：除正文卡片外，导航栏/标签栏/侧栏/画布全部用 `--canvas-bg`（浅色 `#e7ecf4`；深色 `#0c1118`；主题里 `--side-bar-bg-color`、`--titlebar-bg` 与 `--canvas-bg` 同值；
   只有 `#write` 卡片与它底部的 `.ty-footer` 是 `--card-bg` 白/深色卡片色）
-- **悬浮卡片 + 卡片底部状态栏**：`.typora-content` 是 flex 列（`top: --chrome-h; bottom: 0; overflow: hidden; padding: 2px var(--canvas-right-gap) 12px var(--canvas-pad-x)`；
+- **无侧栏时画布左右间隙对称**：`.typora-content` 的 `padding-left` 用 `var(--canvas-right-gap)`（与右缝相同；侧栏展开时 `.sidebar-open .typora-content { padding-left: 0 }` 贴侧栏）。探针有左右缝相等断言。
+- **悬浮卡片 + 卡片底部状态栏**：`.typora-content` 是 flex 列（`top: --chrome-h; bottom: 0; overflow: hidden; padding: 2px var(--canvas-right-gap) 12px var(--canvas-right-gap)`；
   侧栏展开时 `padding-left: 0` → 卡片贴侧栏；`--canvas-right-gap: 10px` 是 `--canvas-pad-x`(14px) 的一半 → **右侧间隙减半**；底部 12px 画布缝；
   **padding-top 2px → 卡片顶边(78px)与侧栏「搜索当前文件夹」输入框顶边齐平**（76+2））
   - **卡片分两层（2026-12-24 五次调整）**：`#write`（`.typora-content #write`）是外壳 —— 圆角 + `overflow: hidden` + 不滚动；
@@ -166,11 +167,40 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     源码模式同构：`.source-editor`（外壳，overflow hidden）> `.source-scroll`（滚动，cm-editor 在内）。
     打字机插件 scroller 是 `closest('.write-scroll')`；探针断言 `#write` overflow hidden + `.write-scroll` overflowY auto + marginTop ≥ radius；
     卡片铺满画布、行宽靠 `.write-scroll` 的左右内边距把正文夹在 ~900px；`max-width: none` 压过主题预览 iframe 的 860px
+  - **查找/替换面板（2026-12-25 重做）**：`#md-searchpanel` 改为**右上悬浮卡片**（`top: --chrome-h + 10px`、`right: 20px`、宽 `min(560px, ...)`、卡片底色/圆角/阴影，同参考界面风格），
+    不再把 `.typora-content` 往下推（删了 `.on-search-panel-open .typora-content{top:...}` 那两条偏移）；查找/替换两行（行高 30、gap 6、标签列 auto）、
+    选项按钮（Aa/全字/.*）和跳转/关闭按钮（↑/↓/✕）各自成组 `.search-panel-options/.search-panel-nav`（带左侧分隔线）；
+    顶部搜索图标 `#tb-search` 支持再点一次关闭（`searchOpen` 传给 `Titlebar`，开时为 `.tb-btn.on` + `aria-pressed`，点击走 `onMenu('close-find')`；
+    `close-find` 是内部按钮动作不是原生菜单 id）。探针断言面板位置/圆角/不推正文/按钮都在面板内且不重叠/再点关闭。
   - `.ty-footer` 不再是 fixed：在 `.typora-content` flex 列里紧跟 `#write` 下方（`flex: 0 0 var(--statusbar-h)`、`position: relative`），同卡片底色/左右边框/下圆角/阴影、无上边框 → 和卡片是同一张悬浮白卡片的底部一条；
     左 = 侧栏开关 + 文件目录，右 = N 词 / LF-CRLF / 字符集 / ⚙ 齿轮（偏好设置）；**已去掉「已保存/未保存」和「约 N 分钟读完」**；弹出菜单在 `.ty-footer` 内绝对定位（相对 footer）
+- **启动恢复标签的“未修改却被判脏”修复（2026-12-25）**：恢复会话时读入的原始磁盘文本（可能含 setext 标题等 Milkdown 序列化会规范化的写法）
+  在切到非当前标签时不能直接当已序列化基线 —— `StashEntry.needsNormalize` 标记恢复条目，`switchTabRaw` 首次切入时设 `expectBaselineRef = stash.content`，
+  `handleEditorReady` 在「内容仍是加载原文 / 仅被挂载期规范化 onChange 改成同一份序列化结果」时把基线换成序列化文本（有真实用户输入则保留脏）；
+  否则恢复后切标签再关窗会误弹「是否保存对文件的修改？」。探针新增回归断言（恢复含 setext 的标签后切过去关窗不弹确认）。
+- **分栏预览模式（视图 → 分栏预览模式，2026-12-25）**：快捷键 **Ctrl+Shift+M**（原生菜单加速键 `CmdOrCtrl+Shift+M`、前端 keydown、快捷键面板、自绘菜单提示、探针全同步）；`Mode = 'wysiwyg' | 'source' | 'split'`（`src/App.tsx`）。
+  split 时 `.split-view` 并排渲染左侧 `SourceEditor`（真编辑，`sourceRef`）+ 右侧只读 `MarkdownEditor`
+  （`readOnly` + `previewSource={content}`：内部用 `parserCtx` 把 content 解析后 `replaceWith` 换文档，
+  不挂编辑辅助插件、不触发 onChange/序列化、`editorViewOptionsCtx.editable` 从一开始就是 false）。
+  `freshMarkdown`/搜索/光标/大纲/编辑命令在 split 下都走 `sourceRef`（判断用 `mode !== 'wysiwyg'`）；
+  进入 wysiwyg/split 时 `editorKey++` 重挂 Milkdown；状态栏在 split 下是独立圆角条（`.mode-split .ty-footer`）；
+  菜单项 id `toggle-split` 三处同步（`menu.rs`/`menus.ts`/`App onMenu`），`MenuSync` 多一个 `split_mode`/`splitMode` 勾选位。
+  注意：canEdit 仍按 `mode === 'wysiwyg'`（编辑/格式/导出菜单在源码与分栏预览下同源禁用，段落/格式命令在源码编辑器里不适用）。
+- **侧栏大纲排版（2026-12-25）**：与文件树同档字号 —— `.outline-item` 13px / 行高 22px / `padding: 3px 8px` / 圆角 7px / 条目间距 1px；
+  `.outline-level-1/2` 用正文色 + 500 加粗，更深层级辅助色；层级缩进 12px（`Outline.tsx` 加 `outline-level-N` 类，原 14px 字号 14.5px + 缩进 14px 偏大）；折叠箭头 20px/图标 13px。探针有断言。
+- **查找/替换面板嵌在卡片顶部（2026-12-25 再改）**：`SearchPanel` 从 App 顶层移进 `.typora-content` 作为 flex 首项（卡片 Header 条，不再是右上 absolute 悬浮层）：
+  `#md-searchpanel` 相对定位、宽 100%、白卡底色 + 上圆角 + 底部细分隔线，占满正文卡片宽度；搜索开着时 `#write` / `.source-editor` 去上圆角与上边框拼成同一张卡片，
+  正文自然下移不重叠（`.on-search-panel-open:not(.mode-split)` 控制；分栏模式下搜索条是独立圆角条 + margin-bottom 8px）。查找/替换两行布局满宽拉伸，输入框 flex 占余宽；
+  ≤760px 隐藏左侧「查找/替换」标签列、按钮收紧。顶部搜索图标再点一次关闭（按钮高亮 `.tb-btn.on`）。探针断言已改为「与卡片同宽同底色、上圆角拼卡、正文下移、关闭恢复圆角」。
+- **文件栏视图切换（2026-12-25）**：文件 tab 顶部 `.file-library-topbar`（sticky）里搜索框右侧 `#file-view-toggle` 在**文件树 ↔ 文档列表**间切换（`settings.files.view: 'tree' | 'list'`，默认 tree，持久化）。
+  文档列表 `#file-library-list` / `.file-list-doc`：App 在 view=list 时调新 Rust 命令 `list_documents(root)`（复用 `list_markdown_files` 遍历，返回 `{path, excerpt, mtime}`；摘要 `markdown_excerpt` 只读前 2KB、去 front matter/标记/链接语法、截 ~110 字）递归列出全部 Markdown，**只显示文件、不显示文件夹/目录分组或目录名**，按相对路径自然排序。
+  样式照用户参考图 `D:\tmp\PixPin_2026-12-25_16-52-35.png`：**宽卡片条目**（标题=去扩展名文件名 13.5px 粗体、摘要最多两行 12px、日期 11px 中文「12月25日」/英文 `Dec 25`），选中项左侧 3px 蓝色竖条 + 浅蓝渐变底（`.file-list-doc.active::before` / `linear-gradient`）；点击 `openInTab`；重命名/移动/删除后 `docsReload` 刷新列表。
+  `#file-library-search-input` 从直接 sticky 改为包在 `.file-library-topbar` 内（顶边仍与正文卡片齐平）。
+  `QuickOpen` 路径模糊匹配改用相对 root 的路径（原来用绝对路径，父目录名字符会让一堆文件误命中）。
 - 侧栏：默认宽 248px（原 270），「文件/大纲」tab 两个**等分侧栏宽度**（`flex: 1 1 0`，随拖宽伸缩，太窄省略号）、选中白底胶囊；
   文件树选中行是蓝色胶囊（`--active-file-bg-color/--active-file-text-color`）、搜索框带放大镜图标
-- **偏好设置（2026-12-24 复刻 Inkora 0.3.1 除「外观」外的全部功能）**：
+- **偏好设置（2026-12-24 复刻 Inkora 0.3.1 除「外观」外的全部功能）**：当前分类名 `#pref-cat-title` 放在右侧 `.pref-head`（高 52、`padding: 0 50px 0 28px`、**左对齐靠右侧内容区左边框**），与弹窗右上角关闭按钮同一行（同一高度行，名字在行左端）；滚动区在 header 下面；切分类即时更新，英文跟随 i18n。
+
   - 结构：左分类导航 `通用 / 编辑器 / 图像 / Markdown / 导出 / 文件` + 底部「快捷键」入口（弹窗 `.panel-modal-prefs` 860×min(560px,86vh)，只右侧 `.pref-content` 滚动）。
     数据在 `src/settings.ts`（`inkmark.settings.v1`，结构镜像 Inkora 的 settings.json：general/editor/image/markdown/export/files），
     首次运行从旧版分散键（`inkmark.spellcheck` / `inkmark.codeIndent` / `inkmark.syntax.*` 等）迁移。组件用 `useSettings()` 订阅，非 React 模块用 `getSettings()`。

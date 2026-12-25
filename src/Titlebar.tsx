@@ -33,6 +33,8 @@ interface TitlebarProps {
   onClose: (id: number) => void
   onNew: () => void
   sourceMode: boolean
+  /** 查找面板是否打开：顶部搜索按钮再点一次就关掉 */
+  searchOpen: boolean
   /** 下拉菜单的状态（勾选 / 禁用 / 主题列表 / 最近文件） */
   menuState: MenuCheckState
   /** 菜单动作（复用 App 的 onMenu：'find' / 'toggle-source' / 'save' …） */
@@ -59,12 +61,14 @@ function MenuList({
   setOpenSub,
   onPick,
   pathPrefix,
+  rootPath,
 }: {
   items: MenuEntry[]
   openSub: string | null
   setOpenSub: (key: string | null) => void
   onPick: (id: string) => void
   pathPrefix: string
+  rootPath: string
 }) {
   return (
     <ul className="menu-list" role="none">
@@ -72,7 +76,7 @@ function MenuList({
         const path = `${pathPrefix}/${i}`
         if (it.kind === 'sep') return <li key={path} className="menu-sep" role="separator" />
         if (it.kind === 'submenu') {
-          const open = openSub === path
+          const open = openSub === path || (openSub?.startsWith(path + '/') ?? false)
           return (
             <li
               key={path}
@@ -101,6 +105,7 @@ function MenuList({
                     setOpenSub={setOpenSub}
                     onPick={onPick}
                     pathPrefix={path}
+                    rootPath={rootPath}
                   />
                 </div>
               )}
@@ -115,7 +120,12 @@ function MenuList({
               role={it.checked !== undefined ? 'menuitemcheckbox' : 'menuitem'}
               aria-checked={it.checked}
               disabled={it.disabled}
-              onMouseEnter={() => setOpenSub(null)}
+              onMouseEnter={() => {
+                // 只在鼠标进入「本级」普通条目时关本级子菜单；进入已展开子面板里的条目必须保持它开着
+                if (openSub && openSub.startsWith(pathPrefix + '/')) {
+                  setOpenSub(pathPrefix === rootPath ? null : pathPrefix)
+                }
+              }}
               onClick={() => {
                 if (!it.disabled && it.id) onPick(it.id)
               }}
@@ -140,6 +150,7 @@ export function Titlebar({
   onClose,
   onNew,
   sourceMode,
+  searchOpen,
   menuState,
   onMenu,
   onRequestClose,
@@ -245,11 +256,12 @@ export function Titlebar({
         <div className="nav-right" data-tauri-drag-region>
           <button
             type="button"
-            className="tb-btn"
+            className={`tb-btn ${searchOpen ? 'on' : ''}`}
             id="tb-search"
-            title={t('查找（Ctrl+F）')}
-            aria-label={t('查找')}
-            onClick={() => onMenu('find')}
+            title={searchOpen ? t('关闭查找（Esc）') : t('查找（Ctrl+F）')}
+            aria-label={searchOpen ? t('关闭查找') : t('查找')}
+            aria-pressed={searchOpen}
+            onClick={() => onMenu(searchOpen ? 'close-find' : 'find')}
           >
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
               <circle cx="7" cy="7" r="4.4" />
@@ -372,6 +384,7 @@ export function Titlebar({
               setOpenSub={setOpenSub}
               onPick={pickMenu}
               pathPrefix={openNav}
+              rootPath={openNav}
             />
           </div>
         </>

@@ -26,12 +26,23 @@ function stubScript(opts = {}) {
   const prefs = JSON.stringify(opts.prefs ?? {})
   const demo = JSON.stringify(opts.docText ?? demoDoc())
   const recent = JSON.stringify(opts.recentFiles ?? ['/tmp/demo.md'])
+  const files = JSON.stringify(opts.files ?? {})
   const hits = JSON.stringify(opts.searchHits ?? [])
   return `
 window.__cbs = {}; window.__evt = {}; window.__evtId = {}; window.__evtN = 0; window.__cbN = 0;
 { const prefs = ${prefs}; for (const k of Object.keys(prefs)) localStorage.setItem(k, prefs[k]); }
 window.__calls = []; window.__printed = 0;
-window.__files = {};   // 写过的文件：read_file 优先读它（让「写完再打开」的流程可验）
+// 记录标签栏当前激活文件的变化（启动恢复时用来断言没有逐个文件切换造成闪烁）
+window.__activeLog = [];
+document.addEventListener('DOMContentLoaded', () => {
+  let last = null;
+  setInterval(() => {
+    const el = document.querySelector('.tab-item.active .tab-item-title');
+    const cur = el ? (el.textContent || '').replace(' ●', '') : null;
+    if (cur !== last) { last = cur; window.__activeLog.push(cur); }
+  }, 25);
+});
+window.__files = ${files};   // 预置/写过的文件：read_file 优先读它（让「写完再打开」的流程可验）
 window.print = () => { window.__printed++ };
 window.__TAURI_INTERNALS__ = {
   metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
@@ -101,7 +112,13 @@ window.__TAURI_INTERNALS__ = {
       { id: 'user:demo-theme', label: 'DemoTheme', css: '#write { color: #123456; }' },
     ];
     if (cmd === 'search_in_folder') return { hits: ${hits}, truncated: false };
-    if (cmd === 'list_markdown_files') return { files: ['/tmp/demo.md', '/tmp/notes/todo.md', '/tmp/notes/journal.md', '/tmp/readme.txt'], truncated: false };
+    if (cmd === 'list_markdown_files') return { files: ['/tmp/folder/demo.md', '/tmp/folder/todo.md', '/tmp/folder/notes/journal.md', '/tmp/folder/notes/readme.txt'], truncated: false };
+    if (cmd === 'list_documents') return [
+      { path: '/tmp/folder/demo.md', excerpt: '这是一个用来对照 Typora 排版的中文段落。', mtime: Math.floor(Date.now() / 1000) - 86400 },
+      { path: '/tmp/folder/notes/journal.md', excerpt: '今天的想法记录：把列表做成宽卡片。', mtime: Math.floor(Date.now() / 1000) - 3 * 86400 },
+      { path: '/tmp/folder/notes/readme.txt', excerpt: '', mtime: null },
+      { path: '/tmp/folder/todo.md', excerpt: '待办事项：检查搜索结果与滚动条。', mtime: Math.floor(Date.now() / 1000) - 9 * 86400 },
+    ];
     if (cmd === 'copy_image') return 'assets/img.png';
     if (cmd === 'upload_image') return window.__uploadUrl ?? 'https://cdn.example.com/uploaded.png';
     if (cmd === 'save_history_version') {
@@ -140,13 +157,14 @@ async function openApp({
   viewport = { width: 1200, height: 800 },
   docText, // 可选：换成自定义文档（性能基线用大文档）
   prefs,   // 可选：预置 localStorage（偏好开关）
+  files,   // 可选：预置 window.__files（模拟磁盘上已有的文件）
   locale = 'zh-CN', // 默认按中文环境启动（语言设置默认跟随系统）
 } = {}) {
   const browser = await chromium.launch()
   const page = await browser.newPage({ viewport, locale })
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e.message).slice(0, 200)))
-  await page.addInitScript(stubScript({ docText, prefs }))
+  await page.addInitScript(stubScript({ docText, prefs, files }))
   await page.goto(url, { waitUntil: 'networkidle' })
   await page.waitForTimeout(700)
 

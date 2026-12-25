@@ -8,7 +8,7 @@ import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
 import type { SourceEditorHandle } from './editor/SourceEditor'
 import { EDITOR_KEYS, eventKey } from './shortcuts'
 import { AboutPanel, HistoryPanel, PrefsPanel, ShortcutsPanel } from './panels'
-import { useSettings, getSettings } from './settings'
+import { useSettings, getSettings, updateSettings } from './settings'
 import { useI18n, resolveLang, applyDocumentLang, localizeError } from './i18n'
 import { setMenuLanguage } from './ipc'
 import { addHtmlOutline } from './exportOutline'
@@ -41,6 +41,7 @@ import {
   samePath,
 } from './paths'
 import { isImeComposing } from './ime.ts'
+import type { DocEntry } from './ipc'
 import { pendingImageName, remapPendingImagePaths } from './imagePaths.ts'
 import {
   clearSnapshot,
@@ -49,6 +50,7 @@ import {
   pdfExportNativeSupported,
   getRecentFiles,
   listMarkdownFiles,
+  listDocuments,
   renamePath,
   deletePath,
   HTML_FILTERS,
@@ -218,6 +220,8 @@ interface StashEntry {
   savedLineEnding: LineEnding
   encoding: TextEncoding
   savedEncoding: TextEncoding
+  /** 启动恢复时从磁盘原样读入、还没过 Milkdown 解析规范化：首次切入要做基线换基 */
+  needsNormalize?: boolean
 }
 
 interface DocState {
@@ -225,7 +229,7 @@ interface DocState {
   savedContent: string
 }
 
-type Mode = 'wysiwyg' | 'source'
+type Mode = 'wysiwyg' | 'source' | 'split'
 
 export default function App() {
   const [doc, setDoc] = useState<DocState>({ path: null, savedContent: '' })
@@ -328,6 +332,10 @@ export default function App() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [treeBusy, setTreeBusy] = useState(false)
   const [loadedDirs, setLoadedDirs] = useState<string[]>([])
+  // 文档列表视图（文件 tab 切到列表）：当前文件夹下所有 Markdown 的扁平列表
+  const [docFiles, setDocFiles] = useState<DocEntry[]>([])
+  const [docFilesBusy, setDocFilesBusy] = useState(false)
+  const [docsReload, setDocsReload] = useState(0)
   // 当前打开的文件树的根目录；与「当前文档所在目录」不是一回事
   const folderRef = useRef<string | null>(null)
   const loadedDirsRef = useRef<string[]>([])
@@ -355,6 +363,7 @@ export default function App() {
   const mtimeRef = useRef<number | null>(null)
   const sourceRef = useRef<SourceEditorHandle>(null)
   const wysiwygRef = useRef<MarkdownEditorHandle>(null)
+  const previewRef = useRef<MarkdownEditorHandle>(null) // 分栏预览模式的只读预览编辑器
   // 切换模式时传给新编辑器恢复光标（markdown 偏移）
   const caretRef = useRef<number | null>(null)
   // 未保存文档粘贴的图片：先存内存，首次保存时落到 doc目录/assets/
@@ -438,7 +447,7 @@ export default function App() {
   const applyPendingHit = useCallback(() => {
     const hit = pendingHitRef.current
     if (!hit || !editorReadyRef.current) return
-    if (modeRef.current === 'source') {
+    if (modeRef.current !== 'wysiwyg') {
       if (!sourceRef.current) return
       pendingHitRef.current = null
       sourceRef.current.jumpToLine(hit.line)
@@ -470,7 +479,10 @@ export default function App() {
     const expected = expectBaselineRef.current
     if (expected != null) {
       expectBaselineRef.current = null
-      if (contentRef.current === expected) {
+      // 解析/序列化会规范化文本（setext 标题 → ATX、列表符号、表格对齐等）：
+      // 内容仍是加载时的原文，或只被挂载期的规范化 onChange 改成了同一份序列化结果时，
+      // 都把已保存基线换到序列化后的文本；否则说明已有用户输入，保留脏状态。
+      if (contentRef.current === expected || contentRef.current === markdown) {
         contentRef.current = markdown
         savedRef.current = markdown
         setDoc((d) => ({ ...d, savedContent: markdown }))
@@ -525,12 +537,25 @@ export default function App() {
    * 可能落后最后几百毫秒的打字。保存是数据安全路径，宁可多花一次全量序列化。
    */
   const freshMarkdown = useCallback(async (): Promise<string> => {
+    const before = contentRef.current
+    // 调用前 App 状态是否认为「干净」（内容箭头/行尾/编码都与已保存基线一致）
+    const stateClean =
+      before === savedRef.current &&
+      lineEndingRef.current === savedLineEndingRef.current &&
+      encodingRef.current === savedEncodingRef.current
     const md =
-      mode === 'source'
+      mode !== 'wysiwyg'
         ? sourceRef.current?.getMarkdown()
         : await wysiwygRef.current?.getMarkdown()
     // 序列化失败会直接抛错（由调用方展示错误），不再拿滞后的 contentRef 冒充最新内容。
     const out = md ?? contentRef.current
+    // 干净文档的「规范化差异」不能算修改：解析/序列化会把 setext 标题→ATX、列表符号等
+    // 规范化（handleEditorReady 没来得及换基、或换基条件没命中时），如果状态本来就干净，
+    // 就把已保存基线顺手对齐到序列化结果，避免关窗误弹「是否保存修改」。
+    if (stateClean && out !== savedRef.current) {
+      savedRef.current = out
+      setDoc((d) => ({ ...d, savedContent: out }))
+    }
     // flush：序列化是去抖的，content/contentRef 可能落后最后几百毫秒的输入。
     // 凡是等不了去抖的路径（保存/关窗/未保存守卫/切模式/外部变更检查）都先过这里，
     // 顺手把 content 状态也补上，免得后面接着渲染的编辑器拿到旧初值
@@ -656,6 +681,35 @@ export default function App() {
     loadedDirsRef.current = []
     void loadTree(dir)
   }, [settings.files.filter, settings.files.glob, settings.files.showHidden, settings.files.foldersFirst, settings.files.sort, settings.files.sortDir, loadTree])
+
+  // 文档列表视图：文件夹/过滤设置变化或手动刷新时递归列出全部 Markdown
+  useEffect(() => {
+    if (settings.files.view !== 'list' || !folder) {
+      setDocFiles([])
+      setDocFilesBusy(false)
+      return
+    }
+    let cancelled = false
+    setDocFilesBusy(true)
+    void listDocuments(folder)
+      .then((res) => {
+        if (cancelled) return
+        setDocFiles(Array.isArray(res) ? res : [])
+      })
+      .catch(() => {
+        if (!cancelled) setDocFiles([])
+      })
+      .finally(() => {
+        if (!cancelled) setDocFilesBusy(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [folder, settings.files.view, settings.files.filter, settings.files.glob, settings.files.showHidden, docsReload])
+
+  const toggleFilesView = useCallback(() => {
+    updateSettings({ files: { view: getSettings().files.view === 'list' ? 'tree' : 'list' } })
+  }, [])
 
   /** 在已打开的文件树里展开并加载到指定文件的各级父目录（文件树根目录不变） */
   const revealInTree = useCallback(
@@ -867,6 +921,7 @@ export default function App() {
         throw e // 抛回给 Sidebar：留住编辑态让用户换个名
       }
       await loadTree(dirname(oldPath))
+      setDocsReload((v) => v + 1)
     },
     [loadTree, showError, remapOpenPath],
   )
@@ -884,6 +939,7 @@ export default function App() {
       }
       await loadTree(dirname(path))
       if (!samePath(dirname(path), targetDir)) await loadTree(targetDir)
+      setDocsReload((v) => v + 1)
     },
     [loadTree, showError, remapOpenPath],
   )
@@ -898,6 +954,7 @@ export default function App() {
         throw e
       }
       await loadTree(dirname(path))
+      setDocsReload((v) => v + 1)
     },
     [loadTree, showError],
   )
@@ -976,7 +1033,7 @@ export default function App() {
 
   /** 当前光标位置（切 tab 时收起来，切回来恢复） */
   const currentCaret = (): number | null =>
-    mode === 'source'
+    mode !== 'wysiwyg'
       ? sourceRef.current?.caretOffset() ?? null
       : wysiwygRef.current?.caretOffset(contentRef.current) ?? null
 
@@ -1059,9 +1116,10 @@ export default function App() {
       setEncodingState(stash.encoding)
       setSavedEncoding(stash.savedEncoding)
       setContent(stash.content)
-      // stash 内容已经是序列化文本，切回来不需要换基；否则 handleEditorReady 会把
-      // savedContent 改成当前内容，未保存改动被误标为干净、快照也不会写
-      expectBaselineRef.current = null
+      // 普通 stash 内容已经是序列化文本，切回来不需要换基（否则会把未保存改动误标干净）；
+      // 但启动恢复的原始磁盘文本（needsNormalize）还没过解析规范化，首次切入必须换基，
+      // 否则 MD 源码写法与序列化结果不同会被当成「有修改」弹保存确认
+      expectBaselineRef.current = stash.needsNormalize ? stash.content : null
       setDoc({ path: stash.path, savedContent: stash.savedContent })
       setSelText('')
       setEditorKey((v) => v + 1)
@@ -1170,6 +1228,7 @@ export default function App() {
       sidebarVisible,
       sidebarTab,
       sourceMode: mode === 'source',
+      splitMode: mode === 'split',
       focusMode,
       typewriterMode,
       recentFiles: settings.general.saveRecent ? recentFiles : [],
@@ -1178,6 +1237,8 @@ export default function App() {
 
   // ── 启动行为 & 会话（偏好设置 → 通用 → 启动时）──
   const sessionReadyRef = useRef(false)
+  // 启动动画/恢复完成前先不 show 窗口（等会话文件读好再显示，避免先闪空白卡片再换内容）
+  const [bootDone, setBootDone] = useState(() => getSettings().general.onLaunch === 'new')
   // 把「打开的文件 + 当前文件 + 文件夹」记进 localStorage；启动时按设置恢复
   useEffect(() => {
     if (!sessionReadyRef.current) return
@@ -1195,17 +1256,22 @@ export default function App() {
     const g = getSettings().general
     if (g.onLaunch === 'new') {
       sessionReadyRef.current = true
+      setBootDone(true)
       return
     }
-    // 等首屏渲染与快照检查跑完再做恢复（有崩溃快照要恢复时让用户先决定，不和恢复会话撞车）
-    setTimeout(() => {
-      void (async () => {
+    void (async () => {
         try {
           if (recoveredRef.current) return
           if (g.onLaunch === 'folder') {
             if (g.launchFolder) await loadFolder(g.launchFolder)
             return
           }
+          // 先等崩溃快照检查结果：有未保存草稿时让恢复弹窗先接管，不和恢复会话撞车
+          if (g.recoverDrafts) {
+            const snap = await readSnapshot().catch(() => null)
+            if (snap && ((snap.tabs?.length ?? 0) > 0 || snap.content)) return
+          }
+          if (recoveredRef.current) return
           let sess: { tabs?: string[]; active?: string; folder?: string } | null = null
           try {
             sess = JSON.parse(localStorage.getItem(SESSION_KEY) ?? 'null')
@@ -1213,26 +1279,105 @@ export default function App() {
             sess = null
           }
           if (!sess) return
+          const paths = [...new Set((sess.tabs ?? []).filter(Boolean))]
+          if (!paths.length) return
           if (sess.folder) await loadFolder(sess.folder).catch(() => {})
-          for (const p of (sess.tabs ?? []).filter(Boolean)) {
-            await openInTab(p).catch(() => {})
-          }
-          if (sess.active) {
-            const tab = tabsRef.current.find((tb) => tb.path && samePath(tb.path, sess!.active!))
-            if (tab && tab.id !== activeIdRef.current) await switchTab(tab.id)
+          // 一次并行读完所有标签文件，直接一次性建好 tabs/stash 并以保存的当前标签为 live 文档：
+          // 不能逐个 openInTab（每个都会切一次当前文档并重挂编辑器 → 启动时页面连续闪几张文档）
+          const loaded = await Promise.all(
+            paths.map(async (p) => {
+              try {
+                const r = await readFile(p)
+                const text = normalizeLineEndings(r.content)
+                return {
+                  path: p,
+                  text,
+                  ending: detectLineEnding(r.content),
+                  encoding: normalizeEncoding(r.encoding),
+                  mtime: r.mtime,
+                }
+              } catch {
+                return null // 文件已被删/移走：跳过，其余照常恢复
+              }
+            }),
+          )
+          const files = loaded.filter((f): f is NonNullable<typeof f> => f != null)
+          if (!files.length) return
+          const activeIdx = Math.max(
+            0,
+            sess.active ? files.findIndex((f) => samePath(f.path, sess.active!)) : 0,
+          )
+          const nextStash = new Map<number, StashEntry>()
+          files.forEach((f, i) => {
+            if (i === activeIdx) return
+            nextStash.set(i, {
+              path: f.path,
+              content: f.text,
+              savedContent: f.text,
+              mtime: f.mtime,
+              caret: null,
+              images: [],
+              lineEnding: f.ending,
+              savedLineEnding: f.ending,
+              encoding: f.encoding,
+              savedEncoding: f.encoding,
+              needsNormalize: true,
+            })
+          })
+          stashRef.current = nextStash
+          nextTabIdRef.current = files.length
+          activeIdRef.current = activeIdx
+          setActiveId(activeIdx)
+          setTabs(files.map((f, i) => ({ id: i, path: f.path, dirty: false })))
+          const active = files[activeIdx]
+          pendingImages.current = []
+          caretRef.current = null
+          mtimeRef.current = active.mtime
+          contentRef.current = active.text
+          savedRef.current = active.text
+          pathRef.current = active.path
+          lineEndingRef.current = active.ending
+          savedLineEndingRef.current = active.ending
+          setLineEndingState(active.ending)
+          setSavedLineEnding(active.ending)
+          encodingRef.current = active.encoding
+          savedEncodingRef.current = active.encoding
+          setEncodingState(active.encoding)
+          setSavedEncoding(active.encoding)
+          setContent(active.text)
+          expectBaselineRef.current = active.text
+          setDoc({ path: active.path, savedContent: active.text })
+          setMode('wysiwyg')
+          setEditorKey((v) => v + 1)
+          rewatch(active.path)
+          const root = folderRef.current
+          if (root && isSameOrInside(active.path, root)) {
+            for (const f of files) {
+              if (isSameOrInside(f.path, root)) await revealInTree(f.path, root)
+            }
+          } else {
+            // 没恢复文件夹（或当前文件不在那个文件夹里）：同 loadDoc，以当前文件父目录建树
+            const dir = dirname(active.path)
+            folderRef.current = dir
+            setFolder(dir)
+            setTree([])
+            setExpanded(new Set())
+            setLoadedDirs([])
+            loadedDirsRef.current = []
+            void loadTree(dir)
           }
         } finally {
           sessionReadyRef.current = true
+          setBootDone(true)
         }
       })()
-    }, 450)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── 查找 / 替换 ──
   /** 让当前编辑器重算匹配；WYSIWYG 不需要替换文本参数，源码模式（CodeMirror）需要 */
   const applySearch = useCallback(() => {
     const n =
-      mode === 'source'
+      mode !== 'wysiwyg'
         ? (sourceRef.current?.setSearch(searchOpts, replacement) ?? 0)
         : (wysiwygRef.current?.setSearch(searchOpts) ?? 0)
     setMatchCount(n)
@@ -1250,19 +1395,19 @@ export default function App() {
     (backwards: boolean) => {
       if (!matchCount) return
       setMatchIndex((i) => (backwards ? (i - 1 + matchCount) % matchCount : (i + 1) % matchCount))
-      if (mode === 'source') sourceRef.current?.findNext(backwards)
+      if (mode !== 'wysiwyg') sourceRef.current?.findNext(backwards)
       else wysiwygRef.current?.findNext(backwards)
     },
     [matchCount, mode],
   )
 
   const replaceCurrent = useCallback(() => {
-    if (mode === 'source') sourceRef.current?.replaceCurrent(replacement)
+    if (mode !== 'wysiwyg') sourceRef.current?.replaceCurrent(replacement)
     else wysiwygRef.current?.replaceCurrent(replacement)
   }, [mode, replacement])
 
   const replaceAllMatches = useCallback(() => {
-    if (mode === 'source') sourceRef.current?.replaceAllMatches(replacement)
+    if (mode !== 'wysiwyg') sourceRef.current?.replaceAllMatches(replacement)
     else wysiwygRef.current?.replaceAllMatches(replacement)
   }, [mode, replacement])
 
@@ -1677,7 +1822,7 @@ export default function App() {
   /** 菜单里的编辑/格式化命令：源码模式走 CodeMirror，所见即所得走 Milkdown */
   const runEditorCommand = useCallback(
     (id: string) => {
-      if (mode === 'source') sourceRef.current?.exec(id)
+      if (mode !== 'wysiwyg') sourceRef.current?.exec(id)
       else wysiwygRef.current?.exec(id)
     },
     [mode],
@@ -1715,7 +1860,7 @@ export default function App() {
    */
   const doExport = useCallback(
     async (withStyles: boolean) => {
-      const body = wysiwygRef.current?.toHTML()
+      const body = (mode === 'split' ? previewRef.current : wysiwygRef.current)?.toHTML()
       if (body == null) {
         showError(tr('导出需要先退出源代码模式（Ctrl+/）'))
         return
@@ -1752,7 +1897,7 @@ export default function App() {
         showError(e)
       }
     },
-    [showError, fileName, themeId, syntax.diagram, inlineExportImages],
+    [showError, fileName, themeId, syntax.diagram, inlineExportImages, mode],
   )
 
 
@@ -1767,24 +1912,34 @@ export default function App() {
     }
   }, [showError, freshMarkdown, saveToPath])
 
+  /** 切换编辑/预览模式（wysiwyg / source / split）：先 flush，再换算光标位置并按需重挂编辑器 */
+  const switchMode = useCallback(
+    (next: Mode) => {
+      void (async () => {
+        // 先 flush：新编辑器拿 content 当初值，去抖窗口里的输入必须先进 content，否则丢字
+        await freshMarkdown()
+        const cur = modeRef.current
+        if (cur === next) return
+        setSelText('') // 选区带不过去，清掉状态栏的「选中部分」
+        caretRef.current =
+          cur === 'wysiwyg'
+            ? wysiwygRef.current?.caretOffset(contentRef.current) ?? null
+            : sourceRef.current?.caretOffset() ?? null
+        setMode(next)
+        // 进入 wysiwyg / split 时要挂新的 Milkdown（split 的预览也需要最新内容）
+        if (next === 'wysiwyg' || next === 'split') setEditorKey((v) => v + 1)
+      })().catch(showError)
+    },
+    [freshMarkdown, showError],
+  )
+  /** 视图 → 源代码模式（Ctrl+/）：源码 ↔ 所见即所得 */
   const toggleMode = useCallback(() => {
-    void (async () => {
-      // 先 flush：新编辑器拿 content 当初值，去抖窗口里的输入必须先进 content，否则丢字
-      await freshMarkdown()
-      setSelText('') // 选区带不过去，清掉状态栏的「选中部分」
-      setMode((m) => {
-        if (m === 'wysiwyg') {
-          // 先把当前位置换算成 markdown 偏移，新编辑器挂载时自己恢复
-          caretRef.current =
-            wysiwygRef.current?.caretOffset(contentRef.current) ?? null
-          return 'source'
-        }
-        caretRef.current = sourceRef.current?.caretOffset() ?? null
-        setEditorKey((v) => v + 1) // 切回时用最新内容重挂 Milkdown
-        return 'wysiwyg'
-      })
-    })().catch(showError)
-  }, [freshMarkdown, showError])
+    switchMode(modeRef.current === 'source' ? 'wysiwyg' : 'source')
+  }, [switchMode])
+  /** 视图 → 分栏预览模式：左侧源码 + 右侧只读实时预览；再点一次回到所见即所得 */
+  const toggleSplit = useCallback(() => {
+    switchMode(modeRef.current === 'split' ? 'wysiwyg' : 'split')
+  }, [switchMode])
 
   /** 历史版本恢复：替换当前编辑器内容并重挂（保持未保存状态，由用户决定是否保存覆盖） */
   const restoreHistoryContent = useCallback((markdown: string) => {
@@ -1931,6 +2086,9 @@ export default function App() {
       } else if (k === '/') {
         e.preventDefault()
         toggleMode()
+      } else if (e.shiftKey && k === 'm') {
+        e.preventDefault()
+        toggleSplit()
       } else if (
         e.shiftKey &&
         (k === 'l' ||
@@ -1952,7 +2110,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
     // dialog/quickOpen/searchOpen 必须在依赖里：闭包拿的是注册时的值，
     // 少了它们 Esc 就关不掉后来才打开的弹窗（探针 ⑤f 抓出来的真 bug）
-  }, [doSave, saveAs, openFlow, newTab, closeTab, runEditorCommand, openQuickly, toggleMode, dialog, quickOpen, searchOpen])
+  }, [doSave, saveAs, openFlow, newTab, closeTab, runEditorCommand, openQuickly, toggleMode, toggleSplit, dialog, quickOpen, searchOpen])
 
   // 关闭窗口前未保存确认：由 Rust 侧拦截系统关窗 + 标题栏关闭按钮走 requestClose()
   // （不用 JS 的 onCloseRequested：各平台 preventDefault 行为不一致）
@@ -2097,12 +2255,19 @@ export default function App() {
   // 才 show 出来 —— 窗口出现时里面已经是完整界面，不再先露出一段 WebView2 初始化的空白窗口
   // （index.html 里有 1.5s 兜底 show，show 幂等）。
   useEffect(() => {
+    if (!bootDone) return
     const win = getCurrentWindow()
     void win
       .show()
       .then(() => win.setFocus())
       .catch(() => {})
-  }, [])
+  }, [bootDone])
+  // 兜底：恢复/读盘出意外最多等 1.2s 也把窗口显示出来（index.html 还有 1.5s 兜底）
+  useEffect(() => {
+    if (bootDone) return
+    const t = setTimeout(() => setBootDone(true), 1200)
+    return () => clearTimeout(t)
+  }, [bootDone])
 
   // 启动：应用上次的缩放；读一次用户主题目录，再按存的主题重应用一次（用户主题要等读完才有）
   useEffect(() => {
@@ -2171,6 +2336,7 @@ export default function App() {
           sidebarVisible,
           sidebarTab,
           sourceMode: mode === 'source',
+          splitMode: mode === 'split',
           focusMode,
           typewriterMode,
           recentFiles: settings.general.saveRecent ? recentFiles : [],
@@ -2184,7 +2350,7 @@ export default function App() {
   /** 大纲点击：跳到第 index 个标题（两种模式各自定位） */
   const jumpToHeading = useCallback(
     (index: number) => {
-      if (mode === 'source') {
+      if (mode !== 'wysiwyg') {
         sourceRef.current?.jumpToHeading(index)
         return
       }
@@ -2400,10 +2566,15 @@ export default function App() {
           return setSidebarTab('files')
         case 'toggle-source':
           return toggleMode()
+        case 'toggle-split':
+          return toggleSplit()
         case 'find':
           setDialog(null)
           setReplaceMode(false)
           setSearchOpen(true)
+          return
+        case 'close-find':
+          setSearchOpen(false)
           return
         case 'find-replace':
           setDialog(null)
@@ -2461,6 +2632,7 @@ export default function App() {
       doExport,
       requestClose,
       toggleMode,
+      toggleSplit,
       runEditorCommand,
       insertImageFromDialog,
       openThemeFolder,
@@ -2491,6 +2663,7 @@ export default function App() {
     'pin-outline',
     'show-footer',
     mode === 'source' && 'typora-sourceview-on',
+    mode === 'split' && 'mode-split',
     searchOpen && 'on-search-panel-open',
     searchOpen && replaceMode && 'on-replace-panel-open',
     focusMode && 'on-focus-mode',
@@ -2515,6 +2688,7 @@ export default function App() {
         onClose={closeTab}
         onNew={newTab}
         sourceMode={mode === 'source'}
+        searchOpen={searchOpen}
         menuState={{
           canEdit: mode === 'wysiwyg',
           themeId,
@@ -2522,6 +2696,7 @@ export default function App() {
           sidebarVisible,
           sidebarTab,
           sourceMode: mode === 'source',
+          splitMode: mode === 'split',
           focusMode,
           typewriterMode,
           recentFiles,
@@ -2530,22 +2705,6 @@ export default function App() {
         onRequestClose={requestClose}
         onError={showError}
       />
-      {searchOpen && (
-        <SearchPanel
-          replaceMode={replaceMode}
-          opts={searchOpts}
-          replacement={replacement}
-          count={matchCount}
-          index={matchIndex}
-          onOpts={(patch) => setSearchOpts((o) => ({ ...o, ...patch }))}
-          onReplacement={setReplacement}
-          onNext={() => findStep(false)}
-          onPrev={() => findStep(true)}
-          onReplace={replaceCurrent}
-          onReplaceAll={replaceAllMatches}
-          onClose={() => setSearchOpen(false)}
-        />
-      )}
       {sidebarVisible && (
           <Sidebar
             tab={sidebarTab}
@@ -2572,9 +2731,29 @@ export default function App() {
             searchTruncated={searchTruncated}
             onSearch={runFolderSearch}
             onOpenHit={(h) => void openFolderHit(h)}
+            viewMode={settings.files.view}
+            onToggleView={toggleFilesView}
+            documents={docFiles}
+            documentsBusy={docFilesBusy}
           />
         )}
       <div className="typora-content">
+        {searchOpen && (
+          <SearchPanel
+            replaceMode={replaceMode}
+            opts={searchOpts}
+            replacement={replacement}
+            count={matchCount}
+            index={matchIndex}
+            onOpts={(patch) => setSearchOpts((o) => ({ ...o, ...patch }))}
+            onReplacement={setReplacement}
+            onNext={() => findStep(false)}
+            onPrev={() => findStep(true)}
+            onReplace={replaceCurrent}
+            onReplaceAll={replaceAllMatches}
+            onClose={() => setSearchOpen(false)}
+          />
+        )}
         {error && (
           <div
             className="errorbar"
@@ -2596,8 +2775,13 @@ export default function App() {
                 // 编辑器 chunk 到达前先占住卡片位置：空白卡片（不做骨架条/闪动，启动空文档看起来就是一张白纸，不闪「加载中」）
                 mode === 'wysiwyg' ? (
                   <div id="write" className="write-loading" aria-busy="true" />
-                ) : (
+                ) : mode === 'source' ? (
                   <div className="source-editor source-loading" aria-busy="true" />
+                ) : (
+                  <div className="split-view">
+                    <div className="source-editor source-loading" aria-busy="true" />
+                    <div id="write" className="write-loading" aria-busy="true" />
+                  </div>
                 )
               }
             >
@@ -2620,7 +2804,7 @@ export default function App() {
                   codeIndent={codeIndent}
                   syntax={syntax}
                 />
-              ) : (
+              ) : mode === 'source' ? (
                 <SourceEditor
                   key={editorKey}
                   ref={sourceRef}
@@ -2631,6 +2815,30 @@ export default function App() {
                   onReady={handleEditorReady}
                   spellCheck={spellCheck}
                 />
+              ) : (
+                <div className="split-view">
+                  <SourceEditor
+                    key={`split-src-${editorKey}`}
+                    ref={sourceRef}
+                    value={content}
+                    initialCaret={caretRef.current}
+                    onChange={handleChange}
+                    onSelectionChange={handleSelection}
+                    onReady={handleEditorReady}
+                    spellCheck={spellCheck}
+                  />
+                  <MarkdownEditor
+                    key={`split-prev-${editorKey}`}
+                    ref={previewRef}
+                    defaultValue={content}
+                    previewSource={content}
+                    readOnly
+                    onChange={() => {}}
+                    docDir={doc.path ? dirname(doc.path) : null}
+                    resolveImage={resolvePendingImage}
+                    syntax={syntax}
+                  />
+                </div>
               )}
             </Suspense>
         <Statusbar

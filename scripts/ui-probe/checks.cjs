@@ -112,6 +112,19 @@ const { openApp, checker } = require('./harness.cjs')
       const text = sub?.textContent ?? ''
       return !!sub && ['HTML', 'HTML（不含样式）', 'PDF…', '图片（PNG）…', 'Word (.docx)…'].every((t) => text.includes(t))
     }))
+    // 鼠标移进二级菜单（跨过与一级条目的间隙）后悬停/点击普通子项：二级菜单不能被关掉
+    await page.hover('.menu-subpanel .menu-item:has-text("Word (.docx)…")')
+    await page.waitForTimeout(200)
+    c.ok('鼠标移进二级菜单并悬停普通条目后，二级菜单仍保持展开', await page.evaluate(() => !!document.querySelector('.menu-subpanel')?.textContent?.includes('PDF…')))
+    const subBox = await page.locator('.menu-subpanel .menu-item:has-text("PDF…")').boundingBox()
+    const parentBox = await page.locator('.menu-li-sub:has-text("导出") > .menu-item').boundingBox()
+    if (subBox && parentBox) {
+      // 沿真实路径（经过 4px 间隙）移动到子项上
+      await page.mouse.move(parentBox.x + parentBox.width - 8, parentBox.y + parentBox.height / 2)
+      await page.mouse.move(subBox.x + 20, subBox.y + subBox.height / 2, { steps: 8 })
+      await page.waitForTimeout(200)
+      c.ok('沿斜线穿过间隙移到子菜单条目时子菜单不消失', await page.evaluate(() => !!document.querySelector('.menu-subpanel')))
+    }
     await page.keyboard.press('Escape')
     await page.waitForTimeout(150)
     c.ok('Esc 关闭导航菜单', !(await app.has('.menu-popup')))
@@ -214,6 +227,20 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('大纲跳转：点击最后一项后正文滚动（scrollTop>0）',
       outlineJump.items > 0 && outlineJump.scrollTop > 0,
       `items=${outlineJump.items} scrollTop=${outlineJump.scrollTop}`)
+    c.ok('大纲条目排版与侧栏风格一致（13px/22px 行高/小圆角/层级缩进 12px + 一级二级加粗）', await page.evaluate(() => {
+      const items = [...document.querySelectorAll('.outline-item')]
+      if (!items.length) return false
+      const cs = getComputedStyle(items[0])
+      const l1 = items[0]
+      const l2 = items[1]
+      const l3 = items[2]
+      return cs.fontSize === '13px' && cs.lineHeight === '22px' && parseFloat(cs.paddingTop) <= 4 &&
+        parseFloat(cs.borderTopLeftRadius) >= 6 && parseFloat(cs.borderTopLeftRadius) <= 8 &&
+        l1.classList.contains('outline-level-1') && l2?.classList.contains('outline-level-2') && l3?.classList.contains('outline-level-3') &&
+        Number(getComputedStyle(l1).fontWeight) >= 500 && Number(getComputedStyle(l3).fontWeight) < 500 &&
+        parseFloat(getComputedStyle(l2).paddingLeft) - parseFloat(getComputedStyle(l1).paddingLeft) === 12 &&
+        parseFloat(getComputedStyle(l3).paddingLeft) - parseFloat(getComputedStyle(l2).paddingLeft) === 12
+    }))
 
     await app.menu('preferences')
     c.ok('菜单「偏好设置」→ 弹窗', await app.has('.panel-modal'))
@@ -260,6 +287,27 @@ const { openApp, checker } = require('./harness.cjs')
         btn.top >= modal.top && btn.bottom <= modal.bottom && btn.right <= modal.right && btn.top - modal.top < 40
     })
     c.ok('偏好设置：仅右侧内容区滚动（左导航固定），关闭按钮仍固定在弹窗右上角', pinned && closePinned)
+    c.ok('偏好设置：当前分类名（编辑器）在关闭按钮同一行、靠右侧内容区左边框，切换分类同步更新', await page.evaluate(() => {
+      const t1 = document.querySelector('#pref-cat-title')
+      const c = document.querySelector('.panel-modal-close')?.getBoundingClientRect()
+      const r = t1?.getBoundingClientRect()
+      const main = document.querySelector('.pref-main')?.getBoundingClientRect()
+      const sameRow = !!c && !!r && !!main &&
+        Math.abs((r.top + r.bottom) / 2 - (c.top + c.bottom) / 2) <= 6 &&
+        r.left >= main.left && r.left - main.left <= 36 && r.right < c.left
+      document.querySelector('#pref-nav-markdown')?.click()
+      return sameRow && t1?.textContent === '编辑器'
+    }))
+    await page.waitForTimeout(150)
+    c.ok('偏好设置：切到 Markdown 后标题变为 Markdown 且仍在左边框、与关闭按钮同一行', await page.evaluate(() => {
+      const t1 = document.querySelector('#pref-cat-title')
+      const c = document.querySelector('.panel-modal-close')?.getBoundingClientRect()
+      const r = t1?.getBoundingClientRect()
+      const main = document.querySelector('.pref-main')?.getBoundingClientRect()
+      return t1?.textContent === 'Markdown' && !!c && !!r && !!main &&
+        r.left >= main.left && r.left - main.left <= 36 && r.right < c.left &&
+        Math.abs((r.top + r.bottom) / 2 - (c.top + c.bottom) / 2) <= 6
+    }))
     // 偏好设置版式：控件右对齐铺满右侧；滚动条与正文一致（6px、无箭头）
     await page.click('#pref-nav-general')
     await page.waitForTimeout(150)
@@ -343,6 +391,14 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('侧栏收起后正文铺满（left 0，不再留侧栏空白）', await page.evaluate(() =>
       getComputedStyle(document.querySelector('.typora-content')).left === '0px'),
       await page.evaluate(() => getComputedStyle(document.querySelector('.typora-content')).left))
+    c.ok('侧栏收起时正文卡片左右画布缝相等（左=右=--canvas-right-gap）', await page.evaluate(() => {
+      const cardR = document.querySelector('#write').getBoundingClientRect()
+      const footR = document.querySelector('#ty-footer').getBoundingClientRect()
+      const left = cardR.left
+      const right = window.innerWidth - cardR.right
+      return left > 0 && Math.abs(left - right) <= 0.6 && Math.abs(right - 10) <= 0.6 &&
+        Math.abs(footR.left - left) <= 0.6 && Math.abs(window.innerWidth - footR.right - right) <= 0.6
+    }))
     await app.menu('toggle-sidebar')
     c.ok('侧栏展开后正文让出侧栏宽度', await page.evaluate(() =>
       parseFloat(getComputedStyle(document.querySelector('.typora-content')).left) > 100),
@@ -410,7 +466,63 @@ const { openApp, checker } = require('./harness.cjs')
     await page.waitForTimeout(600)
     c.ok('「全部替换」生效', (await page.evaluate(() => document.querySelector('#write').textContent.includes('ZZ'))))
     await page.keyboard.press('Escape')
+    await page.waitForTimeout(200)
 
+    // 顶部搜索图标：点一下打开（按钮高亮）、再点一下关闭；搜索条嵌在正文卡片顶部（卡片 Header 条），不悬浮盖正文
+    await page.click('#tb-search')
+    await page.waitForTimeout(250)
+    const searchUi = await page.evaluate(() => {
+      const panel = document.querySelector('#md-searchpanel')
+      const pr = panel?.getBoundingClientRect()
+      const card = document.querySelector('#write')
+      const cr = card?.getBoundingClientRect()
+      const input = document.querySelector('#search-panel-input')?.getBoundingClientRect()
+      const btns = [...document.querySelectorAll('#md-searchpanel .searchpanel-search-option-btn')].filter((b) => b.getBoundingClientRect().width > 0).map((b) => b.getBoundingClientRect())
+      const btn = document.querySelector('#tb-search')
+      const contentTop = parseFloat(getComputedStyle(document.querySelector('.typora-content')).top)
+      const pcs = panel ? getComputedStyle(panel) : null
+      const ccs = card ? getComputedStyle(card) : null
+      return {
+        open: !!panel,
+        pressed: btn?.getAttribute('aria-pressed'),
+        on: btn?.classList.contains('on'),
+        panelLeft: pr?.left ?? 0,
+        panelRight: pr?.right ?? 0,
+        panelTop: pr?.top ?? 0,
+        panelBottom: pr?.bottom ?? 0,
+        panelWidth: pr?.width ?? 0,
+        panelHeight: pr?.height ?? 0,
+        radiusTop: pcs ? parseFloat(pcs.borderTopLeftRadius) : 0,
+        radiusBottom: pcs ? parseFloat(pcs.borderBottomLeftRadius) : 0,
+        bg: pcs?.backgroundColor,
+        cardBg: ccs?.backgroundColor,
+        cardTop: cr?.top ?? 0,
+        cardLeft: cr?.left ?? 0,
+        cardRight: cr?.right ?? 0,
+        cardRadiusTop: ccs ? parseFloat(ccs.borderTopLeftRadius) : 0,
+        inputH: input?.height ?? 0,
+        btnsInside: btns.length >= 6 && btns.every((r) => r.left >= (pr?.left ?? 0) && r.right <= (pr?.right ?? 0) && r.top >= (pr?.top ?? 0) && r.bottom <= (pr?.bottom ?? 0)),
+        btnH: btns[0]?.height ?? 0,
+        contentTop,
+        noOverlap: btns.every((r, i) => i === 0 || r.left >= btns[i - 1].right),
+      }
+    })
+    c.ok(
+      '搜索面板嵌在正文卡片顶部：与卡片同宽同底色、上圆角拼成一张卡、正文随之下移不重叠',
+      searchUi.open && searchUi.pressed === 'true' && searchUi.on &&
+        Math.abs(searchUi.panelLeft - searchUi.cardLeft) <= 1 && Math.abs(searchUi.panelRight - searchUi.cardRight) <= 1 &&
+        Math.abs(searchUi.panelBottom - searchUi.cardTop) <= 1 && searchUi.cardRadiusTop === 0 &&
+        searchUi.radiusTop >= 10 && searchUi.radiusBottom === 0 && searchUi.bg === searchUi.cardBg &&
+        searchUi.inputH >= 28 && searchUi.btnH >= 26 && searchUi.btnsInside && searchUi.noOverlap &&
+        searchUi.contentTop === 76,
+      JSON.stringify(searchUi),
+    )
+    await page.click('#tb-search')
+    await page.waitForTimeout(250)
+    c.ok(
+      '再次点击搜索图标关闭查找面板，按钮取消高亮；正文卡片恢复上圆角',
+      await page.evaluate(() => !document.querySelector('#md-searchpanel') && document.querySelector('#tb-search')?.getAttribute('aria-pressed') === 'false' && !document.querySelector('#tb-search')?.classList.contains('on') && parseFloat(getComputedStyle(document.querySelector('#write')).borderTopLeftRadius) >= 10),
+    )
     // ④b 多标签页：标题栏始终显示当前文档的标签胶囊；打开第二个文档变两个；切换；脏点；关闭脏标签要确认
     c.ok('单标签时标题栏显示 1 个标签胶囊（参考界面）', await page.evaluate(() =>
       !!document.querySelector('#app-tabbar .tab-strip') &&
@@ -657,6 +769,69 @@ const { openApp, checker } = require('./harness.cjs')
       return !!card && !!input && Math.abs(card.top - input.top) <= 1
     }))
 
+    // 文件树 ↔ 文档列表切换：搜索框右侧按钮，点一下变扁平文档列表（当前文件夹全部 Markdown），再点回文件树
+    c.ok('文件栏搜索框右侧有「切换为文档列表」按钮（同一行、同高）', await page.evaluate(() => {
+      const input = document.querySelector('#file-library-search-input')?.getBoundingClientRect()
+      const btn = document.querySelector('#file-view-toggle')?.getBoundingClientRect()
+      const bar = document.querySelector('.file-library-topbar')?.getBoundingClientRect()
+      return !!input && !!btn && !!bar && btn.left >= input.right && btn.top === input.top &&
+        Math.abs(btn.height - input.height) <= 1 && btn.width >= 28 && btn.width <= 36 &&
+        btn.right <= bar.right + 1 &&
+        document.querySelector('#tb-search') && document.querySelector('#file-view-toggle')?.getAttribute('aria-pressed') === 'false'
+    }))
+    await page.click('#file-view-toggle')
+    await page.waitForTimeout(700)
+    c.ok('切到文档列表：卡片条目（标题/摘要/日期），只列文件不显示文件夹，按相对路径排序，按钮状态与设置持久化', await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('#file-library-list .file-list-doc')].map((r) => ({
+        title: r.querySelector('.file-list-doc-title')?.textContent,
+        excerpt: r.querySelector('.file-list-doc-excerpt')?.textContent ?? '',
+        date: r.querySelector('.file-list-doc-date')?.textContent ?? '',
+      }))
+      const expectedTitles = ['demo', 'journal', 'readme', 'todo']
+      let stored = {}
+      try {
+        stored = JSON.parse(localStorage.getItem('inkmark.settings.v1') || '{}')
+      } catch {
+        stored = {}
+      }
+      return rows.length === 4 &&
+        JSON.stringify(rows.map((r) => r.title)) === JSON.stringify(expectedTitles) &&
+        rows[0].excerpt.includes('对照 Typora 排版') && rows[1].excerpt.includes('宽卡片') &&
+        rows[2].excerpt === '' && rows[3].excerpt.includes('待办事项') &&
+        rows[0].date.length > 0 && rows[2].date === '' &&
+        !document.querySelector('.file-tree-node') && !document.querySelector('.file-list-doc-dir') &&
+        !document.querySelector('.file-list-doc-icon') &&
+        document.querySelector('#file-view-toggle')?.getAttribute('aria-pressed') === 'true' &&
+        document.querySelector('#file-view-toggle')?.getAttribute('title') === '切换为文件树' &&
+        stored.files?.view === 'list'
+    }))
+    await page.click('#file-library-list .file-list-doc:first-child')
+    await page.waitForTimeout(700)
+    c.ok('文档列表点条目打开文档并高亮当前项（宽卡片占满侧栏、左侧蓝条 + 浅蓝渐变、摘要两行截断）', await page.evaluate(() => {
+      const active = document.querySelector('.file-list-doc.active')
+      const list = document.querySelector('#file-library-list')?.getBoundingClientRect()
+      const r = active?.getBoundingClientRect()
+      const cs = active ? getComputedStyle(active) : null
+      const before = active ? getComputedStyle(active, '::before') : null
+      const excerpt = active?.querySelector('.file-list-doc-excerpt')
+      const ecs = excerpt ? getComputedStyle(excerpt) : null
+      return active?.querySelector('.file-list-doc-title')?.textContent === 'demo' &&
+        (document.querySelector('.tab-item.active .tab-item-title')?.textContent ?? '').includes('demo.md') &&
+        !!r && !!list && r.width >= list.width - 20 && r.height >= 56 &&
+        cs?.backgroundImage?.includes('linear-gradient') &&
+        before?.width === '3px' && before?.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+        Math.abs(parseFloat(cs?.paddingLeft ?? '0') - 14) <= 1 &&
+        ecs?.webkitLineClamp === '2' && excerpt?.textContent?.includes('对照 Typora 排版')
+    }))
+    await page.click('.tab-item.active .tab-item-close')
+    await page.waitForTimeout(500)
+    await page.click('#file-view-toggle')
+    await page.waitForTimeout(700)
+    c.ok('再点切换按钮回到文件树（按钮恢复树图标/未按下、列表移除）', await page.evaluate(() =>
+      !document.querySelector('#file-library-list') &&
+      document.querySelectorAll('.file-tree-node').length >= 3 &&
+      document.querySelector('#file-view-toggle')?.getAttribute('aria-pressed') === 'false',
+    ))
     await page.evaluate(() => (window.__calls.length = 0))
     await page.dispatchEvent('.file-tree-node[data-path="/tmp/folder/todo.md"] .file-node-content', 'contextmenu')
     await page.waitForTimeout(300)
@@ -1862,6 +2037,152 @@ const { openApp, checker } = require('./harness.cjs')
       await pdfLinux.close()
     }
 
+
+    // 视图 → 分栏预览模式：左源码 + 右只读实时预览，编辑源码后预览同步，保存走源码内容
+    const splitApp = await openApp({ chromium, viewport: { width: 1400, height: 860 } })
+    try {
+      const sp = splitApp.page
+      await sp.click('#menu-view')
+      await sp.waitForTimeout(150)
+      c.ok('视图菜单含「分栏预览模式」条目（带 Ctrl+Shift+M 快捷键）', await sp.evaluate(() => {
+        const text = document.querySelector('.menu-popup')?.textContent ?? ''
+        return text.includes('分栏预览模式') && text.includes('Ctrl+Shift+M')
+      }))
+      await sp.keyboard.press('Escape')
+      await sp.evaluate(() => window.__menu('toggle-split'))
+      await sp.waitForTimeout(900)
+      const splitDom = await sp.evaluate(() => {
+        const sv = document.querySelector('.split-view')
+        const se = sv?.querySelector('.source-editor')?.getBoundingClientRect()
+        const wr = sv?.querySelector('#write')?.getBoundingClientRect()
+        const pm = sv?.querySelector('#write .ProseMirror')
+        return {
+          split: !!sv,
+          cm: !!sv?.querySelector('.cm-editor'),
+          preview: !!pm,
+          editable: pm?.getAttribute('contenteditable'),
+          seW: se?.width ?? 0,
+          wrW: wr?.width ?? 0,
+          text: pm?.textContent ?? '',
+          footer: !!document.querySelector('.mode-split .ty-footer'),
+        }
+      })
+      c.ok(
+        '分栏预览模式：左侧源码编辑器 + 右侧只读 Milkdown 预览（等宽两栏 + 独立状态栏）',
+        splitDom.split && splitDom.cm && splitDom.preview && splitDom.editable === 'false' &&
+          Math.abs(splitDom.seW - splitDom.wrW) <= 2 && splitDom.seW > 300 && splitDom.footer,
+        JSON.stringify({ ...splitDom, text: splitDom.text.slice(0, 30) }),
+      )
+      await sp.click('.split-view .cm-content')
+      await sp.keyboard.press('Control+End')
+      await sp.keyboard.type('\n\n## 分栏标题\n\n**粗体新增**')
+      await sp.waitForTimeout(900)
+      const splitSync = await sp.evaluate(() => {
+        const root = document.querySelector('.split-view #write')
+        return {
+          h2: root?.querySelector('h2')?.textContent,
+          strong: root?.querySelector('strong')?.textContent,
+          editable: root?.querySelector('.ProseMirror')?.getAttribute('contenteditable'),
+        }
+      })
+      c.ok(
+        '分栏预览：源码里输入 → 右侧预览实时渲染（标题/粗体）且保持只读',
+        splitSync.h2 === '分栏标题' && splitSync.strong === '粗体新增' && splitSync.editable === 'false',
+        JSON.stringify(splitSync),
+      )
+      await sp.evaluate(() => {
+        window.__calls.length = 0
+      })
+      await sp.evaluate(() => window.__menu('save'))
+      await sp.waitForTimeout(500)
+      const splitSaved = await sp.evaluate(() => {
+        const c = [...window.__calls].reverse().find((x) => x[0] === 'write_file')
+        return c?.[1]?.content ?? ''
+      })
+      c.ok('分栏预览模式：保存写出的是源码编辑器里的最新 Markdown', splitSaved.includes('## 分栏标题') && splitSaved.includes('**粗体新增**'), splitSaved.slice(-60))
+      // 快捷键 Ctrl+Shift+M 关闭分栏预览 → 再按一次重新打开
+      await sp.keyboard.press('Control+Shift+M')
+      await sp.waitForTimeout(800)
+      const keyOff = await sp.evaluate(() => ({
+        split: !!document.querySelector('.split-view'),
+        prose: !!document.querySelector('#write .ProseMirror'),
+      }))
+      c.ok('Ctrl+Shift+M 关闭分栏预览回到所见即所得', !keyOff.split && keyOff.prose, JSON.stringify(keyOff))
+      await sp.keyboard.press('Control+Shift+M')
+      await sp.waitForTimeout(900)
+      const keyOn = await sp.evaluate(() => ({
+        split: !!document.querySelector('.split-view'),
+        cm: !!document.querySelector('.split-view .cm-editor'),
+        editable: document.querySelector('.split-view #write .ProseMirror')?.getAttribute('contenteditable'),
+      }))
+      c.ok('Ctrl+Shift+M 再次打开分栏预览模式', keyOn.split && keyOn.cm && keyOn.editable === 'false', JSON.stringify(keyOn))
+      await sp.evaluate(() => window.__menu('toggle-split'))
+      await sp.waitForTimeout(900)
+      const splitBack = await sp.evaluate(() => ({
+        split: !!document.querySelector('.split-view'),
+        prose: !!document.querySelector('#write .ProseMirror'),
+        text: document.querySelector('#write .ProseMirror')?.textContent ?? '',
+      }))
+      c.ok('再点「分栏预览模式」退回所见即所得，内容保留', !splitBack.split && splitBack.prose && splitBack.text.includes('分栏标题'), JSON.stringify({ ...splitBack, text: splitBack.text.slice(-30) }))
+      c.ok('分栏预览模式无 pageerror', splitApp.realErrors().length === 0, splitApp.realErrors().join(' | ').slice(0, 200))
+    } finally {
+      await splitApp.close()
+    }
+
+    // 启动恢复上次会话（偏好设置 → 通用 → 启动时）：一次并行读盘、只激活保存的那个标签，
+    // 不能像以前逐个 openInTab 那样把每个文件都切一遍（页面连续闪几张文档）；窗口等恢复完再 show()
+    const restoreApp = await openApp({
+      chromium,
+      prefs: {
+        'inkmark.settings.v1': JSON.stringify({ general: { onLaunch: 'restore', recoverDrafts: true } }),
+        'inkmark.session.v1': JSON.stringify({
+          tabs: ['/tmp/a.md', '/tmp/b.md', '/tmp/c.md'],
+          active: '/tmp/b.md',
+          folder: null,
+        }),
+      },
+      files: {
+        // a.md 故意用 setext 标题：解析/序列化会规范化成 ATX，恢复后切过去不能因此误标「有修改」
+        '/tmp/a.md': 'A doc\n=====\n\nalpha',
+        '/tmp/b.md': '# B doc\n\nbeta',
+        '/tmp/c.md': '# C doc\n\ngamma',
+      },
+    })
+    try {
+      const rp = restoreApp.page
+      await rp.waitForTimeout(1500)
+      const r = await rp.evaluate(() => {
+        const names = [...document.querySelectorAll('.tab-item:not(.tab-new) .tab-item-title')].map((x) =>
+          (x.textContent || '').replace(' ●', ''),
+        )
+        const calls = window.__calls.map((c) => c[0])
+        const readIdx = calls.indexOf('read_file')
+        const showIdx = calls.indexOf('plugin:window|show')
+        return {
+          names,
+          active: (document.querySelector('.tab-item.active .tab-item-title')?.textContent || '').replace(' ●', ''),
+          content: document.querySelector('#write')?.innerText?.slice(0, 40),
+          activeLog: (window.__activeLog || []).filter((x) => x && x !== '未命名'),
+          readFiles: [...new Set(window.__calls.filter((c) => c[0] === 'read_file').map((c) => c[1].path))].sort(),
+          showAfterRead: showIdx === -1 || readIdx === -1 ? null : showIdx > readIdx,
+        }
+      })
+      c.ok('启动恢复会话：恢复三个标签、当前标签是保存的那个、没有逐个切文档闪烁', r.names.join(',') === 'a.md,b.md,c.md' && r.active === 'b.md' && (r.content || '').includes('B doc') && r.activeLog.length <= 1 && r.activeLog[0] === 'b.md' && r.readFiles.join(',') === '/tmp/a.md,/tmp/b.md,/tmp/c.md', JSON.stringify(r))
+      c.ok('启动恢复会话：窗口等恢复读盘完才显示', r.showAfterRead !== false, JSON.stringify(r))
+      // 切到恢复的另一个标签（原始 setext 文本 → 编辑器序列化成 ATX）后直接关窗：不能误弹「是否保存」
+      await rp.click('.tab-item:not(.tab-new):first-child')
+      await rp.waitForTimeout(900)
+      await rp.evaluate(() => window.__emit('inkmark://close-requested'))
+      await rp.waitForTimeout(500)
+      c.ok(
+        '启动恢复：切到另一个恢复标签（原文需规范化）后关闭不误报未保存修改',
+        await rp.evaluate(() => !document.querySelector('.modal-overlay') && !document.querySelector('.tab-item.active .tab-item-title')?.textContent?.includes('●')),
+        JSON.stringify(await rp.evaluate(() => ({ modal: !!document.querySelector('.modal-overlay'), tabs: [...document.querySelectorAll('.tab-item:not(.tab-new) .tab-item-title')].map((x) => x.textContent) }))),
+      )
+      c.ok('启动恢复会话无 pageerror', restoreApp.realErrors().length === 0, restoreApp.realErrors().join(' | ').slice(0, 200))
+    } finally {
+      await restoreApp.close()
+    }
 
   } catch (e) {
     // finally 里的 process.exit 会把异常吞掉（曾经 masking 了一个右键点击失败），必须显式记一笔

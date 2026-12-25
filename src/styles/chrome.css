@@ -221,7 +221,7 @@
 
 /* ── 大纲 ── */
 .outline-content {
-  padding: 2px 8px 10px;
+  padding: 2px 6px 8px;
   overflow-x: hidden;
   overflow-y: auto;
   max-width: 100%;
@@ -236,21 +236,29 @@
 .outline-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
+/* 大纲：与侧栏文件树同一档字号（13px / 行高 22px）、紧凑圆角条目；一级/二级标题略重、正文色，
+   更深层级用辅助色，视觉层级靠缩进与字重而非放大字号 */
 .outline-item {
   display: flex;
   align-items: flex-start;
-  gap: 4px;
-  padding: 5px 10px;
-  border-radius: 8px;
+  gap: 2px;
+  padding: 3px 8px;
+  border-radius: 7px;
   cursor: pointer;
   color: var(--control-text-color);
-  font-size: 14.5px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 22px;
   user-select: none;
   transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.outline-item.outline-level-1,
+.outline-item.outline-level-2 {
+  color: var(--text-color);
+  font-weight: 500;
 }
 
 .outline-item:hover {
@@ -263,18 +271,23 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  margin: -3px 2px -3px -3px;
+  width: 20px;
+  height: 20px;
+  margin: 1px 0 0 -2px;
   border-radius: 6px;
   color: var(--control-text-color);
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  opacity: 0.75;
+  transition: background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+}
+
+.outline-item:hover .outline-toggle {
+  opacity: 1;
 }
 
 .outline-toggle svg {
-  width: 15px;
-  height: 15px;
+  width: 13px;
+  height: 13px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;

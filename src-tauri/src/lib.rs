@@ -1048,6 +1048,118 @@ fn list_markdown_files(root: String) -> Result<MarkdownList, String> {
     })
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DocEntry {
+    path: String,
+    excerpt: String,
+    mtime: Option<u64>,
+}
+
+/// 从 Markdown 文件开头抽取一段纯文本摘要（跳过 front matter、空行、代码围栏与常见标记符号），最多 ~110 字符
+fn markdown_excerpt(raw: &str) -> String {
+    let mut body = raw;
+    if let Some(rest) = body.strip_prefix("---\n") {
+        if let Some(end) = rest.find("\n---\n") {
+            body = &rest[end + 5..];
+        }
+    }
+    let mut parts: Vec<String> = Vec::new();
+    let mut total = 0usize;
+    for line in body.lines() {
+        let mut s = line.trim();
+        if s.is_empty() || s.starts_with("```") || s.starts_with("~~~") {
+            continue;
+        }
+        // 跳过标题行/引用/列表前缀
+        loop {
+            let next = s
+                .trim_start_matches(['#', '>', '-', '*', '+', ' '])
+                .trim_start();
+            if next.len() == s.len() {
+                break;
+            }
+            s = next;
+        }
+        if s.is_empty() {
+            continue;
+        }
+        // 去掉行内 Markdown 标记：** ` == ~~，链接/图片保留文字
+        let mut clean = String::new();
+        let mut chars = s.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '*' | '`' | '_' | '~' | '=' | '#' | '|' => {}
+                '!' if chars.peek() == Some(&'[') => {
+                    chars.next();
+                }
+                '[' => {}
+                ']' => {
+                    if chars.peek() == Some(&'(') {
+                        chars.next();
+                        let mut depth = 1usize;
+                        while let Some(n) = chars.next() {
+                            if n == '(' {
+                                depth += 1;
+                            } else if n == ')' {
+                                depth -= 1;
+                                if depth == 0 {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                c => clean.push(c),
+            }
+        }
+        let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+        if clean.is_empty() {
+            continue;
+        }
+        total += clean.chars().count();
+        parts.push(clean);
+        if total >= 110 {
+            break;
+        }
+    }
+    let joined = parts.join(" ");
+    let mut out = String::new();
+    for (i, c) in joined.chars().enumerate() {
+        if i >= 110 {
+            out.push('…');
+            break;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// 文档列表视图（侧栏文件 tab 的扁平列表）：递归列出全部 Markdown 文件 + 摘要 + 修改时间
+/// （摘要只读每个文件前 2KB，不整文件读取，大文件夹也快）
+#[tauri::command(async)]
+fn list_documents(root: String) -> Result<Vec<DocEntry>, String> {
+    let list = list_markdown_files(root)?;
+    let mut out = Vec::with_capacity(list.files.len());
+    for path in list.files {
+        let mtime = fs::metadata(&path)
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs());
+        let mut excerpt = String::new();
+        if let Ok(mut file) = fs::File::open(&path) {
+            let mut buf = vec![0u8; 2048];
+            if let Ok(n) = std::io::Read::read(&mut file, &mut buf) {
+                let text = String::from_utf8_lossy(&buf[..n]);
+                excerpt = markdown_excerpt(&text);
+            }
+        }
+        out.push(DocEntry { path, excerpt, mtime });
+    }
+    Ok(out)
+}
+
 /// 崩溃恢复快照：所有标签页的未保存正文 + 每页待落盘图片（兼容旧版单页字段 path/content）
 #[derive(serde::Serialize, serde::Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -1802,6 +1914,27 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn list_documents_returns_excerpt_and_mtime() {
+        let dir = std::env::temp_dir().join(format!("inkmark-docs-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        fs::write(
+            dir.join("a.md"),
+            "---\ntitle: X\n---\n\n# 标题\n\n这是 **第一段**，带 [链接](https://example.com) 和 `code`。\n",
+        )
+        .unwrap();
+        fs::write(dir.join("sub").join("b.md"), "plain text").unwrap();
+        let docs = list_documents(dir.to_string_lossy().into()).unwrap();
+        assert_eq!(docs.len(), 2);
+        let a = docs.iter().find(|d| d.path.ends_with("a.md")).unwrap();
+        assert!(a.excerpt.contains("这是 第一段，带 链接 和 code。"), "{}", a.excerpt);
+        assert!(a.mtime.is_some());
+        let b = docs.iter().find(|d| d.path.ends_with("b.md")).unwrap();
+        assert_eq!(b.excerpt, "plain text");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn list_markdown_files_does_not_loop_on_symlink_cycle() {
         use std::os::unix::fs::symlink;
@@ -3623,6 +3756,7 @@ pub fn run() {
             export_pdf,
             pdf_export_native,
             list_markdown_files,
+            list_documents,
             rename_path,
             delete_path,
             export_pandoc,

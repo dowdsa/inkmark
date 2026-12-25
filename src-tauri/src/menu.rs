@@ -63,6 +63,7 @@ mod id {
     pub const SHOW_OUTLINE: &str = "show-outline";
     pub const SHOW_FILES: &str = "show-files";
     pub const TOGGLE_SOURCE: &str = "toggle-source";
+    pub const TOGGLE_SPLIT: &str = "toggle-split";
     pub const SHORTCUTS: &str = "shortcuts";
     pub const ABOUT: &str = "about";
     pub const FIND: &str = "find";
@@ -332,6 +333,12 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         false,
         Some("CmdOrCtrl+/"),
     )?;
+    let v_split = check(
+        TOGGLE_SPLIT,
+        l("分栏预览模式", "Split Preview Mode"),
+        false,
+        Some("CmdOrCtrl+Shift+M"),
+    )?;
     let v_focus = check(FOCUS_MODE, l("专注模式", "Focus Mode"), false, Some("F8"))?;
     let v_typewriter = check(
         TYPEWRITER_MODE,
@@ -349,6 +356,7 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             lk(v_files.clone()),
             lk(sep()?),
             lk(v_source.clone()),
+            lk(v_split.clone()),
             lk(sep()?),
             lk(v_focus.clone()),
             lk(v_typewriter.clone()),
@@ -436,6 +444,7 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             (SHOW_OUTLINE.to_string(), v_outline),
             (SHOW_FILES.to_string(), v_files),
             (TOGGLE_SOURCE.to_string(), v_source),
+            (TOGGLE_SPLIT.to_string(), v_split),
             (FOCUS_MODE.to_string(), v_focus),
             (TYPEWRITER_MODE.to_string(), v_typewriter),
         ],
@@ -471,6 +480,7 @@ pub struct MenuSync {
     pub sidebar_visible: bool,
     pub sidebar_tab: String,
     pub source_mode: bool,
+    pub split_mode: bool,
     pub focus_mode: bool,
     pub typewriter_mode: bool,
     pub recent_files: Vec<String>,
@@ -491,6 +501,7 @@ pub fn update_menu(
         sidebar_visible,
         sidebar_tab,
         source_mode,
+        split_mode,
         focus_mode,
         typewriter_mode,
         recent_files,
@@ -510,6 +521,7 @@ pub fn update_menu(
             id::SHOW_OUTLINE => sidebar_visible && sidebar_tab == "outline",
             id::SHOW_FILES => sidebar_visible && sidebar_tab == "files",
             id::TOGGLE_SOURCE => source_mode,
+            id::TOGGLE_SPLIT => split_mode,
             id::FOCUS_MODE => focus_mode,
             id::TYPEWRITER_MODE => typewriter_mode,
             _ => false,

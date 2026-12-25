@@ -17,7 +17,7 @@
   --tabbar-h: 40px;
   --chrome-h: 76px;
   --statusbar-h: 32px;
-  /* 画布留白 / 卡片圆角：左侧(无侧栏时)与顶部留白用 --canvas-pad-x，右侧间隙是它的一半 (--canvas-right-gap) */
+  /* 画布留白 / 卡片圆角：无侧栏时左右间隙统一用 --canvas-right-gap（两侧对称）；有侧栏时卡片贴侧栏 */
   --canvas-pad-x: 14px;
   --canvas-right-gap: 10px;
   --card-radius: 14px;
@@ -252,6 +252,7 @@ button {
 .menu-subpanel {
   position: absolute;
   left: calc(100% + 4px);
+  /* 跨过 4px 间隙时的指针桥，不然斜着移到子面板会落到下级条目上把菜单关掉 */
   top: -6px;
   min-width: 208px;
   padding: 6px;
@@ -260,6 +261,15 @@ button {
   border-radius: 12px;
   box-shadow: var(--popover-shadow, 0 16px 44px -18px rgba(31, 41, 55, 0.24), 0 2px 8px rgba(31, 41, 55, 0.06));
   z-index: 2;
+}
+
+.menu-subpanel::before {
+  content: '';
+  position: absolute;
+  left: -8px;
+  top: 0;
+  bottom: 0;
+  width: 8px;
 }
 
 .nav-right {
@@ -888,6 +898,50 @@ button {
   background: color-mix(in srgb, var(--item-hover-bg-color, #f0f3f8) 68%, transparent);
 }
 
+/* ── 分栏预览模式（视图 → 分栏预览模式）：左源码 + 右只读实时预览 ── */
+.split-view {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.typora-content .split-view > .source-editor,
+.typora-content .split-view > #write {
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
+  margin: 0;
+  border-bottom: 1px solid var(--card-border, #e3e9f2);
+  border-radius: var(--card-radius, 14px);
+}
+
+.split-view .source-scroll .cm-editor {
+  max-width: none;
+  padding: 24px 16px 80px;
+}
+
+.split-view .write-scroll {
+  padding: 32px 26px 64px;
+}
+
+/* 分栏模式下状态栏是独立一条圆角栏（上面是并排两张卡片） */
+.mode-split .ty-footer {
+  margin-top: 10px;
+  border-top: 1px solid var(--card-border, #e3e9f2);
+  border-radius: var(--card-radius, 14px);
+}
+
+/* 只读预览：不可编辑、复选框不可点 */
+.preview-readonly .ProseMirror {
+  cursor: default;
+}
+
+.preview-readonly input[type='checkbox'] {
+  pointer-events: none;
+}
+
 /* ── 画布 + 悬浮卡片（2026-12-24 第四次调整）：
    - 正文卡片是滚动容器（滚动条在卡片里面，不再在画布右缘）
    - 状态栏是卡片底部的一条（flex 列：卡片 flex:1 + .ty-footer 固定高），两者同一张白卡片
@@ -903,7 +957,8 @@ button {
   flex-direction: column;
   overflow: hidden; /* 滚动在卡片里的 .write-scroll；外层不滚（chrome.css 那条 overflow-y:auto 要压掉） */
   /* padding-top 2px：卡片顶边 = 侧栏「搜索当前文件夹」输入框顶边（76+2=78）齐高 */
-  padding: 2px var(--canvas-right-gap) 12px var(--canvas-pad-x);
+  /* 侧栏收起时左右画布缝相同（不再左侧 14 / 右侧 10 不对称） */
+  padding: 2px var(--canvas-right-gap) 12px var(--canvas-right-gap);
   background: var(--canvas-bg, #e7ecf4);
   transition: left 0.2s, top 0.2s, padding-left 0.2s;
 }
@@ -1132,63 +1187,51 @@ button {
   max-width: 620px;
 }
 
-/* ── 查找/替换面板 ──
-   id/class 照抄 Typora（#md-searchpanel / .ty-search-panel-row / .searchpanel-search-option-btn），
-   但样式全部是我们自己的：原版 window.css 的那份不在仓库（许可拆除，见 AGENTS.md 第 2 节）。
-   输入框的底子在 chrome.css 的 .form-control，面板本身是 React 条件挂载的，所以不需要 display:none */
-/* 显式开关；替换模式需要更高的 max-height，否则第二行被 39px 截掉 */
+/* ── 查找/替换面板：嵌在正文卡片顶部（卡片 Header 条，不再悬浮盖住正文） ──
+   id/class 照抄 Typora（#md-searchpanel / .ty-search-panel-row / .searchpanel-search-option-btn）；
+   App 把它渲染在 .typora-content 里替代旧 absolute 悬浮层：打开时卡片顶部多一条白色条（上圆角），
+   下方 #write / .source-editor 去掉上圆角与上边框，拼成同一张卡片；正文自然下移不重叠。 */
 .on-search-panel-open #md-searchpanel {
   display: block;
 }
 
-.on-search-panel-open.on-replace-panel-open #md-searchpanel {
-  max-height: 64px;
-}
-
 #md-searchpanel {
-  position: absolute;
-  top: var(--chrome-h);
-  left: 0;
-  right: 0;
-  z-index: 20;
-  transition: left 0.2s;
+  position: relative;
+  flex: none;
+  z-index: 5;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 14px 8px 16px;
+  background: var(--card-bg, #ffffff);
+  border: 1px solid var(--card-border, #e3e9f2);
+  border-bottom: 1px solid color-mix(in srgb, var(--window-border, #e3e7ee) 80%, transparent);
+  border-radius: var(--card-radius, 14px) var(--card-radius, 14px) 0 0;
+  color: var(--text-color);
+  font-size: 13px;
 }
 
-.sidebar-open #md-searchpanel {
-  left: var(--sidebar-width, 248px);
+/* 搜索条开着时的正文卡片/源码卡片：去掉上圆角与上边框，和搜索条拼成一张卡
+   （不写相邻选择器：中间可能夹着 errorbar；分栏模式除外，分栏两张卡保持各自圆角） */
+.on-search-panel-open:not(.mode-split) .typora-content #write,
+.on-search-panel-open:not(.mode-split) .typora-content > .source-editor {
+  border-top: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
 }
 
-.on-search-panel-open .typora-content {
-  top: calc(var(--chrome-h) + 48px);
-}
-
-.on-search-panel-open.on-replace-panel-open .typora-content {
-  top: calc(var(--chrome-h) + 64px);
-}
-
-#md-searchpanel {
-  padding: 0 16px 0 22px;
-  background: var(--bg-color);
-  border-bottom: 1px solid color-mix(in srgb, var(--window-border) 82%, transparent);
-  box-shadow: 0 10px 24px -22px rgba(15, 23, 42, 0.4);
-  font-size: 14px;
-}
-
-#md-searchpanel.searchpanel-replace-mode {
-  height: 64px;
-  padding: 4px 16px 4px 22px;
+/* 分栏预览：搜索条独立一条圆角卡片，下面并排两张分栏卡片 */
+.mode-split .typora-content > #md-searchpanel {
+  border-bottom: 1px solid var(--card-border, #e3e9f2);
+  border-radius: var(--card-radius, 14px);
+  margin-bottom: 8px;
 }
 
 #searchpanel-search-group {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
-  column-gap: 8px;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 10px;
   width: 100%;
-  height: 100%;
-  align-items: center;
-}
-
-#md-searchpanel.searchpanel-replace-mode #searchpanel-search-group {
+  height: auto;
   align-items: stretch;
 }
 
@@ -1196,18 +1239,17 @@ button {
 .search-panel-fields {
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
 }
 
 .search-panel-labels {
   align-items: flex-end;
+  justify-content: flex-start;
 }
 
-#md-searchpanel.searchpanel-replace-mode .search-panel-labels,
-#md-searchpanel.searchpanel-replace-mode .search-panel-fields {
-  justify-content: flex-start;
+.search-panel-labels .ty-search-panel-row {
+  justify-content: flex-end;
 }
 
 #md-searchpanel .ty-search-panel-row {
@@ -1215,7 +1257,7 @@ button {
   align-items: center;
   gap: 4px;
   min-width: 0;
-  height: 26px;
+  height: 30px;
 }
 
 #md-searchpanel:not(.searchpanel-replace-mode) .ty-replace-panel-row {
@@ -1224,50 +1266,78 @@ button {
 
 #md-searchpanel .search-type-selection {
   color: var(--control-text-color);
-  font-size: 13px;
-  line-height: 26px;
+  font-size: 12.5px;
+  line-height: 30px;
+  height: 30px;
   white-space: nowrap;
 }
 
 #md-searchpanel .form-control {
-  flex: 1;
-  height: 26px;
+  flex: 1 1 auto;
+  height: 30px;
   min-width: 0;
-  padding: 3px 10px;
-  font-size: 14px;
+  padding: 4px 10px;
+  font-size: 13px;
+  border-radius: 8px;
+  box-sizing: border-box;
 }
 
 #md-searchpanel .search-panel-count {
-  min-width: 34px;
-  padding: 0 4px;
-  text-align: right;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 42px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--item-hover-bg-color, #f0f3f8) 72%, transparent);
+  text-align: center;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--control-text-color);
+  white-space: nowrap;
+}
+
+.search-panel-btn-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.search-panel-options,
+.search-panel-nav {
+  padding-left: 5px;
+  margin-left: 2px;
+  border-left: 1px solid color-mix(in srgb, var(--window-border, #e3e7ee) 80%, transparent);
 }
 
 .searchpanel-search-option-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 26px;
-  height: 26px;
+  flex: none;
+  min-width: 28px;
+  height: 28px;
   padding: 0 6px;
   border: 0;
   background: transparent;
   font: inherit;
   border-radius: 7px;
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1;
   cursor: pointer;
   color: var(--control-text-color);
-  opacity: 0.78;
+  opacity: 0.82;
+  white-space: nowrap;
   transition: color 0.14s ease, background-color 0.14s ease, opacity 0.14s ease;
 }
 
 .searchpanel-search-option-btn:hover {
   opacity: 1;
   color: var(--text-color);
-  background: var(--item-hover-bg-color);
+  background: var(--item-hover-bg-color, #f0f3f8);
 }
 
 .searchpanel-search-option-btn.select {
@@ -1276,18 +1346,85 @@ button {
   background: color-mix(in srgb, var(--primary-color, #2f6bc4) 12%, transparent);
 }
 
-.search-panel-count {
-  font-size: 13px;
+.search-panel-options .searchpanel-search-option-btn {
+  background: color-mix(in srgb, var(--item-hover-bg-color, #f0f3f8) 55%, transparent);
+}
+
+.search-panel-options .searchpanel-search-option-btn.select {
+  background: color-mix(in srgb, var(--primary-color, #2f6bc4) 14%, transparent);
+}
+
+#search-panel-replace-btn,
+#search-panel-replaceall-btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--card-border, #e3e9f2);
+  background: var(--card-bg, #ffffff);
+  border-radius: 7px;
+}
+
+#search-panel-replace-btn:hover,
+#search-panel-replaceall-btn:hover {
+  background: var(--item-hover-bg-color, #f0f3f8);
+}
+
+/* 窄屏适配：隐藏左侧「查找/替换」标签列，按钮收紧，输入框占满剩余宽度 */
+@media (max-width: 760px) {
+  #md-searchpanel {
+    padding: 6px 8px;
+  }
+  #searchpanel-search-group {
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: 0;
+  }
+  .search-panel-labels {
+    display: none;
+  }
+  #md-searchpanel .ty-search-panel-row {
+    gap: 2px;
+  }
+  .searchpanel-search-option-btn {
+    min-width: 24px;
+    padding: 0 4px;
+    height: 26px;
+  }
+  .search-panel-options,
+  .search-panel-nav {
+    padding-left: 3px;
+    margin-left: 0;
+  }
+  #md-searchpanel .form-control {
+    height: 28px;
+    padding: 3px 8px;
+    font-size: 12.5px;
+  }
+  #search-panel-replace-btn,
+  #search-panel-replaceall-btn {
+    height: 26px;
+    padding: 0 7px;
+    font-size: 12px;
+  }
 }
 
 /* ── 文件栏内嵌的文件夹搜索（仅打开文件夹且文件 tab 激活时显示）── */
-#file-library-search-input {
+/* 搜索框 + 视图切换按钮（文件树 ↔ 文档列表）同一行，整行 sticky 在侧栏顶部 */
+.file-library-topbar {
   position: sticky;
   top: 0;
   z-index: 2;
-  width: calc(100% - 24px);
-  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 2px 12px 8px;
+  background: var(--side-bar-bg-color, var(--canvas-bg, #e7ecf4));
+}
+
+#file-library-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  height: 32px;
+  margin: 0;
   padding: 4px 10px 4px 32px;
   box-sizing: border-box;
   font-size: 13px;
@@ -1310,6 +1447,126 @@ button {
   background-color: var(--card-bg, #ffffff);
   border-color: color-mix(in srgb, var(--primary-color, #2f6bc4) 55%, transparent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color, #2f6bc4) 14%, transparent);
+}
+
+.file-view-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: var(--sidebar-input-bg, #e2e8f2);
+  color: var(--control-text-color);
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.file-view-toggle:hover {
+  color: var(--text-color);
+  background: var(--item-hover-bg-color, #f0f3f8);
+}
+
+.file-view-toggle:active {
+  transform: none;
+}
+
+/* 文档列表（文件 tab 的扁平视图）：只列文件（不显示文件夹/目录分组）；
+   参考图样式：宽卡片式条目（标题粗体 + 摘要两行 + 日期），选中项左侧蓝色竖条 + 浅蓝渐变高亮 */
+#file-library-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 8px 12px;
+}
+
+.file-list-doc {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px 9px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-color);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color 0.14s ease;
+}
+
+.file-list-doc:hover {
+  background: var(--item-hover-bg-color, #f0f3f8);
+}
+
+.file-list-doc.active {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--primary-color, #2f6bc4) 30%, var(--card-bg, #ffffff)) 0%,
+    color-mix(in srgb, var(--primary-color, #2f6bc4) 14%, var(--card-bg, #ffffff)) 58%,
+    color-mix(in srgb, var(--primary-color, #2f6bc4) 7%, var(--card-bg, #ffffff)) 100%
+  );
+}
+
+.file-list-doc.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 99px;
+  background: var(--primary-color, #2f6bc4);
+}
+
+.file-list-doc-title {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-color);
+}
+
+.file-list-doc-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--control-text-color);
+  word-break: break-word;
+}
+
+.file-list-doc.active .file-list-doc-excerpt {
+  color: var(--text-color);
+  opacity: 0.78;
+}
+
+.file-list-doc-date {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 1px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--control-text-color);
+  opacity: 0.68;
 }
 
 #file-library-search-result {
@@ -1390,6 +1647,14 @@ button {
   background: transparent !important;
 }
 
+.printing .split-view {
+  display: block !important;
+}
+
+.printing .split-view > .source-editor {
+  display: none !important;
+}
+
 .printing .typora-content #write {
   max-width: none !important;
   padding: 0 !important;
@@ -1426,6 +1691,14 @@ button {
     overflow: visible !important;
     padding: 0 !important;
     background: transparent !important;
+  }
+
+  .split-view {
+    display: block !important;
+  }
+
+  .split-view > .source-editor {
+    display: none !important;
   }
 
   .typora-content #write {
@@ -1604,13 +1877,50 @@ button {
   transform: none;
 }
 
-.pref-content {
+.pref-main {
   flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 当前分类名与右上角关闭按钮（top 12 / 高 28，中心 26）同一行：高 52 居中即对齐；
+   靠右内容区左边缘（与正文控件左对齐），右侧给关闭按钮留出 50px */
+.pref-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  height: 52px;
+  min-width: 0;
+  padding: 0 50px 0 28px;
+  box-sizing: border-box;
+}
+
+.pref-cat-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--control-text-color, #68707d);
+}
+
+.pref-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
   overflow-y: auto;
-  /* 同正文 .write-scroll：顶部/底部让开卡片圆角、右侧留 4px 缝，滚动条不顶出圆角 */
-  margin: var(--card-radius, 16px) 4px var(--card-radius, 16px) 0;
-  padding: 6px 24px 12px 28px;
+  /* 同正文 .write-scroll：底部让开卡片圆角、右侧留 4px 缝，滚动条不顶出圆角 */
+  margin: 0 4px var(--card-radius, 16px) 0;
+  padding: 0 24px 12px 28px;
+}
+
+.pref-content > .pref-group:first-child > .pref-section-title:first-child {
+  margin-top: 0;
 }
 
 .pref-content > .pref-section-title:first-child {
@@ -1622,8 +1932,12 @@ button {
     flex-basis: 112px;
     padding: 14px 8px;
   }
+  .pref-head {
+    height: 46px;
+    padding: 0 44px 0 16px;
+  }
   .pref-content {
-    padding: 2px 12px 6px 16px;
+    padding: 0 12px 6px 16px;
   }
 }
 

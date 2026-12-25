@@ -63,11 +63,13 @@ export function QuickOpen({ files, truncated, root, onOpen, onClose }: QuickOpen
   const matches = useMemo(() => {
     const scored: { path: string; score: number }[] = []
     for (const path of files) {
-      // 文件名匹配优先于目录路径匹配（+1000 罚分）
+      // 文件名匹配优先于目录路径匹配（+1000 罚分）；路径匹配用相对当前文件夹的路径，
+      // 不拿绝对路径（否则父目录名里的字符会让一堆无关文件都 fuzzy 命中）
       const nameScore = fuzzyScore(query, basename(path))
       let pathScore: number | null = null
       if (nameScore == null) {
-        pathScore = fuzzyScore(query, path)
+        const rel = root ? relativePath(root, path) : null
+        pathScore = fuzzyScore(query, rel ?? path)
       }
       let score: number | null = null
       if (nameScore != null) {
@@ -79,7 +81,7 @@ export function QuickOpen({ files, truncated, root, onOpen, onClose }: QuickOpen
     }
     scored.sort((a, b) => a.score - b.score || a.path.localeCompare(b.path))
     return scored.slice(0, MAX_ROWS).map((s) => s.path)
-  }, [files, query])
+  }, [files, query, root])
 
   // 查询变了，高亮回第一行
   useEffect(() => setActive(0), [query])

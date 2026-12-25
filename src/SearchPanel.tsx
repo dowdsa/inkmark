@@ -97,48 +97,56 @@ export function SearchPanel({
             <span id="searchpanel-match-count" className="search-panel-count">
               {count ? `${index + 1}/${count}` : '0/0'}
             </span>
-            <button
-              type="button"
-              id="searchpanel-case-option-btn"
-              className={`searchpanel-search-option-btn${opts.caseSensitive ? ' select' : ''}`}
-              title={t('区分大小写')}
-              onClick={toggle('caseSensitive')}
-            >
-              Aa
-            </button>
-            <button
-              type="button"
-              id="searchpanel-whole-word-option-btn"
-              className={`searchpanel-search-option-btn${opts.wholeWord ? ' select' : ''}`}
-              title={t('全字匹配')}
-              onClick={toggle('wholeWord')}
-            >
-              {t('全字')}
-            </button>
-            <button
-              type="button"
-              id="searchpanel-regexp-option-btn"
-              className={`searchpanel-search-option-btn${opts.regex ? ' select' : ''}`}
-              title={t('正则表达式')}
-              onClick={toggle('regex')}
-            >
-              .*
-            </button>
-            <button type="button" className="searchpanel-search-option-btn" title={t('上一个（Shift+Enter）')} onClick={onPrev}>
-              ↑
-            </button>
-            <button type="button" className="searchpanel-search-option-btn" title={t('下一个（Enter）')} onClick={onNext}>
-              ↓
-            </button>
-            <button
-              type="button"
-              className="searchpanel-search-option-btn"
-              id="md-searchpanel-close-btn"
-              title={t('关闭（Esc）')}
-              onClick={onClose}
-            >
-              ✕
-            </button>
+            <span className="search-panel-btn-group search-panel-options">
+              <button
+                type="button"
+                id="searchpanel-case-option-btn"
+                className={`searchpanel-search-option-btn${opts.caseSensitive ? ' select' : ''}`}
+                title={t('区分大小写')}
+                aria-pressed={opts.caseSensitive}
+                onClick={toggle('caseSensitive')}
+              >
+                Aa
+              </button>
+              <button
+                type="button"
+                id="searchpanel-whole-word-option-btn"
+                className={`searchpanel-search-option-btn${opts.wholeWord ? ' select' : ''}`}
+                title={t('全字匹配')}
+                aria-pressed={opts.wholeWord}
+                onClick={toggle('wholeWord')}
+              >
+                {t('全字')}
+              </button>
+              <button
+                type="button"
+                id="searchpanel-regexp-option-btn"
+                className={`searchpanel-search-option-btn${opts.regex ? ' select' : ''}`}
+                title={t('正则表达式')}
+                aria-pressed={opts.regex}
+                onClick={toggle('regex')}
+              >
+                .*
+              </button>
+            </span>
+            <span className="search-panel-btn-group search-panel-nav">
+              <button type="button" className="searchpanel-search-option-btn" title={t('上一个（Shift+Enter）')} aria-label={t('上一个（Shift+Enter）')} onClick={onPrev}>
+                ↑
+              </button>
+              <button type="button" className="searchpanel-search-option-btn" title={t('下一个（Enter）')} aria-label={t('下一个（Enter）')} onClick={onNext}>
+                ↓
+              </button>
+              <button
+                type="button"
+                className="searchpanel-search-option-btn"
+                id="md-searchpanel-close-btn"
+                title={t('关闭（Esc）')}
+                aria-label={t('关闭（Esc）')}
+                onClick={onClose}
+              >
+                ✕
+              </button>
+            </span>
           </div>
           <div className="ty-search-panel-row ty-replace-panel-row">
             <input

@@ -6,6 +6,8 @@ import {
   commandsCtx,
   defaultValueCtx,
   editorViewCtx,
+  editorViewOptionsCtx,
+  parserCtx,
   rootCtx,
   serializerCtx,
 } from '@milkdown/kit/core'
@@ -597,6 +599,10 @@ interface MarkdownEditorProps {
   codeIndent?: number
   /** Markdown 扩展语法开关（偏好设置；在编辑器创建时读，改了由 App 重挂） */
   syntax?: SyntaxSwitches
+  /** 只读预览（分栏预览模式的右侧）：不可编辑、不触发 onChange/序列化 */
+  readOnly?: boolean
+  /** 只读预览的外部 markdown 内容（App 的 content 变化时同步替换文档） */
+  previewSource?: string
   ref?: Ref<MarkdownEditorHandle>
 }
 
@@ -615,8 +621,12 @@ function EditorInner({
   codeLineNumbers,
   codeIndent,
   syntax,
+  readOnly,
+  previewSource,
   ref,
 }: MarkdownEditorProps) {
+  const readOnlyRef = useRef(Boolean(readOnly))
+  readOnlyRef.current = Boolean(readOnly)
   // useEditor 工厂只跑一次，用 ref 拿最新的回调
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
@@ -639,6 +649,7 @@ function EditorInner({
   const getView = () => (loading ? null : getInstance()?.ctx.get(editorViewCtx))
 
   serializeNow.current = () => {
+    if (readOnlyRef.current) return
     const view = getView()
     const instance = getInstance()
     if (!view || !instance) return
@@ -650,6 +661,7 @@ function EditorInner({
     }
   }
   notifyDocChanged.current = () => {
+    if (readOnlyRef.current) return
     if (serializeTimerRef.current) clearTimeout(serializeTimerRef.current)
     // 大文档全量序列化本身就是几百毫秒的活，250ms 去抖在慢打字时每次都触发、白干。
     // 按文档大小分两档：小文档保手感，大文档宁可让大纲/字数多落后一点
@@ -856,7 +868,7 @@ function EditorInner({
   // 挂载完成（loading 变 false = Milkdown Created，编辑器此刻才可交互，用户不可能已输入）
   // → 序列化一次回给 App 当「已保存基线」。在可交互之前做，没有吞掉用户输入的窗口
   useEffect(() => {
-    if (loading) return
+    if (loading || readOnlyRef.current) return
     const view = getView()
     const instance = getInstance()
     if (!view || !instance) return
@@ -867,6 +879,24 @@ function EditorInner({
       // 序列化失败不致命：基线维持原文本，守卫最多多弹一次确认（安全方向）
     }
   }, [loading]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 只读预览：App 的 content（源码编辑器 250ms 去抖回传）变化时把 markdown 解析后换进文档
+  useEffect(() => {
+    if (!readOnlyRef.current || loading) return
+    const view = getView()
+    const instance = getInstance()
+    if (!view || !instance) return
+    try {
+      const doc = instance.ctx.get(parserCtx)(previewSource ?? '')
+      if (doc.eq(view.state.doc)) return
+      const tr = view.state.tr
+        .replaceWith(0, view.state.doc.content.size, doc.content)
+        .setMeta('addToHistory', false)
+      view.dispatch(tr)
+    } catch {
+      // 解析失败保留上一次预览，不让整个预览区崩掉
+    }
+  }, [previewSource, loading]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 拼写检查：直接改 contenteditable 的 spellcheck 属性，不用重挂
   useEffect(() => {
@@ -947,6 +977,11 @@ function EditorInner({
       .config((ctx) => {
         ctx.set(rootCtx, root)
         ctx.set(defaultValueCtx, defaultValue)
+        // 只读预览：ProseMirror 从一开始就不可编辑（否则会先可编辑一帧再被关掉）
+        ctx.update(editorViewOptionsCtx, (prev) => ({
+          ...prev,
+          editable: () => !readOnlyRef.current,
+        }))
         // 代码块：CodeMirror 内编辑 + 语法高亮（语言懒加载，用到才进包）
         ctx.update(codeBlockConfig.key, (prev) => ({
           ...prev,
@@ -1000,20 +1035,24 @@ function EditorInner({
     }
     if (sw.diagram) builder = builder.use(mermaidPlugin)
     builder = builder.use(imageViewPlugin(docDirRef, resolveImageRef))
+    // 只读预览不挂编辑辅助插件（斜杠菜单/表情补全/格式条/语法提示）
+    if (!readOnlyRef.current) {
+      builder = builder
+        .use(inputAssistPlugin)
+        .use(syntaxHintsPlugin())
+        .use(bubbleMenuPlugin())
+        .use(slashMenuPlugin(execRef))
+        .use(emojiAutocompletePlugin())
+        .use(
+          copyMarkdownPlugin(() => {
+            const instance = getInstance()
+            if (!instance) return null
+            return (doc: PMNode) =>
+              instance.ctx.get(serializerCtx)(doc) as string | Promise<string>
+          }),
+        )
+    }
     return builder
-      .use(inputAssistPlugin)
-      .use(syntaxHintsPlugin())
-      .use(bubbleMenuPlugin())
-      .use(slashMenuPlugin(execRef))
-      .use(emojiAutocompletePlugin())
-      .use(
-        copyMarkdownPlugin(() => {
-          const instance = getInstance()
-          if (!instance) return null
-          return (doc: PMNode) =>
-            instance.ctx.get(serializerCtx)(doc) as string | Promise<string>
-        }),
-      )
       .use(taskCheckboxPlugin)
       .use(searchPlugin)
       .use(focusPlugin(focusModeRef))
@@ -1027,7 +1066,7 @@ function EditorInner({
   // .write-scroll 是真正的滚动容器：卡片 #write overflow:hidden + 圆角先把滚动条裁进卡片里（滚动条顶不超出圆角），
   // 内层再留出 --card-radius 的顶部边（见 App.css .write-scroll margin-top）。
   return (
-    <div id="write">
+    <div id="write" className={readOnly ? 'preview-readonly' : undefined}>
       <div className="write-scroll">
         <Milkdown />
       </div>

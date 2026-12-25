@@ -183,6 +183,7 @@ export function updateMenu(state: {
   sidebarVisible: boolean
   sidebarTab: string
   sourceMode: boolean
+  splitMode: boolean
   focusMode: boolean
   typewriterMode: boolean
   recentFiles: string[]
@@ -258,6 +259,17 @@ export interface MarkdownList {
 
 export function listMarkdownFiles(root: string): Promise<MarkdownList> {
   return invoke<MarkdownList>('list_markdown_files', { root })
+}
+
+export interface DocEntry {
+  path: string
+  excerpt: string
+  mtime: number | null
+}
+
+/** 文档列表（侧栏文件 tab 的扁平列表）：文件 + 摘要 + 修改时间 */
+export function listDocuments(root: string): Promise<DocEntry[]> {
+  return invoke<DocEntry[]>('list_documents', { root })
 }
 
 /** 「文件 → 导入」：这些格式走系统 Pandoc 转成 markdown */
