@@ -79,8 +79,8 @@ cd site/dist && python3 -m http.server 8080   # 预览生产构建
 ```ts
 export const RELEASE = {
   version: '0.2.1',
-  size: '5.58 MiB',
-  md5: '9666c6fd352c326255bfaccb00056949',
+  size: '5.59 MiB',
+  md5: '1ceaedcdfc4526c50e36ce9db9f0a457',
   url: './download/inkmark_0.2.1_x64-setup.exe',   // ← 或换成网盘/Release 直链
   name: 'inkmark_0.2.1_x64-setup.exe',
 }
@@ -120,8 +120,8 @@ Linux 与 macOS 同样用 `variants` 列出 AppImage/deb 与 Apple Silicon/Intel
     "windows-x64": {
       "url": "https://inkmark.lhaox.com/download/inkmark_0.2.1_x64-setup.exe",
       "fileName": "inkmark_0.2.1_x64-setup.exe",
-      "md5": "b2401160ecfeb6bedc6055bc81d875ae",
-      "size": 5741773
+      "md5": "1ceaedcdfc4526c50e36ce9db9f0a457",
+      "size": 5862687
     }
   }
 }

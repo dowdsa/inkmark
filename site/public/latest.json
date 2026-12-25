@@ -6,44 +6,44 @@
     "windows-x64": {
       "url": "https://inkmark.lhaox.com/download/inkmark_0.2.1_x64-setup.exe",
       "fileName": "inkmark_0.2.1_x64-setup.exe",
-      "md5": "9666c6fd352c326255bfaccb00056949",
-      "size": 5853656
+      "md5": "1ceaedcdfc4526c50e36ce9db9f0a457",
+      "size": 5862687
     },
     "windows-arm64": {
       "url": "https://inkmark.lhaox.com/download/inkmark_0.2.1_arm64-setup.exe",
       "fileName": "inkmark_0.2.1_arm64-setup.exe",
-      "md5": "cd94fa12aa80abc1aa7b03fc6cee9d68",
-      "size": 5595896
+      "md5": "a5195330cbeba0ac126724d2b8d2bbd9",
+      "size": 5603251
     },
     "windows-x86": {
       "url": "https://inkmark.lhaox.com/download/inkmark_0.2.1_x86-setup.exe",
       "fileName": "inkmark_0.2.1_x86-setup.exe",
-      "md5": "33e2ff2c99b9a0f7dfc2763985389fa3",
-      "size": 5627470
+      "md5": "b27af376e6f4ca510a5ac553c5965001",
+      "size": 5635197
     },
     "macos-arm64": {
       "url": "https://inkmark.lhaox.com/download/inkmark_0.2.1_aarch64.dmg",
       "fileName": "inkmark_0.2.1_aarch64.dmg",
-      "md5": "0c684c7e5d3256fcd1557cae6696c462",
-      "size": 7101823
+      "md5": "4c7252f233f7d3bd0184d5cf6fba574c",
+      "size": 7112403
     },
     "macos-x64": {
       "url": "https://inkmark.lhaox.com/download/inkmark_0.2.1_x64.dmg",
       "fileName": "inkmark_0.2.1_x64.dmg",
-      "md5": "7c2915314fd2cc4308a5292e6dda957c",
-      "size": 7420064
+      "md5": "d9e6d72f1413d3024fe88af9e272b161",
+      "size": 7430280
     },
     "linux-appimage": {
       "url": "https://inkmark.lhaox.com/download/inkmark_0.2.1_amd64.AppImage",
       "fileName": "inkmark_0.2.1_amd64.AppImage",
-      "md5": "f81dd1e7d460c019a104a0a88da25fae",
-      "size": 86632952
+      "md5": "3cd9c97073cb7e580583bc6785ec096f",
+      "size": 86657528
     },
     "linux-deb": {
       "url": "https://inkmark.lhaox.com/download/inkmark_0.2.1_amd64.deb",
       "fileName": "inkmark_0.2.1_amd64.deb",
-      "md5": "3b15c0d53579cfd8f6d0c6d4b25677ce",
-      "size": 8065054
+      "md5": "945801ad0c812504b615e921da58452a",
+      "size": 8076448
     }
   }
 }

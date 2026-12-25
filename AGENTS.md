@@ -549,6 +549,8 @@ Windows 原生菜单的观感确认（我这边看不到）。
 
 64. **0.2.0 发布（2026-12-25）**：版本号 0.2.0 同步五处（package/lock、Cargo.toml/lock、tauri.conf、latest.json、site config）；七平台安装包已出并更新 `site/public/download/`（旧 0.1.4 包已清）：Windows x64 5,853,656 / `9666c6fd352c326255bfaccb00056949`、arm64 5,595,896 / `cd94fa12aa80abc1aa7b03fc6cee9d68`、x86 5,627,470 / `33e2ff2c99b9a0f7dfc2763985389fa3`；macOS arm64 7,101,823 / `0c684c7e5d3256fcd1557cae6696c462`、x64 7,420,064 / `7c2915314fd2cc4308a5292e6dda957c`（Actions run 51649350559）；Linux AppImage 86,632,952 / `f81dd1e7d460c019a104a0a88da25fae`、deb 8,065,054 / `3b15c0d53579cfd8f6d0c6d4b25677ce`。本版含参考界面重做、偏好设置完整补齐（语言切换/版本历史/语法提示/格式条/斜杠/表情/复制源码/自动链接/严格模式/图片上传）、应用内更新与三平台原生 PDF 页眉页脚、审计修复与 lens error/warning 清零；`site:build` 与 `site:check -- --deploy` 全通过。
 
+65. **0.2.1 发布（2026-12-25）**：版本号 0.2.1 同步五处；七平台安装包已出并更新 `site/public/download/`（旧 0.2.0 包已清）：Windows x64 5,862,687 / `1ceaedcdfc4526c50e36ce9db9f0a457`、arm64 5,603,251 / `a5195330cbeba0ac126724d2b8d2bbd9`、x86 5,635,197 / `b27af376e6f4ca510a5ac553c5965001`；macOS arm64 7,112,403 / `4c7252f233f7d3bd0184d5cf6fba574c`、x64 7,430,280 / `d9e6d72f1413d3024fe88af9e272b161`（Actions run 51780752265）；Linux AppImage 86,657,528 / `3cd9c97073cb7e580583bc6785ec096f`、deb 8,076,448 / `945801ad0c812504b615e921da58452a`。本版含分栏预览（Ctrl+Shift+M）、文件栏文档列表切换、查找/替换栏嵌入卡片顶部、偏好分类标题、大纲紧凑排版、二级菜单悬停修复与启动恢复误判脏修复；官网更新日志与 latest notes 改为通俗说明；`site:build` 与 `site:check -- --deploy` 全通过。
+
 <!-- aoci:begin -->
 ## AOCI 仓库认知
 

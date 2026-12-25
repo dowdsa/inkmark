@@ -52,7 +52,7 @@ npm run build:mac:x64          # 只构建 Intel
 ```
 
 产物：`src-tauri/target/<target>/release/bundle/dmg/inkmark_<版本>_<arch>.dmg`（当前已生成
-`inkmark_0.2.0_aarch64.dmg` 6.77 MiB 与 `inkmark_0.2.0_x64.dmg` 7.08 MiB，放在 `site/public/download/` 与 `G:\`）。
+`inkmark_0.2.1_aarch64.dmg` 6.78 MiB 与 `inkmark_0.2.1_x64.dmg` 7.09 MiB，放在 `site/public/download/` 与 `G:\`）。
 macOS 的 `print_to_pdf` 用 `WKWebView.printOperationWithPrintInfo` + `NSPrintInfo(NSPrintSaveJob)` 直接写 PDF；
 Linux 用 WebKitGTK `PrintOperation` 打到 GTK「Print to File」；两端的自定义页眉/页脚由 `printpdf`+`lopdf` overlay 合成（需要系统有可嵌入字体）；
 DMG 未签名时首次打开需在「系统设置 → 隐私与安全性」里选择「仍要打开」。每次出包后把 md5/size 填进

@@ -81,9 +81,9 @@ sudo apt update && sudo apt install -y \
 - [x] 外部修改检测（mtime 对比 + 询问弹窗）（2026-10-09）：`read_file` / `write_file` 返回 mtime，窗口获得焦点时比对；本地无改动则静默跟进磁盘内容，有改动才弹「重新加载 / 保留本地」（保留本地会记下当前 mtime，不反复弹）
 - [x] 崩溃恢复（2026-10-09）：输入停下 3 秒把未保存内容写进 `app_config_dir/snapshot.json`（放配置目录而不是系统临时目录，否则会被系统清理），启动时若有快照则问「恢复 / 丢弃」；主动关窗（无论存不存）清掉快照
 - [x] `npm run tauri build` 出安装包（Windows 三架构 / Linux x64 / macOS arm64+x64 全部已出；macOS 由 GitHub Actions macos-15-intel 构建）
-  - [x] Linux x64 安装包：`inkmark_0.2.0_amd64.deb` 7.69 MiB + `inkmark_0.2.0_amd64.AppImage` 82.62 MiB（`npm run build:linux`）
-  - [x] macOS DMG：`inkmark_0.2.0_aarch64.dmg` 6.77 MiB、`inkmark_0.2.0_x64.dmg` 7.08 MiB（GitHub Actions `.github/workflows/build-macos.yml`，未签名）
-  - [x] Windows NSIS 安装包：`inkmark_0.2.0_x64-setup.exe`（5.58 MiB）、`inkmark_0.2.0_arm64-setup.exe`（5.34 MiB）、`inkmark_0.2.0_x86-setup.exe`（5.37 MiB）
+  - [x] Linux x64 安装包：`inkmark_0.2.1_amd64.deb` 7.70 MiB + `inkmark_0.2.1_amd64.AppImage` 82.64 MiB（`npm run build:linux`）
+  - [x] macOS DMG：`inkmark_0.2.1_aarch64.dmg` 6.78 MiB、`inkmark_0.2.1_x64.dmg` 7.09 MiB（GitHub Actions `.github/workflows/build-macos.yml`，未签名）
+  - [x] Windows NSIS 安装包：`inkmark_0.2.1_x64-setup.exe`（5.59 MiB）、`inkmark_0.2.1_arm64-setup.exe`（5.34 MiB）、`inkmark_0.2.1_x86-setup.exe`（5.37 MiB）
     - 实际用到的：`rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc i686-pc-windows-msvc` + `cargo install cargo-xwin` + `apt install llvm clang nsis` + `ln -sf /usr/bin/makensis /usr/local/bin/makensis.exe`
     - ARM64 / x86 必须设 `XWIN_CROSS_COMPILER=clang`（`build:win` 自动设置）；默认 clang-cl 会给 clang 传 `/imsvc` 导致 ring 的 C 编译失败
     - 两点与 BUILD.md 原文不同：llvm 18 自带 `llvm-rc`（不用手建软链，也不需要 clang-cl 包装脚本）；Ubuntu 的 nsis 3.09 直接能用，**没有**必要覆盖成 3.11 的 Include/
