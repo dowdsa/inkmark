@@ -7,9 +7,9 @@
 ## 1. 项目是什么
 
 对标 Typora 的自用桌面 Markdown 编辑器（WYSIWYG）。目标：编辑体验与 Typora 一致，中文 IME 与大文档性能超过 Typora。
-个人自用、无云端、无协作。**当前处于「功能补齐完成（含多标签页/快速打开/扩展语法/图表围栏/Pandoc 导入导出/官网/检查更新）+ 界面按参考界面重做（自绘标题栏/画布卡片/胶囊标签），待人工验收」状态**（2026-12-24）。
+个人自用、无云端、无协作。**当前处于「功能补齐完成（含多标签页/快速打开/分栏预览/文档列表/扩展语法/图表围栏/Pandoc 导入导出/官网/检查更新）+ 界面按参考界面重做（自绘标题栏/画布卡片/胶囊标签），待人工验收」状态**（2026-12-25）。
 
-- 版本 0.2.0；窗口 1200×800；identifier `com.lianhaoxiong.inkmark`
+- 版本 0.2.1；窗口 1200×800；identifier `com.lianhaoxiong.inkmark`
 - **项目以闭源形式公开提供，保留所有权利**；仓库里没有 LICENSE 文件
 - 远程：`git@gitee.com:lian-haoxiong/inkmark.git`（main）
 
@@ -74,7 +74,7 @@ src/types/                     本地 d.ts 覆盖（micromark-extension-mark / m
 src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要同步这里
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
 src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导入导出
-                            / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）/ 应用内更新（下载/校验/重启）+ 字符集读写 + 在跑的 33 个单测
+                            / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）/ 应用内更新（下载/校验/重启）+ 字符集读写 + 在跑的 34 个单测
 site/                       官网（React 19 + TS + Vite 黑白柔和静态站，不展示截图/录屏，闭源无仓库入口，三平台下载栏目 + Windows x64/ARM64/x86 + macOS arm64/x64 DMG + Linux AppImage/deb + 独立更新日志页 /changelog.html；SEO/GEO 预渲染 + JSON-LD + FAQ + robots/sitemap/llms.txt）：src/ 页面源码 + public/ 资源与 latest.json + dist/ 构建产物（npm run site:build）
                             + 分享图 + download/ 安装包
                             + 部署说明与待办清单（site/README.md）
@@ -242,7 +242,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     - Linux/macOS 页眉页脚：WebKit 没有 Chromium header/footerTemplate，统一用 `printpdf`(text_layout) 生成 N 页 overlay（系统字体找 CJK 字体，`${pageNo}` 展开），再用 `lopdf` 把每页做成 Form XObject 叠到 WebKit 输出的每页上（`merge_pdf_overlay`，`title` 由前端传入）。
   - 原「外观（主题网格）」分类按用户要求（除外观）移除；主题切换仍在「主题」菜单。
 - **弹窗（2026-12-24）**：菜单「帮助」只有 快捷键 / 关于… / 检查更新…（**「许可与出处」已取消**）；
-  关于面板 `.about-panel` 居中布局（图标 84px、名称、标语、**一行元信息 `.about-meta-row`：平台（当前系统：Rust `system_info` 命令 → `std::env::consts::OS/ARCH`，显示如 `Windows · x64`；拿不到退回 UA 判断）+ 版本胶囊 `.about-version`（`版本 0.2.0`，恢复之前胶囊样式）**，
+  关于面板 `.about-panel` 居中布局（图标 84px、名称、标语、**一行元信息 `.about-meta-row`：平台（当前系统：Rust `system_info` 命令 → `std::env::consts::OS/ARCH`，显示如 `Windows · x64`；拿不到退回 UA 判断）+ 版本胶囊 `.about-version`（`版本 0.2.1`，恢复之前胶囊样式）**，
   底部 `© 2026 inkmark`；**已去掉 许可/框架/编辑器 行和「界面与主题为自写…」说明行**），弹窗用 `.panel-modal.panel-modal-about`（宽 440px）；
   「已是最新版本」右下角 `update-toast` 3 秒自动消失（`useEffect` 里 `setTimeout(setUpdateStatus('idle'), 3000)`，仍可点击立即关闭）
 - **启动性能（2026-12-24）**：
@@ -413,7 +413,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     **改样式必须改后面那一份**，改前面那份会被静默覆盖。
 17. **菜单 id 要四处手工对齐**：`src-tauri/src/menu.rs` 的 `mod id` ↔ `src/App.tsx` 的 `onMenu()` ↔
     `src/shortcuts.ts` 的 `EDITOR_KEYS` ↔ `src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键表（第四份是纯文案，最容易被忘）。
-18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **187 处 `c.ok()`**（旧记录写 62/70/83/85/107 都过期了；
+18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **211 处 `c.ok()`**（旧记录写 62/70/83/85/107/187 都过期了；
     `docs/REGRESSION.md` 与 `scripts/ui-probe/README.md` 已不再写条数，将来要写就用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）。
     **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：缩放、自动保存计时、
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
@@ -499,7 +499,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 
 39. **字数统计面板**：点右下角「N 词」展开，点击空白处或按 Esc 自动收起（判断 `wordCountRef`/`panelRef`，避免点按钮自己先被 document mousedown 关掉）；右下角字数按钮旁新增换行符切换按钮（Unix 换行符 LF / Windows 换行符 CRLF，文案同 Typora Menu.json），不在字数弹窗里；两个按钮间距 10px，悬浮提示用 `data-tip` 自定义向上弹出（不依赖原生 title 的下方气泡）。内部编辑器始终用 LF，读入时 `detectLineEnding` 记住原文件行尾并 `normalizeLineEndings`，保存/另存时 `applyLineEnding` 转换后写盘；切换行尾算脏（`savedLineEnding` 不同），多标签 stash 与崩溃快照都记录 `lineEnding`/`savedLineEnding`。
 
-40. **检查更新**：当前 `site/public/latest.json` 是 `0.2.0`，与桌面端版本一致，所以手动检查只会提示「已是最新版本（0.2.0）」，这是正常结果而非功能失效；真出新版时把清单版本/notes/url/downloads 改高即可弹更新弹窗。`checkUpdate` 现在不再把请求失败或格式错误静默吞成「已是最新」：Rust 报错/形状不对会走 errorbar；请求带时间戳绕过缓存；`showError` 对 Error 取 message 去掉 `Error: ` 前缀。
+40. **检查更新**：当前 `site/public/latest.json` 是 `0.2.1`，与桌面端版本一致，所以手动检查只会提示「已是最新版本（0.2.1）」，这是正常结果而非功能失效；真出新版时把清单版本/notes/url/downloads 改高即可弹更新弹窗。`checkUpdate` 现在不再把请求失败或格式错误静默吞成「已是最新」：Rust 报错/形状不对会走 errorbar；请求带时间戳绕过缓存；`showError` 对 Error 取 message 去掉 `Error: ` 前缀。
     弹窗在 `src/UpdateDialog.tsx`（CSS 在 App.css「更新弹窗」段）：显示新/当前版本与分组更新日志（notes 按 `## 标题` 分组、`- ` 条目成列表，无 notes 显示空状态）；宽 `min(520px, 100%)`、高 `min(680px, 100dvh - 48px)`，只有日志区滚动、标题和按钮固定；初始焦点在关闭按钮、Esc 关闭、Tab 循环。
     **应用内更新（2026-12-25；审计后更新）**：按钮为「下次提醒 / 立即更新」；弹窗清单入口必须在 `downloads` 里提供 `https://` url + 32 位 `md5` + 正数 `size`（前端 `isUpdateDownload` 与 Rust `parse_update_info`/`validate_update_download` 双重校验；缺字段/非 HTTPS 直接拒绝）。`download_update` 用 ureq 下到 `app_config_dir/updates/<fileName>` 的唯一 `<pid>.<seq>.part`，下载完成强制校验大小与 MD5 后原子改名（失败清 part），缓存命中也重新校验；按 80ms 节流 emit `inkmark://update-progress`。下载中弹窗禁止关闭/遮罩/Esc，并用 ref 防止并发重复下载；`doCheckUpdate` 在下载中不重置进度。完成后 Windows / Linux AppImage 按钮为「重启更新」（`restart_update` 启动安装包并 `app.exit(0)`：Windows `/S /UPDATE /R`，AppImage 自替换重启）；Linux deb / macOS 显示「打开安装包」，只交系统安装器打开、应用不退出（`canRestart` 由 `update_target()` 得出）。重启前检查所有文档未保存改动，有脏文档则提示先保存。
 

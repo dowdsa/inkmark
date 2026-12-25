@@ -78,11 +78,11 @@ cd site/dist && python3 -m http.server 8080   # 预览生产构建
 
 ```ts
 export const RELEASE = {
-  version: '0.2.0',
+  version: '0.2.1',
   size: '5.58 MiB',
   md5: '9666c6fd352c326255bfaccb00056949',
-  url: './download/inkmark_0.2.0_x64-setup.exe',   // ← 或换成网盘/Release 直链
-  name: 'inkmark_0.2.0_x64-setup.exe',
+  url: './download/inkmark_0.2.1_x64-setup.exe',   // ← 或换成网盘/Release 直链
+  name: 'inkmark_0.2.1_x64-setup.exe',
 }
 ```
 
@@ -91,8 +91,8 @@ export const RELEASE = {
 ```ts
 variants: [
   { id: 'x64',   label: 'x64（64 位 · 推荐）', url: RELEASE.url, fileName: RELEASE.name, size: RELEASE.size, md5: RELEASE.md5, version: RELEASE.version, available: true },
-  { id: 'arm64', label: 'ARM64',              url: './download/inkmark_0.2.0_arm64-setup.exe', fileName: '...', size: '5.34 MiB', md5: '...', version: '0.2.0', available: true },
-  { id: 'x86',   label: 'x86（32 位）',        url: './download/inkmark_0.2.0_x86-setup.exe',   fileName: '...', size: '5.37 MiB', md5: '...', version: '0.2.0', available: true },
+  { id: 'arm64', label: 'ARM64',              url: './download/inkmark_0.2.1_arm64-setup.exe', fileName: '...', size: '5.34 MiB', md5: '...', version: '0.2.1', available: true },
+  { id: 'x86',   label: 'x86（32 位）',        url: './download/inkmark_0.2.1_x86-setup.exe',   fileName: '...', size: '5.37 MiB', md5: '...', version: '0.2.1', available: true },
 ]
 ```
 
@@ -105,7 +105,7 @@ Linux 与 macOS 同样用 `variants` 列出 AppImage/deb 与 Apple Silicon/Intel
   每次出包后同步更新 `version / size / md5 / url` 四处。
 - **挂外部**：`url` 换成完整直链（网盘/对象存储/Releases），就不用把二进制塞进仓库。
 
-出包后拿到 MD5：`md5sum site/public/download/inkmark_0.2.0_*-setup.exe`。
+出包后拿到 MD5：`md5sum site/public/download/inkmark_0.2.1_*-setup.exe`。
 
 ## 检查更新怎么接
 
@@ -113,13 +113,13 @@ Linux 与 macOS 同样用 `variants` 列出 AppImage/deb 与 Apple Silicon/Intel
 
 ```json
 {
-  "version": "0.2.0",
+  "version": "0.2.1",
   "url": "https://inkmark.lhaox.com/#download",
   "notes": "这一版改了什么",
   "downloads": {
     "windows-x64": {
-      "url": "https://inkmark.lhaox.com/download/inkmark_0.2.0_x64-setup.exe",
-      "fileName": "inkmark_0.2.0_x64-setup.exe",
+      "url": "https://inkmark.lhaox.com/download/inkmark_0.2.1_x64-setup.exe",
+      "fileName": "inkmark_0.2.1_x64-setup.exe",
       "md5": "b2401160ecfeb6bedc6055bc81d875ae",
       "size": 5741773
     }
@@ -127,7 +127,7 @@ Linux 与 macOS 同样用 `variants` 列出 AppImage/deb 与 Apple Silicon/Intel
 }
 ```
 
-`version` 逐段数值比（`0.2.0 > 0.1.1`，比当前版本不高就不提示）；`notes` 可选；
+`version` 逐段数值比（`0.2.1 > 0.1.1`，比当前版本不高就不提示）；`notes` 可选；
 `downloads` 按平台键提供应用内更新包：`windows-x64 / windows-arm64 / windows-x86 / macos-arm64 / macos-x64 / linux-appimage / linux-deb`，
 每项含完整 `url`、`fileName`、`md5`、`size`（字节）。应用点「立即更新」后下载到本地并校验 MD5/大小，完成后「重启更新」；
 `windows-*` 安装器带 `/S /UPDATE /R` 静默原地升级并重启。
