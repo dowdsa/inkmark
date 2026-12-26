@@ -64,56 +64,6 @@
     radial-gradient(560px 360px at 98% -10%, rgba(127, 227, 196, 0.16), transparent 62%),
     var(--admin-page);
 }
-html[data-theme='dark'] .admin-frame {
-  --admin-page: #161310;
-  --admin-card: #211c17;
-  --admin-inset: #2b251f;
-  --admin-border: rgba(255, 255, 255, 0.08);
-  --admin-border-strong: rgba(255, 255, 255, 0.18);
-  --admin-ink-1: #f8f0e4;
-  --admin-ink-2: #cdbda9;
-  --admin-ink-3: #a5937e;
-  --admin-accent: #f0b429;
-  --admin-on-accent: #211600;
-  --admin-accent-soft: rgba(240, 180, 41, 0.16);
-  --admin-active-bg: #4a3a17;
-  --admin-active-ink: #ffe6ad;
-  --admin-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
-  --admin-shadow-lg: 0 40px 90px -50px rgba(0, 0, 0, 0.75);
-  --admin-tile-downloads: #3b2f16;
-  --admin-tile-downloads-ink: #ffe4ad;
-  --admin-tile-views: #16332b;
-  --admin-tile-views-ink: #c8f3e4;
-  --admin-tile-pending: #3a1e27;
-  --admin-tile-pending-ink: #ffd6e0;
-  --admin-tile-border: rgba(255, 255, 255, 0.08);
-  --admin-tile-shadow: 0 12px 24px -22px rgba(0, 0, 0, 0.5);
-  --admin-downloads-bg: #262217;
-  --admin-views-bg: #172620;
-  --admin-badge-new-bg: #4a3a17;
-  --admin-badge-new-ink: #ffe6ad;
-  --admin-badge-triaged-bg: #173a5e;
-  --admin-badge-triaged-ink: #c9e2ff;
-  --admin-badge-resolved-bg: #124634;
-  --admin-badge-resolved-ink: #b8f3d6;
-  --admin-badge-bug-bg: #4a1425;
-  --admin-badge-bug-ink: #ffd0db;
-  --admin-badge-suggestion-bg: #0f3a35;
-  --admin-badge-suggestion-ink: #b6f2e6;
-  --admin-badge-other-bg: #453413;
-  --admin-badge-other-ink: #ffe4a8;
-  --chart-windows: #6fa0ff;
-  --chart-macos: #ff7ba5;
-  --chart-linux: #ff9d42;
-  --chart-other: #b69cf5;
-  --chart-views: #34d3b2;
-  --glow: var(--admin-accent-soft);
-  --shadow: rgba(0, 0, 0, 0.55);
-  background:
-    radial-gradient(620px 380px at 6% -12%, rgba(240, 180, 41, 0.08), transparent 62%),
-    radial-gradient(560px 360px at 98% -10%, rgba(52, 211, 178, 0.07), transparent 62%),
-    var(--admin-page);
-}
 /* M1：后台单独用 clip，避免 hidden 把 sticky 侧栏变成滚动容器 */
 html:has(.admin-frame),
 body:has(.admin-frame) { overflow-x: clip; }
@@ -147,7 +97,6 @@ body:has(.admin-frame) { overflow-x: clip; }
 .admin-frame.logged-in .admin-user {
   margin-top: auto; padding: 16px 12px 12px; border-top: 1px solid var(--admin-border);
 }
-.admin-frame.logged-in #theme-btn { align-self: flex-start; margin: 8px 8px 0; }
 .admin-frame.logged-in .admin-shell {
   flex: 1; min-width: 0; min-height: 100vh; padding: 44px 44px 72px;
 }
@@ -472,7 +421,6 @@ body:has(.admin-frame) { overflow-x: clip; }
 .admin-loading-stats .admin-skeleton-tile-views { background: var(--admin-tile-views); }
 .admin-loading-stats .admin-skeleton-tile-pending { background: var(--admin-tile-pending); }
 .admin-loading-stats .admin-skeleton-stat .admin-skeleton-line { background: rgba(43, 28, 0, 0.16); }
-html[data-theme='dark'] .admin-loading-stats .admin-skeleton-stat .admin-skeleton-line { background: rgba(255, 255, 255, 0.14); }
 .admin-skeleton-line {
   display: block; width: 82%; height: 10px; margin-bottom: 15px;
   border-radius: 99px; background: var(--admin-inset);
@@ -503,7 +451,6 @@ html[data-theme='dark'] .admin-loading-stats .admin-skeleton-stat .admin-skeleto
   .admin-frame.logged-in .admin-top-btn { width: auto; min-height: 36px; padding: 7px 9px; font-size: 12px; border-radius: 9px; }
   .admin-frame.logged-in .admin-top-btn .admin-icon { display: none; }
   .admin-frame.logged-in .admin-user { display: none; }
-  .admin-frame.logged-in #theme-btn { margin: 0 0 0 4px; width: 34px; height: 34px; }
   .admin-frame.logged-in .admin-shell { padding: 28px 20px 56px; }
 }
 

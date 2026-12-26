@@ -3,7 +3,6 @@ import type { ReactNode, SubmitEvent } from 'react'
 
 const TOKEN_KEY = 'inkmark-admin-token'
 const USER_KEY = 'inkmark-admin-user'
-const THEME_KEY = 'inkmark-site-theme'
 const PAGE_SIZE = 20
 const API_BASE = '/api/admin'
 const API_ENDPOINTS = {
@@ -14,7 +13,6 @@ const API_ENDPOINTS = {
   feedback: (id: number) => `${API_BASE}/feedbacks/${id}`,
 }
 
-type Theme = 'light' | 'dark'
 type Status = 'new' | 'triaged' | 'resolved' | 'closed'
 type Kind = 'bug' | 'suggestion' | 'other'
 
@@ -148,14 +146,6 @@ function readSession(key: string): string {
   }
 }
 
-function readTheme(): Theme {
-  try {
-    return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'
-  } catch {
-    return 'light'
-  }
-}
-
 function formatTime(value: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
@@ -250,15 +240,6 @@ function AdminIcon({ name }: { name: AdminIconName }) {
       aria-hidden="true"
     >
       {ADMIN_ICONS[name]}
-    </svg>
-  )
-}
-
-function ThemeIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-      <circle cx="12" cy="12" r="8" />
-      <path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none" />
     </svg>
   )
 }
@@ -414,7 +395,6 @@ function LoadingSkeleton({ variant }: { variant: 'stats' | 'feedback' }) {
 }
 
 export default function App() {
-  const [theme, setTheme] = useState<Theme>(readTheme)
   const [token, setToken] = useState(() => readSession(TOKEN_KEY))
   const [username, setUsername] = useState(() => readSession(USER_KEY))
   const [usernameInput, setUsernameInput] = useState('')
@@ -437,10 +417,6 @@ export default function App() {
   const [error, setError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
   const [updatingId, setUpdatingId] = useState<number | null>(null)
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-  }, [theme])
 
   useEffect(() => {
     if (!token || section !== 'feedback') return
@@ -516,16 +492,6 @@ export default function App() {
     // clearSession 只操作本地状态，不需要作为依赖
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, section, statsReloadKey])
-
-  const toggleTheme = () => {
-    const next: Theme = theme === 'dark' ? 'light' : 'dark'
-    try {
-      localStorage.setItem(THEME_KEY, next)
-    } catch {
-      /* 隐私模式只切当前页面 */
-    }
-    setTheme(next)
-  }
 
   const clearSession = (message = '') => {
     try {
@@ -666,9 +632,6 @@ export default function App() {
                 </button>
               </>
             )}
-            <button className="icon-btn" id="theme-btn" title="切换黑白主题" aria-label="切换黑白主题" onClick={toggleTheme}>
-              <ThemeIcon />
-            </button>
           </nav>
         </div>
       </header>
