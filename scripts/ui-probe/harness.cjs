@@ -27,6 +27,7 @@ function stubScript(opts = {}) {
   const demo = JSON.stringify(opts.docText ?? demoDoc())
   const recent = JSON.stringify(opts.recentFiles ?? ['/tmp/demo.md'])
   const files = JSON.stringify(opts.files ?? {})
+  const launchFiles = JSON.stringify(opts.launchFiles ?? [])
   const hits = JSON.stringify(opts.searchHits ?? [])
   return `
 window.__cbs = {}; window.__evt = {}; window.__evtId = {}; window.__evtN = 0; window.__cbN = 0;
@@ -78,6 +79,7 @@ window.__TAURI_INTERNALS__ = {
         ? { content: written, mtime: 1, encoding }
         : { content: ${demo}, mtime: 1, encoding };
     }
+    if (cmd === 'take_launch_files') return ${launchFiles};
     if (cmd === 'system_info') return window.__systemInfo ?? { os: 'linux', arch: 'x86_64' };
     if (cmd === 'pandoc_status') return true;
     if (cmd === 'stat_mtime') return window.__mtime ?? null;   // 外部改动检查用，测试里可改
@@ -158,13 +160,14 @@ async function openApp({
   docText, // 可选：换成自定义文档（性能基线用大文档）
   prefs,   // 可选：预置 localStorage（偏好开关）
   files,   // 可选：预置 window.__files（模拟磁盘上已有的文件）
+  launchFiles, // 可选：模拟系统用本应用打开文件时传入的 argv 文件
   locale = 'zh-CN', // 默认按中文环境启动（语言设置默认跟随系统）
 } = {}) {
   const browser = await chromium.launch()
   const page = await browser.newPage({ viewport, locale })
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e.message).slice(0, 200)))
-  await page.addInitScript(stubScript({ docText, prefs, files }))
+  await page.addInitScript(stubScript({ docText, prefs, files, launchFiles }))
   await page.goto(url, { waitUntil: 'networkidle' })
   await page.waitForTimeout(700)
 

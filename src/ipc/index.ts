@@ -58,6 +58,11 @@ export function readFile(path: string): Promise<FileContent> {
   return invoke<FileContent>('read_file', { path })
 }
 
+/** 取走系统「打开方式」/ 文件关联传入的待打开文件（首次启动从 argv 入队） */
+export function takeLaunchFiles(): Promise<string[]> {
+  return invoke<string[]>('take_launch_files')
+}
+
 /** 保存文件；不传 encoding 时沿用该路径读入时记住的字符集。返回新的 mtime 与实际字符集 */
 export function writeFile(
   path: string,

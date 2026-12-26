@@ -10,6 +10,7 @@
 - 自绘标题栏、浅蓝灰画布、白色圆角正文卡片与胶囊标签；菜单（文件/编辑/段落/格式/视图/主题/帮助）支持主题与界面语言切换
 - 多标签页（新建/打开/快速打开都在新标签，脏标签 ● 标记，关闭逐个确认）
 - 快速打开 Ctrl+P（模糊匹配当前文件夹的 Markdown 文件）
+- 系统「打开方式」/ 文件关联传入 .md：首次启动与已运行实例（单实例转发并聚焦窗口）都会加载该文件，不会另开窗口
 - 分栏预览 Ctrl+Shift+M：左边编辑 Markdown 原文，右边同步显示排版效果
 - 侧栏：文件树（懒加载/自然排序/右键重命名/删除到回收站/拖拽移动；条目 14px）与文档列表（卡片显示标题、摘要、日期）一键切换、大纲；未打开文件夹时文件栏提供「打开文件夹…」入口，空栏目不显示占位提示；打开文件夹后文件列上方内嵌「搜索当前文件夹」输入框（结果点击定位）；底部不再有 footer / 新建 + 按钮，滚动条缩窄且无上下箭头
 - YAML front matter：文件开头 `---` 元数据块渲染为 `pre.md-meta-block`（title/tags 等可读，大纲不混入元数据），保存原样写回
@@ -52,7 +53,7 @@ npm run probe              # 无头 Chromium 里的界面行为自查（条数�
 npm test                   # 解析层单测（node 内置 runner，零依赖）
 npm run license:check      # 许可红线：依赖许可 + 专有资源路径 + 版权文本
 npx tsc --noEmit           # 前端类型检查
-cd src-tauri && cargo test # 34 个在跑的 Rust 单测
+cd src-tauri && cargo test # 35 个在跑的 Rust 单测
 npm run build:win          # 交叉编译 Windows 三架构安装包（x64/ARM64/x86）→ 自动投递到 G:\
 npm run build:win:x64      # 只构建 x64
 npm run build:win:arm64    # 只构建 ARM64

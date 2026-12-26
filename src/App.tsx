@@ -80,6 +80,7 @@ import {
   restartUpdate,
   openFileWithFilters,
   statMtime,
+  takeLaunchFiles,
   themesDir,
   updateMenu,
   writeBase64File,
@@ -373,6 +374,13 @@ export default function App() {
   const snapshotWritingRef = useRef(false)
   const recoveredRef = useRef<Snapshot | null>(null)
   recoveredRef.current = recovered
+  // 系统「打开方式」传入的文件：首次启动从 take_launch_files 取，
+  // 已运行实例由 inkmark://open-file 事件追加；等启动恢复/崩溃快照确认完再打开
+  const launchQueueRef = useRef<string[]>([])
+  const launchDrainingRef = useRef(false)
+  const snapshotRestoringRef = useRef(false)
+  const bootDoneRef = useRef(false)
+  const drainLaunchQueueRef = useRef<() => Promise<void>>(async () => {})
   const stateDirtyRef = useRef(false)
   // 侧栏全局搜索的去抖计时器与序号（旧查询的结果不能盖掉新查询）
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -1239,6 +1247,53 @@ export default function App() {
   const sessionReadyRef = useRef(false)
   // 启动动画/恢复完成前先不 show 窗口（等会话文件读好再显示，避免先闪空白卡片再换内容）
   const [bootDone, setBootDone] = useState(() => getSettings().general.onLaunch === 'new')
+  bootDoneRef.current = bootDone
+  const drainLaunchQueue = useCallback(async () => {
+    if (
+      !bootDoneRef.current ||
+      recoveredRef.current ||
+      snapshotRestoringRef.current ||
+      launchDrainingRef.current
+    )
+      return
+    launchDrainingRef.current = true
+    try {
+      while (launchQueueRef.current.length) {
+        if (!bootDoneRef.current || recoveredRef.current || snapshotRestoringRef.current) break
+        const path = launchQueueRef.current.shift()!
+        await openInTab(path)
+      }
+    } finally {
+      launchDrainingRef.current = false
+    }
+  }, [openInTab])
+  drainLaunchQueueRef.current = drainLaunchQueue
+
+  // 注册事件监听后再取初始 argv 队列，避免两次打开之间的竞态漏文件
+  useEffect(() => {
+    let disposed = false
+    const enqueue = (path: unknown) => {
+      if (typeof path !== 'string' || !path) return
+      if (!launchQueueRef.current.includes(path)) launchQueueRef.current.push(path)
+      void drainLaunchQueueRef.current()
+    }
+    const p = listen<string>('inkmark://open-file', (e) => enqueue(e.payload))
+    void p
+      .then(() => takeLaunchFiles())
+      .then((paths) => {
+        if (disposed) return
+        for (const path of paths) enqueue(path)
+      })
+      .catch(() => {})
+    return () => {
+      disposed = true
+      void p.then((f) => f())
+    }
+  }, [])
+  // 恢复会话/崩溃快照处理完后再打开命令行传入的文件
+  useEffect(() => {
+    if (bootDone && !recovered) void drainLaunchQueueRef.current()
+  }, [bootDone, recovered])
   // 把「打开的文件 + 当前文件 + 文件夹」记进 localStorage；启动时按设置恢复
   useEffect(() => {
     if (!sessionReadyRef.current) return
@@ -2376,8 +2431,13 @@ export default function App() {
   /** 恢复崩溃快照：所有标签页 + 待落盘图片；磁盘内容当“已保存版本”，dirty 状态才准 */
   const restoreSnapshot = useCallback(async () => {
     const snap = recovered
+    snapshotRestoringRef.current = true
     setRecovered(null)
-    if (!snap) return
+    if (!snap) {
+      snapshotRestoringRef.current = false
+      void drainLaunchQueueRef.current()
+      return
+    }
     try {
       let sourceTabs: SnapshotTab[] = []
       if (snap.tabs && snap.tabs.length > 0) {
@@ -2502,6 +2562,9 @@ export default function App() {
       }
     } catch (e) {
       showError(e)
+    } finally {
+      snapshotRestoringRef.current = false
+      void drainLaunchQueueRef.current()
     }
   }, [recovered, showError, rewatch, loadTree])
 

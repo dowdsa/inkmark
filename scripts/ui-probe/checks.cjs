@@ -2160,6 +2160,38 @@ const { openApp, checker } = require('./harness.cjs')
       await bubbleApp.close()
     }
 
+    // 回归锁：系统用本应用打开 md（命令行参数 / 已运行实例二次打开）必须加载文件
+    const launchApp = await openApp({
+      chromium,
+      launchFiles: ['/tmp/first.md'],
+      files: {
+        '/tmp/first.md': '# First Launch\n\n来自命令行参数',
+        '/tmp/second.md': '# Second Launch\n\n来自已运行实例的第二次打开',
+      },
+    })
+    try {
+      const lp = launchApp.page
+      await lp.waitForTimeout(1400)
+      const first = await lp.evaluate(() => ({
+        tabs: [...document.querySelectorAll('.tab-item:not(.tab-new) .tab-item-title')].map((x) => (x.textContent || '').replace(' ●', '')),
+        active: (document.querySelector('.tab-item.active .tab-item-title')?.textContent || '').replace(' ●', ''),
+        text: document.querySelector('#write')?.innerText || '',
+      }))
+      c.ok('打开方式：启动参数传入的 md 直接加载为当前文档', first.tabs.includes('first.md') && first.active === 'first.md' && first.text.includes('First Launch'), JSON.stringify(first))
+      // 已运行实例收到第二个文件：走 single-instance → inkmark://open-file 事件
+      await lp.evaluate(() => window.__emit('inkmark://open-file', '/tmp/second.md'))
+      await lp.waitForTimeout(900)
+      const second = await lp.evaluate(() => ({
+        tabs: [...document.querySelectorAll('.tab-item:not(.tab-new) .tab-item-title')].map((x) => (x.textContent || '').replace(' ●', '')),
+        active: (document.querySelector('.tab-item.active .tab-item-title')?.textContent || '').replace(' ●', ''),
+        text: document.querySelector('#write')?.innerText || '',
+      }))
+      c.ok('打开方式：已运行实例二次打开文件切到新标签', second.tabs.includes('second.md') && second.active === 'second.md' && second.text.includes('Second Launch'), JSON.stringify(second))
+      c.ok('打开方式打开文件无 pageerror', launchApp.realErrors().length === 0, launchApp.realErrors().join(' | ').slice(0, 200))
+    } finally {
+      await launchApp.close()
+    }
+
     // 启动恢复上次会话（偏好设置 → 通用 → 启动时）：一次并行读盘、只激活保存的那个标签，
     // 不能像以前逐个 openInTab 那样把每个文件都切一遍（页面连续闪几张文档）；窗口等恢复完再 show()
     const restoreApp = await openApp({

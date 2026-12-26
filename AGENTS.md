@@ -74,7 +74,7 @@ src/types/                     本地 d.ts 覆盖（micromark-extension-mark / m
 src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要同步这里
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
 src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导入导出
-                            / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）/ 应用内更新（下载/校验/重启）+ 字符集读写 + 在跑的 34 个单测
+                            / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）/ 应用内更新（下载/校验/重启）+ 字符集读写 + 在跑的 35 个单测
 site/                       官网（React 19 + TS + Vite Apple 编辑式静态站：首屏 LiveDemo 在线可输入编辑器、Bento 功能、DawnUI 日夜切换滑块、深色性能舞台、平台切换下载；不展示截图/录屏，闭源无仓库入口，三平台下载栏目 + Windows x64/ARM64/x86 + macOS arm64/x64 DMG + Linux AppImage/deb + 独立更新日志页 /changelog.html；SEO/GEO 预渲染 + JSON-LD + FAQ + robots/sitemap/llms.txt）：src/ 页面源码（含 LiveDemo.tsx）+ public/ 资源、dawnui/LICENSE.md（PolyForm Noncommercial 1.0.0）与 latest.json + dist/ 构建产物（npm run site:build）
                             + 分享图 + download/ 安装包
                             + 部署说明与待办清单（site/README.md）
@@ -413,7 +413,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     **改样式必须改后面那一份**，改前面那份会被静默覆盖。
 17. **菜单 id 要四处手工对齐**：`src-tauri/src/menu.rs` 的 `mod id` ↔ `src/App.tsx` 的 `onMenu()` ↔
     `src/shortcuts.ts` 的 `EDITOR_KEYS` ↔ `src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键表（第四份是纯文案，最容易被忘）。
-18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **214 处 `c.ok()`**（旧记录写 62/70/83/85/107/187/211 都过期了；
+18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **217 处 `c.ok()`**（旧记录写 62/70/83/85/107/187/211/214 都过期了；
     `docs/REGRESSION.md` 与 `scripts/ui-probe/README.md` 已不再写条数，将来要写就用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）。
     **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：缩放、自动保存计时、
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
@@ -551,7 +551,8 @@ Windows 原生菜单的观感确认（我这边看不到）。
 
 65. **0.2.1 发布（2026-12-25）**：版本号 0.2.1 同步五处；七平台安装包已出并更新 `site/public/download/`（旧 0.2.0 包已清）：Windows x64 5,862,687 / `1ceaedcdfc4526c50e36ce9db9f0a457`、arm64 5,603,251 / `a5195330cbeba0ac126724d2b8d2bbd9`、x86 5,635,197 / `b27af376e6f4ca510a5ac553c5965001`；macOS arm64 7,112,403 / `4c7252f233f7d3bd0184d5cf6fba574c`、x64 7,430,280 / `d9e6d72f1413d3024fe88af9e272b161`（Actions run 51780752265）；Linux AppImage 86,657,528 / `3cd9c97073cb7e580583bc6785ec096f`、deb 8,076,448 / `945801ad0c812504b615e921da58452a`。本版含分栏预览（Ctrl+Shift+M）、文件栏文档列表切换、查找/替换栏嵌入卡片顶部、偏好分类标题、大纲紧凑排版、二级菜单悬停修复与启动恢复误判脏修复；官网更新日志与 latest notes 改为通俗说明；`site:build` 与 `site:check -- --deploy` 全通过。
 
-66. **文档列表点击后格式条残留修复（2026-12-25）**：选中文字出现 `.inkmark-bubble-menu` 后点击侧栏文档列表（尤其是当前项）时，格式条因失焦不触发 ProseMirror update 而一直留在页面上。`bubbleMenuPlugin` 现在监听编辑器 blur、外部 `pointerdown`（捕获阶段）并设置全局 `bubbleSuppressed`；点击外部/失焦/销毁编辑器立即隐藏并跨新挂载的编辑器生效，只有用户再次在编辑器内 pointerdown/keydown 才恢复，避免换文档后凭程序性选区弹出；探针新增 3 条回归断言（选中出现 / 点击列表收起 / 无 pageerror，现共 214 处 `c.ok()`）。
+66. **文档列表点击后格式条残留修复（2026-12-25）**：选中文字出现 `.inkmark-bubble-menu` 后点击侧栏文档列表（尤其是当前项）时，格式条因失焦不触发 ProseMirror update 而一直留在页面上。`bubbleMenuPlugin` 现在监听编辑器 blur、外部 `pointerdown`（捕获阶段）并设置全局 `bubbleSuppressed`；点击外部/失焦/销毁编辑器立即隐藏并跨新挂载的编辑器生效，只有用户再次在编辑器内 pointerdown/keydown 才恢复，避免换文档后凭程序性选区弹出；探针新增 3 条回归断言（选中出现 / 点击列表收起 / 无 pageerror，现共 217 处 `c.ok()`）。
+67. **系统「打开方式」打开 .md 加载修复（2026-12-26）**：Windows/Linux 首次启动解析 argv（跳过可执行名与 `-` 开关，支持绝对/相对路径，仅接受存在的 md/markdown/txt）存入 `LaunchFiles`；已运行实例由 `tauri-plugin-single-instance = "2"`（必须第一个插件注册）回调解析新 argv 并入队 + emit `inkmark://open-file` + `unminimize/show/set_focus`；macOS 另走 `RunEvent::Opened` 的 file URL。前端 `takeLaunchFiles` 在 `listen` 注册后取初始队列，等 bootDone 且非崩溃恢复/恢复中才经 `openInTab` 打开（事件与队列去重）。Rust 单测 35，探针 217。
 
 <!-- aoci:begin -->
 ## AOCI 仓库认知

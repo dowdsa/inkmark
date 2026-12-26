@@ -19,6 +19,70 @@ use menu::{build_menu, set_menu_language, update_menu};
 /// 所以监听它所在的**目录**（非递归），再按文件名过滤。
 struct WatchState(Mutex<Option<notify::RecommendedWatcher>>);
 
+/// 系统通过「打开方式」/ 文件关联传入的待打开文件（首次启动从 argv 收，
+/// 已运行实例由 single-instance 回调或 macOS Opened 事件追加）
+#[derive(Default)]
+struct LaunchFiles(Mutex<Vec<String>>);
+
+fn is_launch_markdown(path: &Path) -> bool {
+    path.is_file()
+        && path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "md" | "markdown" | "txt"))
+}
+
+/// 从命令行参数里挑出「用本应用打开」的 Markdown 文件；第一个参数是可执行文件自身
+fn launch_files_from_args(args: Vec<String>, cwd: &Path) -> Vec<String> {
+    args.into_iter()
+        .skip(1)
+        .filter_map(|arg| {
+            if arg.is_empty() || arg.starts_with('-') {
+                return None;
+            }
+            let candidate = PathBuf::from(&arg);
+            let candidate = if candidate.is_absolute() {
+                candidate
+            } else {
+                cwd.join(candidate)
+            };
+            is_launch_markdown(&candidate).then(|| candidate.to_string_lossy().into_owned())
+        })
+        .collect()
+}
+
+fn queue_launch_file(app: &tauri::AppHandle, path: PathBuf) {
+    if !is_launch_markdown(&path) {
+        return;
+    }
+    let path = path.to_string_lossy().into_owned();
+    if let Some(state) = app.try_state::<LaunchFiles>() {
+        if let Ok(mut queued) = state.0.lock() {
+            if !queued.iter().any(|p| p == &path) {
+                queued.push(path.clone());
+            }
+        }
+    }
+    let _ = app.emit("inkmark://open-file", path);
+}
+
+fn focus_main_window(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
+#[tauri::command]
+fn take_launch_files(state: tauri::State<LaunchFiles>) -> Vec<String> {
+    state
+        .0
+        .lock()
+        .map(|mut queued| std::mem::take(&mut *queued))
+        .unwrap_or_default()
+}
+
 #[tauri::command(async)]
 fn watch_file(
     app: tauri::AppHandle,
@@ -1324,6 +1388,26 @@ mod tests {
             .join(format!("inkmark-test-{name}-{}.md", std::process::id() + n))
             .to_string_lossy()
             .into()
+    }
+
+    #[test]
+    fn launch_files_from_args_picks_existing_markdown() {
+        let path = tmp_path("launch");
+        fs::write(&path, "# launch").unwrap();
+        let exe = "inkmark.exe".to_string();
+        let cwd = std::env::temp_dir();
+        // 绝对路径、相对 cwd 的路径都能识别；开关参数/不存在的文件忽略
+        let abs = launch_files_from_args(vec![exe.clone(), path.clone()], Path::new("/nonexistent"));
+        assert_eq!(abs, vec![path.clone()]);
+        let name = Path::new(&path).file_name().unwrap().to_string_lossy().into_owned();
+        let rel = launch_files_from_args(vec![exe.clone(), name], &cwd);
+        assert_eq!(rel, vec![path.clone()]);
+        let ignored = launch_files_from_args(
+            vec![exe, "--flag".into(), "/no/such/file.md".into()],
+            &cwd,
+        );
+        assert!(ignored.is_empty());
+        fs::remove_file(&path).unwrap();
     }
 
     #[test]
@@ -3699,9 +3783,19 @@ async fn pdf_export_native() -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let initial_launch_files = launch_files_from_args(std::env::args().collect(), &cwd);
+    let app = tauri::Builder::default()
+        // single-instance 必须第一个注册：第二次点「打开方式」时把文件参数交给已运行实例并聚焦它
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            for path in launch_files_from_args(argv, Path::new(&cwd)) {
+                queue_launch_file(app, PathBuf::from(path));
+            }
+            focus_main_window(app);
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .manage(LaunchFiles(Mutex::new(initial_launch_files)))
         .manage(WatchState(Mutex::new(None)))
         // 原生菜单：建好挂到窗口上，句柄存进 state 供 update_menu 改状态
         .setup(|app| {
@@ -3765,8 +3859,23 @@ pub fn run() {
             check_update,
             update_target,
             download_update,
-            restart_update
+            restart_update,
+            take_launch_files
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+    app.run(|app_handle, event| {
+        // macOS 的 Finder「打开方式」走的是 Opened 事件，不是命令行参数
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = event {
+            for url in urls {
+                if let Ok(path) = url.to_file_path() {
+                    queue_launch_file(app_handle, path);
+                }
+            }
+            focus_main_window(app_handle);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app_handle, event);
+    });
 }
