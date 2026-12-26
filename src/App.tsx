@@ -28,6 +28,7 @@ import {
 import { normalizeEncoding, type TextEncoding } from './encoding'
 import { QuickOpen } from './QuickOpen'
 import { Titlebar, type TabInfo } from './Titlebar'
+import type { MenuCheckState } from './menus'
 import { UpdateDialog, type UpdateDownloadState } from './UpdateDialog'
 import type { SyntaxSwitches } from './editor/syntaxExtensions'
 import {
@@ -103,6 +104,9 @@ const SourceEditor = lazy(() =>
 // 输入停下多久把未保存内容写进崩溃快照；持续输入时最多隔这么久也写一次
 const SNAPSHOT_DEBOUNCE_MS = 3000
 const SNAPSHOT_MAX_INTERVAL_MS = 8000
+
+/** 官网（inkmark.lhaox.com）上的检查更新清单 */
+const UPDATE_URL = 'https://inkmark.lhaox.com/latest.json'
 
 /** File → base64（分块拼接，避免 fromCharCode 参数过多栈溢出） */
 async function toBase64(file: File): Promise<string> {
@@ -210,6 +214,13 @@ function mimeFromName(name: string): string {
 
 type PendingImage = { name: string; data: string; mime: string }
 
+type FlushedImages = { remap: Map<string, string>; written: string[] }
+
+/** 回滚本次新写出的图片文件；删除失败不掩盖原始错误 */
+async function removeImageFiles(paths: string[]): Promise<void> {
+  await Promise.all(paths.map((p) => deletePath(p).catch(() => {})))
+}
+
 interface StashEntry {
   path: string | null
   content: string
@@ -263,8 +274,6 @@ export default function App() {
   >(null)
   const [linkUrl, setLinkUrl] = useState('')
   // ── 检查更新 ──
-  // 官网（inkmark.lhaox.com）上的检查更新清单
-  const UPDATE_URL = 'https://inkmark.lhaox.com/latest.json'
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
   const updateDownloadingRef = useRef(false)
   const [updateDownload, setUpdateDownload] = useState<UpdateDownloadState>({
@@ -351,6 +360,34 @@ export default function App() {
   const [recovered, setRecovered] = useState<Snapshot | null>(null) // 崩溃快照待确认
   const [themeId, setThemeId] = useState<ThemeId>(() => currentThemeId())
   const [recentFiles, setRecentFiles] = useState<string[]>([])
+  // 原生菜单 / 自绘菜单共用同一份状态，避免两处 updateMenu 与 Titlebar 的字段各自漂移
+  const menuSyncState = useMemo(
+    () => ({
+      canEdit: mode === 'wysiwyg',
+      themeId,
+      sidebarVisible,
+      sidebarTab,
+      sourceMode: mode === 'source',
+      splitMode: mode === 'split',
+      focusMode,
+      typewriterMode,
+      recentFiles: settings.general.saveRecent ? recentFiles : [],
+    }),
+    [
+      mode,
+      themeId,
+      sidebarVisible,
+      sidebarTab,
+      focusMode,
+      typewriterMode,
+      recentFiles,
+      settings.general.saveRecent,
+    ],
+  )
+  const menuState = useMemo<MenuCheckState>(
+    () => ({ ...menuSyncState, themes }),
+    [menuSyncState, themes],
+  )
 
   // 可变状态走 ref，保证一次性注册的监听器（快捷键/关窗/拖拽）拿到最新值
   const contentRef = useRef('')
@@ -446,11 +483,10 @@ export default function App() {
     return { words: cjk + latin, chars: selText.length }
   }, [selText])
 
-  const prevEditorKeyRef = useRef(editorKey)
-  if (prevEditorKeyRef.current !== editorKey) {
-    prevEditorKeyRef.current = editorKey
+  // editorKey 变化会重挂编辑器：新实例 onReady 之前不能沿用旧实例的就绪状态
+  useLayoutEffect(() => {
     editorReadyRef.current = false
-  }
+  }, [editorKey])
 
   const applyPendingHit = useCallback(() => {
     const hit = pendingHitRef.current
@@ -485,7 +521,7 @@ export default function App() {
   const expectBaselineRef = useRef<string | null>(null)
   const handleEditorReady = useCallback((markdown: string) => {
     const expected = expectBaselineRef.current
-    if (expected != null) {
+    if (expected !== null) {
       expectBaselineRef.current = null
       // 解析/序列化会规范化文本（setext 标题 → ATX、列表符号、表格对齐等）：
       // 内容仍是加载时的原文，或只被挂载期的规范化 onChange 改成了同一份序列化结果时，
@@ -528,15 +564,39 @@ export default function App() {
     setEncodingState(next)
   }, [])
 
-  /** 把内存里暂存的图片写进 doc目录/assets/，返回 原文件名→返回的相对路径；成功保存文档后再清空 pending */
-  const flushPendingImages = useCallback(async (dir: string, docPath: string): Promise<Map<string, string>> => {
+  /** 把内存里暂存的图片写进 doc目录/assets/；只写正文仍引用到的图片，失败时回滚已写出的文件 */
+  const flushPendingImages = useCallback(async (dir: string, docPath: string, md: string): Promise<FlushedImages> => {
+    // 引用可能做了任意百分号转义（空格 %20、中文 UTF-8 转义等）：整段解码后再匹配 pending 名称
+    const decodedMd = md.replace(/(?:%[0-9a-fA-F]{2})+/g, (seq) => {
+      try {
+        return decodeURIComponent(seq)
+      } catch {
+        return seq
+      }
+    })
+    const items = pendingImages.current.filter((item) => {
+      const ref = `assets/${item.name}`
+      return md.includes(ref) || decodedMd.includes(ref)
+    })
     const remap = new Map<string, string>()
-    const items = pendingImages.current.slice()
+    const written: string[] = []
     const sub = imageCopySubdir(docPath) ?? 'assets'
-    for (const item of items) {
-      remap.set(item.name, await saveImage(dir, item.name, item.data, sub))
+    const results = await Promise.allSettled(
+      items.map(async (item) => {
+        const rel = await saveImage(dir, item.name, item.data, sub)
+        written.push(joinPath(dir, rel))
+        return { name: item.name, rel }
+      }),
+    )
+    const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')
+    if (failed) {
+      await removeImageFiles(written)
+      throw failed.reason
     }
-    return remap
+    for (const result of results) {
+      if (result.status === 'fulfilled') remap.set(result.value.name, result.value.rel)
+    }
+    return { remap, written }
   }, [])
 
   /**
@@ -582,7 +642,8 @@ export default function App() {
     async (path: string, md: string): Promise<boolean> => {
       try {
         const ending = lineEndingRef.current
-        const remap = await flushPendingImages(dirname(path), path)
+        const flushed = await flushPendingImages(dirname(path), path, md)
+        const remap = flushed.remap
         const finalMd = remapPendingImagePaths(md, remap)
         // 偏好设置 → 编辑器 → 保存时在文末添加空行
         let fileText = applyLineEnding(finalMd, ending)
@@ -603,7 +664,10 @@ export default function App() {
             /* 历史留档失败不影响本次保存 */
           }
         }
-        const result = await writeFile(path, fileText, encodingRef.current)
+        const result = await writeFile(path, fileText, encodingRef.current).catch(async (e) => {
+          await removeImageFiles(flushed.written)
+          throw e
+        })
         const actualEncoding = normalizeEncoding(result.encoding)
         pathRef.current = path
         mtimeRef.current = result.mtime
@@ -854,12 +918,12 @@ export default function App() {
           next.delete(path)
         } else {
           next.add(path)
-          if (!tree.some((n) => samePath(dirname(n.path), path))) void loadTree(path)
         }
         return next
       })
+      if (!expanded.has(path) && !tree.some((n) => samePath(dirname(n.path), path))) void loadTree(path)
     },
-    [tree, loadTree],
+    [expanded, tree, loadTree],
   )
 
   /** File → 打开文件夹（同 Typora） */
@@ -902,7 +966,7 @@ export default function App() {
         const next = replacePathPrefix(st.path, oldPath, newPath)
         if (next !== st.path) stashRef.current.set(id, { ...st, path: next })
       }
-      if (pathRef.current != null) {
+      if (pathRef.current !== null) {
         const next = replacePathPrefix(pathRef.current, oldPath, newPath)
         if (next !== pathRef.current) {
           pathRef.current = next
@@ -983,11 +1047,11 @@ export default function App() {
   /** 文件被外部改过时的处理：本地干净就直接跟进，脏就弹冲突。监听事件与窗口聚焦都走它 */
   const checkExternalChange = useCallback(async () => {
     const path = pathRef.current
-    if (!path || mtimeRef.current == null) return
+    if (!path || mtimeRef.current === null) return
     try {
       const current = await statMtime(path)
       // 文件被删/读不到：不在这处理，保存时自然重建
-      if (current == null || current === mtimeRef.current) return
+      if (current === null || current === mtimeRef.current) return
       // 先 flush：去抖窗口里的输入必须算「本地有改动」，否则会被外部内容直接盖掉
       const md = await freshMarkdown()
       if (hasUnsavedChanges(md)) {
@@ -1034,7 +1098,7 @@ export default function App() {
     const path = pathRef.current
     if (!path) return
     const current = await statMtime(path)
-    if (current != null) mtimeRef.current = current
+    if (current !== null) mtimeRef.current = current
   }, [])
 
   // ── 多标签页的操作 ──
@@ -1097,11 +1161,12 @@ export default function App() {
 
   /** 切到另一个 tab（内部实现，调用方必须已持有队列锁） */
   const switchTabRaw = useCallback(
-    async (targetId: number) => {
+    async (targetId: number, opts?: { skipSave?: boolean }) => {
       const cur = activeIdRef.current
       if (targetId === cur) return
       // 偏好设置 → 通用 → 切换标签页时保存：有未保存改动就直接存盘，不再等关标签/关窗才问
-      if (getSettings().general.saveOnSwitch) await saveIfDirtyRef.current?.()
+      // 关闭/退出流程必须传 skipSave：用户点了「不保存」后不能再被自动保存写盘
+      if (getSettings().general.saveOnSwitch && !opts?.skipSave) await saveIfDirtyRef.current?.()
       const stash = stashRef.current.get(targetId)
       if (!stash) return
       await stashCurrent()
@@ -1144,7 +1209,8 @@ export default function App() {
   )
 
   const switchTab = useCallback(
-    (targetId: number) => runTabOp(() => switchTabRaw(targetId)).catch(showError),
+    (targetId: number, opts?: { skipSave?: boolean }) =>
+      runTabOp(() => switchTabRaw(targetId, opts)).catch(showError),
     [runTabOp, switchTabRaw, showError],
   )
 
@@ -1165,7 +1231,7 @@ export default function App() {
 
   /** 新建（Ctrl+N）：新 tab；当前是没碰过的空白新文档就复用它（Typora 不会在空白文档上再叠一个） */
   const newTab = useCallback(() => {
-    if (pathRef.current == null && contentRef.current === '' && savedRef.current === '') return
+    if (pathRef.current === null && contentRef.current === '' && savedRef.current === '') return
     void addTabAndSwitch()
   }, [addTabAndSwitch])
 
@@ -1173,13 +1239,13 @@ export default function App() {
   const openInTab = useCallback(
     (path: string) =>
       runTabOp(async () => {
-        const existing = tabsRef.current.find((t) => t.path != null && samePath(t.path, path))
+        const existing = tabsRef.current.find((t) => t.path !== null && samePath(t.path, path))
         if (existing) {
           await switchTabRaw(existing.id)
           return
         }
         // 当前 tab 是没碰过的空白新文档 → 直接用它（Typora 行为）
-        if (pathRef.current == null && contentRef.current === '' && savedRef.current === '') {
+        if (pathRef.current === null && contentRef.current === '' && savedRef.current === '') {
           await loadDoc(path)
           return
         }
@@ -1200,16 +1266,16 @@ export default function App() {
           await win.destroy().catch(showError)
           return
         }
-        // 切到相邻 tab（switchTabRaw 会把刚关的这个收进 stash，丢掉）
+        // 切到相邻 tab（switchTabRaw 会把刚关的这个收进 stash，丢掉）；关闭流程不自动保存
         const idx = tabsRef.current.findIndex((t) => t.id === id)
         const neighbor = remaining[Math.min(idx, remaining.length - 1)]
-        await switchTabRaw(neighbor.id)
+        await switchTabRaw(neighbor.id, { skipSave: true })
         stashRef.current.delete(id)
         setTabs(remaining)
       }
       void runTabOp(async () => {
-        // 关非当前 tab：先切过去，确认弹窗的文案和保存路径才对得上
-        if (id !== activeIdRef.current) await switchTabRaw(id)
+        // 关非当前 tab：先切过去，确认弹窗的文案和保存路径才对得上（关闭流程不触发自动保存）
+        if (id !== activeIdRef.current) await switchTabRaw(id, { skipSave: true })
         const md = await freshMarkdown()
         if (hasUnsavedChanges(md)) {
           setPendingAction(() => () => {
@@ -1230,18 +1296,8 @@ export default function App() {
 
   /** 同步原生菜单的勾选/可用/最近文件 */
   useEffect(() => {
-    void updateMenu({
-      canEdit: mode === 'wysiwyg',
-      themeId,
-      sidebarVisible,
-      sidebarTab,
-      sourceMode: mode === 'source',
-      splitMode: mode === 'split',
-      focusMode,
-      typewriterMode,
-      recentFiles: settings.general.saveRecent ? recentFiles : [],
-    }).catch(() => {})
-  }, [mode, themeId, sidebarVisible, sidebarTab, focusMode, typewriterMode, recentFiles, settings.general.saveRecent])
+    void updateMenu(menuSyncState).catch(() => {})
+  }, [menuSyncState])
 
   // ── 启动行为 & 会话（偏好设置 → 通用 → 启动时）──
   const sessionReadyRef = useRef(false)
@@ -1356,7 +1412,7 @@ export default function App() {
               }
             }),
           )
-          const files = loaded.filter((f): f is NonNullable<typeof f> => f != null)
+          const files = loaded.filter((f): f is NonNullable<typeof f> => f !== null)
           if (!files.length) return
           const activeIdx = Math.max(
             0,
@@ -1425,7 +1481,7 @@ export default function App() {
           sessionReadyRef.current = true
           setBootDone(true)
         }
-      })()
+      })().catch(showError)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── 查找 / 替换 ──
@@ -1507,7 +1563,7 @@ export default function App() {
         }
       }
       const sub = imageCopySubdir(path)
-      if (sub == null) {
+      if (sub === null) {
         // 保持原位置不动：引用原始绝对路径
         wysiwygRef.current?.insertImage(imageFormatSrc(src), name)
         return
@@ -1730,7 +1786,7 @@ export default function App() {
           joinPath(dirname(src), `${basename(src).replace(/\.[^.]+$/, '')}.md`),
         )
         if (!target) return
-        const existing = tabsRef.current.find((t) => t.path != null && samePath(t.path, target))
+        const existing = tabsRef.current.find((t) => t.path !== null && samePath(t.path, target))
         if (existing) {
           const tabDirty =
             existing.id === activeIdRef.current
@@ -1768,15 +1824,14 @@ export default function App() {
         if (!path) return
         let md = await freshMarkdown()
         const resourceDir = pathRef.current ? dirname(pathRef.current) : dirname(path)
-        if (pendingImages.current.length > 0) {
-          const remap = new Map<string, string>()
-          const sub = imageCopySubdir(pathRef.current ?? path) ?? 'assets'
-          for (const item of pendingImages.current) {
-            remap.set(item.name, await saveImage(resourceDir, item.name, item.data, sub))
-          }
-          md = remapPendingImagePaths(md, remap)
+        const flushed = await flushPendingImages(resourceDir, pathRef.current ?? path, md)
+        if (flushed.remap.size > 0) md = remapPendingImagePaths(md, flushed.remap)
+        try {
+          await exportPandoc(format, path, md, resourceDir, getSettings().export.pandocPath)
+        } catch (e) {
+          await removeImageFiles(flushed.written)
+          throw e
         }
-        await exportPandoc(format, path, md, resourceDir, getSettings().export.pandocPath)
         await afterExportAction(path)
       } catch (e) {
         const msg = String(e)
@@ -1788,7 +1843,7 @@ export default function App() {
         )
       }
     },
-    [showError, freshMarkdown, afterExportAction],
+    [showError, freshMarkdown, afterExportAction, flushPendingImages],
   )
 
   const exportImage = useCallback(async () => {
@@ -1897,6 +1952,13 @@ export default function App() {
         }
         const local = resolveImagePath(src, docDir)
         if (!local) continue
+        // 本地导出只允许内嵌文档目录内的图片，拒绝任意绝对路径与 ../ 越界
+        if (!docDir) continue
+        if (local.split(/[\\/]/).includes('..')) continue
+        const rel = relativePath(docDir, local)
+        if (!rel || rel === '..' || rel.startsWith('../')) continue
+        const ext = local.slice(local.lastIndexOf('.') + 1).toLowerCase()
+        if (!Object.prototype.hasOwnProperty.call(MIME_BY_EXT, ext)) continue
         try {
           const data = await readFileBase64(local)
           img.setAttribute('src', `data:${mimeFromName(local)};base64,${data}`)
@@ -1916,7 +1978,7 @@ export default function App() {
   const doExport = useCallback(
     async (withStyles: boolean) => {
       const body = (mode === 'split' ? previewRef.current : wysiwygRef.current)?.toHTML()
-      if (body == null) {
+      if (body === null || body === undefined) {
         showError(tr('导出需要先退出源代码模式（Ctrl+/）'))
         return
       }
@@ -2022,14 +2084,17 @@ export default function App() {
       }
       const step = (remaining: number[]) => {
         const [next, ...rest] = remaining
-        if (next == null) {
+        if (next === undefined) {
           // 主动关闭：保存或不保存都是用户的选择，快照该清掉，下次启动不该再报恢复
-          void clearSnapshot().catch(showError)
-          void win.destroy().catch(showError)
+          void (async () => {
+            await clearSnapshot().catch(showError)
+            await win.destroy().catch(showError)
+          })()
           return
         }
         void (async () => {
-          await switchTab(next)
+          // 逐个确认脏 tab 时只是切过去展示弹窗，绝不能先按 saveOnSwitch 自动保存
+          await switchTab(next, { skipSave: true })
           setPendingAction(() => () => step(rest))
         })().catch(showError)
       }
@@ -2205,7 +2270,7 @@ export default function App() {
 
   /** 把**所有标签页**的未保存内容 + 待落盘图片写入/清理崩溃快照（先 flush 编辑器最新正文） */
   const writeCrashSnapshot = useCallback(async () => {
-    if (recoveredRef.current || snapshotWritingRef.current) return
+    if (recoveredRef.current || snapshotRestoringRef.current || snapshotWritingRef.current) return
     if (!getSettings().general.recoverDrafts) return
     snapshotWritingRef.current = true
     try {
@@ -2384,19 +2449,7 @@ export default function App() {
   useEffect(() => {
     applyDocumentLang()
     void setMenuLanguage(resolveLang())
-      .then(() =>
-        updateMenu({
-          canEdit: mode === 'wysiwyg',
-          themeId,
-          sidebarVisible,
-          sidebarTab,
-          sourceMode: mode === 'source',
-          splitMode: mode === 'split',
-          focusMode,
-          typewriterMode,
-          recentFiles: settings.general.saveRecent ? recentFiles : [],
-        }),
-      )
+      .then(() => updateMenu(menuSyncState))
       .catch(() => {})
     // 只在语言变化时重建原生菜单；其他状态由上面的 updateMenu effect 同步
   }, [settings.general.language])
@@ -2442,7 +2495,7 @@ export default function App() {
       let sourceTabs: SnapshotTab[] = []
       if (snap.tabs && snap.tabs.length > 0) {
         sourceTabs = snap.tabs
-      } else if (snap.content != null) {
+      } else if (snap.content !== undefined && snap.content !== null) {
         sourceTabs = [
           {
             path: snap.path ?? null,
@@ -2459,8 +2512,12 @@ export default function App() {
         ]
       }
       if (sourceTabs.length === 0) return
-      const restored: SnapshotTab[] = await Promise.all(
+      const restored: (SnapshotTab & { contentClean: boolean })[] = await Promise.all(
         sourceTabs.map(async (t) => {
+          // 快照里正文与已保存内容一致 = 当时是干净的：首次挂载可用序列化结果换基；
+          // 本来就脏的 tab 不能换基，否则会把未保存改动误标为干净
+          const contentClean =
+            normalizeLineEndings(t.content ?? '') === normalizeLineEndings(t.savedContent ?? '')
           let saved = t.savedContent ?? ''
           let mtime = t.mtime ?? null
           let ending = t.lineEnding ?? detectLineEnding(saved)
@@ -2476,7 +2533,7 @@ export default function App() {
               savedEnding = detectLineEnding(f.content)
               ending = t.lineEnding ?? savedEnding
               savedEncoding = normalizeEncoding(f.encoding)
-              if (t.encoding == null) encoding = savedEncoding
+              if (t.encoding === undefined || t.encoding === null) encoding = savedEncoding
             } catch {
               saved = '' // 原文件没了，就当全新内容
             }
@@ -2492,6 +2549,7 @@ export default function App() {
             path,
             content: normalizeLineEndings(t.content ?? ''),
             savedContent: saved,
+            contentClean,
             mtime,
             caret: t.caret ?? null,
             images,
@@ -2526,6 +2584,7 @@ export default function App() {
           savedLineEnding: t.savedLineEnding ?? t.lineEnding ?? 'lf',
           encoding: normalizeEncoding(t.encoding),
           savedEncoding: normalizeEncoding(t.savedEncoding),
+          needsNormalize: t.contentClean,
         })
       })
       activeIdRef.current = activeIdx
@@ -2549,7 +2608,7 @@ export default function App() {
       setContent(activeTab.content)
       setDoc({ path: activeTab.path, savedContent: activeTab.savedContent })
       setSelText('')
-      expectBaselineRef.current = null
+      expectBaselineRef.current = activeTab.contentClean ? activeTab.content : null
       editorReadyRef.current = false
       setMode('wysiwyg')
       setEditorKey((v) => v + 1)
@@ -2572,6 +2631,18 @@ export default function App() {
     setRecovered(null)
     void clearSnapshot().catch(showError)
   }, [showError])
+
+  const renderEditorFallback = () => {
+    // 编辑器 chunk 到达前先占住卡片位置：空白卡片（不做骨架条/闪动，启动空文档看起来就是一张白纸，不闪「加载中」）
+    if (mode === 'wysiwyg') return <div id="write" className="write-loading" aria-busy="true" />
+    if (mode === 'source') return <div className="source-editor source-loading" aria-busy="true" />
+    return (
+      <div className="split-view">
+        <div className="source-editor source-loading" aria-busy="true" />
+        <div id="write" className="write-loading" aria-busy="true" />
+      </div>
+    )
+  }
 
   // 状态类照 Typora 的 body class 模型：native-window / megamenu-opened / typora-sourceview-on / active-tab-*
   // ── 原生菜单 ──
@@ -2733,7 +2804,7 @@ export default function App() {
     typewriterMode && 'ty-on-typewriter-mode',
     `active-tab-${sidebarTab}`,
     sidebarVisible ? 'sidebar-open' : '',
-    folder == null && 'ty-no-mount-folder',
+    folder === null && 'ty-no-mount-folder',
     settings.editor.indentFirstLine && 'inkmark-indent-first-line',
     (settings.markdown.strict || !settings.markdown.preserveLineBreaks) && 'inkmark-collapse-soft-break',
     settings.markdown.mathNumbering && 'inkmark-math-numbering',
@@ -2752,18 +2823,7 @@ export default function App() {
         onNew={newTab}
         sourceMode={mode === 'source'}
         searchOpen={searchOpen}
-        menuState={{
-          canEdit: mode === 'wysiwyg',
-          themeId,
-          themes,
-          sidebarVisible,
-          sidebarTab,
-          sourceMode: mode === 'source',
-          splitMode: mode === 'split',
-          focusMode,
-          typewriterMode,
-          recentFiles,
-        }}
+        menuState={menuState}
         onMenu={onMenu}
         onRequestClose={requestClose}
         onError={showError}
@@ -2833,21 +2893,7 @@ export default function App() {
             {error}{tr('（点击关闭）')}
           </div>
         )}
-            <Suspense
-              fallback={
-                // 编辑器 chunk 到达前先占住卡片位置：空白卡片（不做骨架条/闪动，启动空文档看起来就是一张白纸，不闪「加载中」）
-                mode === 'wysiwyg' ? (
-                  <div id="write" className="write-loading" aria-busy="true" />
-                ) : mode === 'source' ? (
-                  <div className="source-editor source-loading" aria-busy="true" />
-                ) : (
-                  <div className="split-view">
-                    <div className="source-editor source-loading" aria-busy="true" />
-                    <div id="write" className="write-loading" aria-busy="true" />
-                  </div>
-                )
-              }
-            >
+            <Suspense fallback={renderEditorFallback()}>
               {mode === 'wysiwyg' ? (
                 <MarkdownEditor
                   key={editorKey}

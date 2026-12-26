@@ -52,8 +52,22 @@ export function UpdateDialog({ info, currentVersion, download, onDownload, onRes
   const sections = info.notes ? parseNotes(info.notes) : []
   const downloading = download.state === 'downloading'
   const downloadingRef = useRef(downloading)
-  downloadingRef.current = downloading
+  useEffect(() => {
+    downloadingRef.current = downloading
+  }, [downloading])
   const canRestart = download.canRestart !== false
+  const clampedPercent =
+    download.percent === null ? null : Math.max(0, Math.min(100, download.percent))
+  let statusText: string
+  if (download.state === 'error') {
+    statusText = t('下载失败：{message}', { message: download.error || '' })
+  } else if (download.state === 'done') {
+    statusText = canRestart ? t('下载完成，可重启更新') : t('下载完成，可打开安装包')
+  } else if (download.percent !== null) {
+    statusText = t('正在下载更新… {percent}%', { percent: Math.floor(download.percent) })
+  } else {
+    statusText = t('正在下载更新…')
+  }
   // 下载中不响应关闭/遮罩：否则重开弹窗会与后台下载争同一个安装包临时文件
   const requestClose = () => {
     if (!downloading) onClose()
@@ -61,6 +75,9 @@ export function UpdateDialog({ info, currentVersion, download, onDownload, onRes
 
   useEffect(() => {
     closeRef.current?.focus()
+  }, [])
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
@@ -129,24 +146,14 @@ export function UpdateDialog({ info, currentVersion, download, onDownload, onRes
               aria-label={t('更新进度')}
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-valuenow={download.percent !== null ? Math.round(download.percent) : undefined}
+              aria-valuenow={clampedPercent !== null ? Math.round(clampedPercent) : undefined}
             >
               <div
                 className="update-progress-fill"
-                style={download.percent !== null ? { width: `${Math.max(0, Math.min(100, download.percent))}%` } : undefined}
+                style={clampedPercent !== null ? { width: `${clampedPercent}%` } : undefined}
               />
             </div>
-            <div className="update-progress-text">
-              {download.state === 'error'
-                ? t('下载失败：{message}', { message: download.error || '' })
-                : download.state === 'done'
-                  ? canRestart
-                    ? t('下载完成，可重启更新')
-                    : t('下载完成，可打开安装包')
-                  : download.percent !== null
-                    ? t('正在下载更新… {percent}%', { percent: Math.floor(download.percent) })
-                    : t('正在下载更新…')}
-            </div>
+            <div className="update-progress-text">{statusText}</div>
           </div>
         )}
         <div className="update-actions">

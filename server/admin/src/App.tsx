@@ -5,6 +5,14 @@ const TOKEN_KEY = 'inkmark-admin-token'
 const USER_KEY = 'inkmark-admin-user'
 const THEME_KEY = 'inkmark-site-theme'
 const PAGE_SIZE = 20
+const API_BASE = '/api/admin'
+const API_ENDPOINTS = {
+  login: `${API_BASE}/login`,
+  logout: `${API_BASE}/logout`,
+  stats: `${API_BASE}/stats`,
+  feedbacks: `${API_BASE}/feedbacks`,
+  feedback: (id: number) => `${API_BASE}/feedbacks/${id}`,
+}
 
 type Theme = 'light' | 'dark'
 type Status = 'new' | 'triaged' | 'resolved' | 'closed'
@@ -102,6 +110,15 @@ class ApiError extends Error {
   }
 }
 
+function resolveErrorMessage(status: number, data: unknown): string {
+  if (data && typeof data === 'object' && 'error' in data) {
+    const error = data.error
+    if (typeof error === 'string' && error) return error
+  }
+  if (status === 401) return '未授权，Token 不正确'
+  return `请求失败（${status}）`
+}
+
 async function apiRequest<T>(token: string, path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
@@ -118,13 +135,7 @@ async function apiRequest<T>(token: string, path: string, init?: RequestInit): P
     /* 非 JSON 响应按状态码报错 */
   }
   if (!response.ok) {
-    const message =
-      data && typeof data === 'object' && 'error' in data && typeof (data as { error?: unknown }).error === 'string'
-        ? (data as { error: string }).error
-        : response.status === 401
-          ? '未授权，Token 不正确'
-          : `请求失败（${response.status}）`
-    throw new ApiError(response.status, message)
+    throw new ApiError(response.status, resolveErrorMessage(response.status, data))
   }
   return data as T
 }
@@ -374,6 +385,8 @@ function LineChart({ days, series, label }: { days: DayStat[]; series: ChartLine
   )
 }
 
+const statSkeletonTiles = ['downloads', 'views', 'pending'] as const
+
 function LoadingSkeleton({ variant }: { variant: 'stats' | 'feedback' }) {
   const stats = variant === 'stats'
   return (
@@ -384,13 +397,18 @@ function LoadingSkeleton({ variant }: { variant: 'stats' | 'feedback' }) {
           <div className="admin-skeleton admin-skeleton-chart admin-skeleton-views" />
         </>
       )}
-      {Array.from({ length: 3 }, (_, index) => (
-        <div className={`admin-skeleton ${stats ? 'admin-skeleton-stat' : 'admin-skeleton-feedback'}`} key={index}>
-          <span className="admin-skeleton-line short" />
-          <span className="admin-skeleton-line strong" />
-          <span className="admin-skeleton-line" />
-        </div>
-      ))}
+      {Array.from({ length: statSkeletonTiles.length }, (_, index) => {
+        const className = stats
+          ? `admin-skeleton admin-skeleton-stat admin-skeleton-tile-${statSkeletonTiles[index]}`
+          : 'admin-skeleton admin-skeleton-feedback'
+        return (
+          <div className={className} key={index}>
+            <span className="admin-skeleton-line short" />
+            <span className="admin-skeleton-line strong" />
+            <span className="admin-skeleton-line" />
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -431,9 +449,14 @@ export default function App() {
     setError('')
     const query = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) })
     if (status) query.set('status', status)
-    apiRequest<FeedbackList>(token, `/api/admin/feedbacks?${query.toString()}`)
+    apiRequest<FeedbackList>(token, `${API_ENDPOINTS.feedbacks}?${query.toString()}`)
       .then((data) => {
         if (cancelled) return
+        // 筛选结果变少后旧 offset 可能落到最后一页之外：夹回最后一页重新拉取，避免空页误报「暂无反馈」
+        if (data.items.length === 0 && data.total > 0 && offset > 0) {
+          setOffset(Math.max(0, Math.ceil(data.total / PAGE_SIZE) - 1) * PAGE_SIZE)
+          return
+        }
         setItems(data.items)
         setTotal(data.total)
       })
@@ -458,30 +481,34 @@ export default function App() {
   useEffect(() => {
     if (!token || section !== 'home') return
     let cancelled = false
+    const handleRequestError = (err: unknown, fallback: string, onMessage: (message: string) => void) => {
+      if (cancelled) return
+      if (err instanceof ApiError && err.status === 401) {
+        clearSession('登录已过期，请重新登录')
+        return
+      }
+      onMessage(err instanceof Error ? err.message : fallback)
+    }
     setStatsLoading(true)
     setStatsError('')
-    apiRequest<AnalyticsStats>(token, '/api/admin/stats')
+    apiRequest<AnalyticsStats>(token, API_ENDPOINTS.stats)
       .then((data) => {
         if (!cancelled) setStats(data)
       })
       .catch((err: unknown) => {
-        if (cancelled) return
-        if (err instanceof ApiError && err.status === 401) {
-          clearSession('登录已过期，请重新登录')
-          return
-        }
-        setStatsError(err instanceof Error ? err.message : '加载统计失败，请稍后重试')
+        handleRequestError(err, '加载统计失败，请稍后重试', setStatsError)
       })
       .finally(() => {
         if (!cancelled) setStatsLoading(false)
       })
     // 待处理反馈是后台要动手的活，单独取一个总数放在概览页
-    apiRequest<FeedbackList>(token, '/api/admin/feedbacks?status=new&limit=1')
+    const pendingQuery = new URLSearchParams({ status: 'new', limit: '1' })
+    apiRequest<FeedbackList>(token, `${API_ENDPOINTS.feedbacks}?${pendingQuery.toString()}`)
       .then((data) => {
         if (!cancelled) setPendingTotal(data.total)
       })
-      .catch(() => {
-        if (!cancelled) setPendingTotal(null)
+      .catch((err: unknown) => {
+        handleRequestError(err, '加载待处理反馈失败', () => setPendingTotal(null))
       })
     return () => {
       cancelled = true
@@ -523,15 +550,14 @@ export default function App() {
     setPendingTotal(null)
   }
 
-  const handleLogout = async () => {
-    if (token) {
-      try {
-        await apiRequest(token, '/api/admin/logout', { method: 'POST' })
-      } catch {
-        /* 本地会话清理优先 */
-      }
-    }
+  const handleLogout = () => {
+    const currentToken = token
     clearSession()
+    if (currentToken) {
+      void apiRequest(currentToken, API_ENDPOINTS.logout, { method: 'POST' }).catch(() => {
+        /* 本地会话已清理，服务端登出失败不阻塞用户 */
+      })
+    }
   }
 
   const handleLogin = async (event: SubmitEvent<HTMLFormElement>) => {
@@ -545,7 +571,7 @@ export default function App() {
     setLoginError('')
     setNotice('')
     try {
-      const data = await apiRequest<LoginResponse>('', '/api/admin/login', {
+      const data = await apiRequest<LoginResponse>('', API_ENDPOINTS.login, {
         method: 'POST',
         body: JSON.stringify({ username: account, password: passwordInput }),
       })
@@ -576,10 +602,11 @@ export default function App() {
     setUpdatingId(id)
     setError('')
     try {
-      await apiRequest(token, `/api/admin/feedbacks/${id}`, {
+      await apiRequest(token, API_ENDPOINTS.feedback(id), {
         method: 'PATCH',
         body: JSON.stringify({ status: next }),
       })
+      setItems((list) => list.map((item) => (item.id === id ? { ...item, status: next } : item)))
       setReloadKey((value) => value + 1)
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 401) {

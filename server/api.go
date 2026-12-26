@@ -87,7 +87,7 @@ func (a *API) withMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		origin := r.Header.Get("Origin")
-		allowedOrigin := origin != "" && (a.allowedOrigins[origin] || sameOrigin(r, origin))
+		allowedOrigin := origin != "" && (a.allowedOrigins[origin] || sameOrigin(r, origin, a.trustProxy))
 		if allowedOrigin {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Add("Vary", "Origin")
@@ -164,12 +164,28 @@ func (a *API) handleCreateFeedback(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "id": id})
 }
 
-func sameOrigin(r *http.Request, origin string) bool {
+func requestScheme(r *http.Request, trustProxy bool) string {
+	if trustProxy {
+		forwarded := r.Header.Get("X-Forwarded-Proto")
+		if index := strings.IndexByte(forwarded, ','); index >= 0 {
+			forwarded = forwarded[:index]
+		}
+		if proto := strings.ToLower(strings.TrimSpace(forwarded)); proto != "" {
+			return proto
+		}
+	}
+	if r.TLS != nil {
+		return "https"
+	}
+	return "http"
+}
+
+func sameOrigin(r *http.Request, origin string, trustProxy bool) bool {
 	parsed, err := url.Parse(origin)
-	if err != nil || parsed.Host == "" {
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
 		return false
 	}
-	return strings.EqualFold(parsed.Host, r.Host)
+	return strings.EqualFold(parsed.Host, r.Host) && strings.EqualFold(parsed.Scheme, requestScheme(r, trustProxy))
 }
 
 func bearerToken(r *http.Request) string {
@@ -411,8 +427,12 @@ func (a *API) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 	if a.loginLimiter != nil {
 		allowed, retryAfter, err := a.loginLimiter.Allow(r.Context(), "admin-login:"+clientIP(r, a.trustProxy))
 		if err != nil {
+			// 限流后端不可用时 fail closed，避免 Redis 故障期间暴力尝试不受限制
 			log.Printf("admin login limiter unavailable: %v", err)
-		} else if !allowed {
+			writeError(w, http.StatusServiceUnavailable, "服务暂不可用")
+			return
+		}
+		if !allowed {
 			seconds := int(retryAfter.Seconds())
 			if seconds < 1 {
 				seconds = 1

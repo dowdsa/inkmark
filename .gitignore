@@ -12,6 +12,12 @@ src-tauri/gen/
 *.swp
 .DS_Store
 
+# 本地环境变量（含 MySQL/Redis/管理员口令，切勿提交；.env.example 需保留）
+.env
+.env.*
+!.env.example
+!.env.*.example
+
 # Codegraph
 .codegraph/
 
@@ -19,12 +25,14 @@ src-tauri/gen/
 .finesse/
 
 # 官网里放的安装包：默认不提交（专有资源已经清干净，仓库可以公开分发；
-# 要随站点一起发就把这条去掉，见 site/README.md「下载地址怎么配」）
+# 要随站点一起发就把下面四条安装包规则都去掉，见 site/README.md「下载地址怎么配」）
 site/public/download/*.exe
 site/public/download/*.deb
 site/public/download/*.AppImage
 site/public/download/*.dmg
 site/.ssr/
+
+# 构建缓存
 *.tsbuildinfo
 
 # AOCI agent host integration (machine-bound; do not commit)

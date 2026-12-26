@@ -144,6 +144,34 @@ func envIntAllowZero(name string, fallback int) (int, error) {
 }
 
 func runMigrations(ctx context.Context, db *sql.DB) error {
+	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+		version VARCHAR(255) NOT NULL,
+		applied_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+		PRIMARY KEY (version)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`); err != nil {
+		return fmt.Errorf("创建迁移记录表失败: %w", err)
+	}
+	applied := make(map[string]bool)
+	rows, err := db.QueryContext(ctx, `SELECT version FROM schema_migrations`)
+	if err != nil {
+		return fmt.Errorf("读取已应用迁移失败: %w", err)
+	}
+	for rows.Next() {
+		var version string
+		if err := rows.Scan(&version); err != nil {
+			rows.Close()
+			return fmt.Errorf("读取已应用迁移失败: %w", err)
+		}
+		applied[version] = true
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("读取已应用迁移失败: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return fmt.Errorf("读取已应用迁移失败: %w", err)
+	}
+
 	entries, err := migrationFS.ReadDir("migrations")
 	if err != nil {
 		return err
@@ -156,12 +184,19 @@ func runMigrations(ctx context.Context, db *sql.DB) error {
 	}
 	sort.Strings(names)
 	for _, name := range names {
+		if applied[name] {
+			continue
+		}
 		content, err := migrationFS.ReadFile("migrations/" + name)
 		if err != nil {
 			return err
 		}
 		if _, err := db.ExecContext(ctx, string(content)); err != nil {
 			return fmt.Errorf("迁移 %s 失败: %w", name, err)
+		}
+		if _, err := db.ExecContext(ctx,
+			`INSERT INTO schema_migrations (version) VALUES (?) ON DUPLICATE KEY UPDATE version = version`, name); err != nil {
+			return fmt.Errorf("记录迁移 %s 失败: %w", name, err)
 		}
 	}
 	return nil
@@ -181,14 +216,13 @@ func main() {
 		log.Fatalf("解析 MYSQL_DSN 失败: %v", err)
 	}
 	dsn.ParseTime = true
-	// DATETIME 列默认 CURRENT_TIMESTAMP 写的是 MySQL 本地时间；统一连接时区为 UTC，
-	// Go 侧再用 loc=UTC 解析，避免东八区服务器上 createdAt 偏移 8 小时。
+	// DATETIME 列默认 CURRENT_TIMESTAMP 写的是 MySQL 本地时间；强制连接时区与 Go 解析时区
+	// 都为 UTC，避免 DSN 自带的 time_zone/loc 造成 createdAt 偏移。
+	dsn.Loc = time.UTC
 	if dsn.Params == nil {
 		dsn.Params = map[string]string{}
 	}
-	if _, ok := dsn.Params["time_zone"]; !ok {
-		dsn.Params["time_zone"] = "'+00:00'"
-	}
+	dsn.Params["time_zone"] = "'+00:00'"
 	db, err := sql.Open("mysql", dsn.FormatDSN())
 	if err != nil {
 		log.Fatalf("打开 MySQL 失败: %v", err)
@@ -241,17 +275,37 @@ func main() {
 				cancelSeed()
 				log.Fatalf("初始化管理员密码失败（ADMIN_PASSWORD 最长 72 字节）: %v", hashErr)
 			}
-			if err = store.UpsertAdmin(seedCtx, cfg.AdminUsername, string(hash)); err != nil {
-				cancelSeed()
-				log.Fatalf("初始化管理员账号失败: %v", err)
-			}
+			// 先撤销旧会话再提交新密码：如果撤销失败，下次启动仍会因密码不同而重试，
+			// 不会出现「密码已更新、旧会话还留着」的窗口
 			if err = sessions.DeleteAll(seedCtx); err != nil {
 				cancelSeed()
 				log.Fatalf("撤销旧管理会话失败: %v", err)
 			}
+			if err = store.UpsertAdmin(seedCtx, cfg.AdminUsername, string(hash)); err != nil {
+				cancelSeed()
+				log.Fatalf("初始化管理员账号失败: %v", err)
+			}
 			log.Printf("admin account updated: %s", cfg.AdminUsername)
 		} else {
 			log.Printf("admin account ready: %s", cfg.AdminUsername)
+		}
+		stale, err := store.CountAdminsExcept(seedCtx, cfg.AdminUsername)
+		if err != nil {
+			cancelSeed()
+			log.Fatalf("检查旧管理员账号失败: %v", err)
+		}
+		if stale > 0 {
+			// 先撤销旧会话再删旧账号：任一步失败时旧账号仍在，下次启动会重试整套清理
+			if err := sessions.DeleteAll(seedCtx); err != nil {
+				cancelSeed()
+				log.Fatalf("撤销旧管理会话失败: %v", err)
+			}
+			removed, err := store.DeleteAdminsExcept(seedCtx, cfg.AdminUsername)
+			if err != nil {
+				cancelSeed()
+				log.Fatalf("清理旧管理员账号失败: %v", err)
+			}
+			log.Printf("removed stale admin accounts: %d", removed)
 		}
 		cancelSeed()
 	} else {
@@ -293,7 +347,9 @@ func main() {
 	}
 
 	errCh := make(chan error, 1)
+	serverDone := make(chan struct{})
 	go func() {
+		defer close(serverDone)
 		log.Printf("inkmark feedback server listening on %s", cfg.Addr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
@@ -301,13 +357,19 @@ func main() {
 	}()
 
 	select {
-	case <-ctx.Done():
 	case err := <-errCh:
 		log.Fatalf("服务启动失败: %v", err)
+	case <-ctx.Done():
 	}
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancelShutdown()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		log.Printf("关闭服务失败: %v", err)
+	}
+	<-serverDone
+	select {
+	case err := <-errCh:
+		log.Fatalf("服务启动失败: %v", err)
+	default:
 	}
 }

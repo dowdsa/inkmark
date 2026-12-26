@@ -3,11 +3,19 @@ name: Build macOS packages
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: macOS ${{ matrix.arch }}
     # macos-15 现在指向 arm64 runner，容量紧张时排队 15 分钟会被取消；用 x64 的 macos-15-intel 交叉编译两个架构
     runs-on: macos-15-intel
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -24,9 +32,13 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable（pin 到提交，避免可变分支被劫持）
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2（pin 到提交）
+        with:
+          workspaces: src-tauri -> target
 
       - name: Install frontend dependencies
         run: npm ci

@@ -8,5 +8,5 @@ type KeyLike = {
 export function isImeComposing(event: KeyLike): boolean {
   // keyCode 已废弃，但部分浏览器在输入法组合期只有 229 这一个可靠信号。
   const legacyKeyCode = event['keyCode']
-  return legacyKeyCode === 229 || Boolean(event.nativeEvent?.isComposing ?? event.isComposing)
+  return legacyKeyCode === 229 || Boolean(event.nativeEvent?.isComposing || event.isComposing)
 }

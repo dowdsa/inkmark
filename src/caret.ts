@@ -21,7 +21,8 @@ export function findOffset(haystack: string, key: string): number | null {
 
 /** 取 offset 之前最后一个词（含中日韩），用于反向定位 */
 export function wordAt(text: string, offset: number): string | null {
-  const head = text.slice(Math.max(0, offset - 24), offset)
+  const end = Math.min(Math.max(0, offset), text.length)
+  const head = text.slice(Math.max(0, end - 24), end)
   // 允许词后跟空白：光标在行末（文档尾部有个 \n）时也要能取到词
   return /([\p{L}\p{N}]+)\s*$/u.exec(head)?.[1] ?? null
 }

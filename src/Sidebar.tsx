@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Outline } from './Outline'
 import { basename, dirname, isSameOrInside, relativePath, samePath } from './paths'
@@ -71,17 +71,43 @@ interface SidebarProps {
 function Tab({
   id,
   label,
+  active,
   onTab,
 }: {
   id: string
   label: string
+  active: boolean
   onTab: () => void
 }) {
   return (
-    <div className="info-panel-tab" id={id} {...btn(onTab, 'tab')}>
+    <div className="info-panel-tab" id={id} aria-selected={active} {...btn(onTab, 'tab')}>
       <div className="info-panel-tab-title">{label}</div>
       <div className="info-panel-tab-border" />
     </div>
+  )
+}
+
+/** 文件/文件夹图标：目录展开与折叠各一套，文件一套 */
+function TreeNodeIcon({ node, open }: { node: FileNode; open: boolean }) {
+  if (!node.is_dir) {
+    return (
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2">
+        <path d="M3 1h6l4 4v10H3V1zm6 0v4h4" />
+      </svg>
+    )
+  }
+  if (open) {
+    return (
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M1.8 4.2a1 1 0 0 1 1-1h3.1l1.5 1.8h6.8a1 1 0 0 1 1 1v1.1H3.6a1 1 0 0 0-.96.72L1.8 12.6V4.2z" />
+        <path d="M3.6 7.1h10.6a1 1 0 0 1 .96 1.28l-1.2 4.1a1 1 0 0 1-.96.72H2.8a1 1 0 0 1-.96-1.26l1.4-4.1a.9.9 0 0 1 .86-.74z" />
+      </svg>
+    )
+  }
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M1.8 4.2a1 1 0 0 1 1-1h3.1l1.5 1.8h6.8a1 1 0 0 1 1 1v6.3a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1V4.2z" />
+    </svg>
   )
 }
 
@@ -105,7 +131,7 @@ function TreeNode({
   const { renaming, commitRename, cancelRename, dragging, dragOver, setDragging, setDragOver, dropInto } = useTree()
   return (
     <div
-      className={`file-library-node file-tree-node ${activePath != null && samePath(activePath, node.path) ? 'active' : ''} ${dragOver === node.path ? 'drag-over' : ''}`}
+      className={`file-library-node file-tree-node ${activePath !== null && samePath(activePath, node.path) ? 'active' : ''} ${dragOver === node.path ? 'drag-over' : ''}`}
       data-path={node.path}
       data-has-sub={node.has_sub}
       tabIndex={-1}
@@ -141,22 +167,7 @@ function TreeNode({
         {...btn(() => (node.is_dir ? onToggleDir(node.path) : onOpenFile(node.path)), 'treeitem')}
       >
         <i className={`file-node-icon${node.is_dir && open ? ' open-folder' : ''}`}>
-          {node.is_dir ? (
-            open ? (
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M1.8 4.2a1 1 0 0 1 1-1h3.1l1.5 1.8h6.8a1 1 0 0 1 1 1v1.1H3.6a1 1 0 0 0-.96.72L1.8 12.6V4.2z" />
-                <path d="M3.6 7.1h10.6a1 1 0 0 1 .96 1.28l-1.2 4.1a1 1 0 0 1-.96.72H2.8a1 1 0 0 1-.96-1.26l1.4-4.1a.9.9 0 0 1 .86-.74z" />
-              </svg>
-            ) : (
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M1.8 4.2a1 1 0 0 1 1-1h3.1l1.5 1.8h6.8a1 1 0 0 1 1 1v6.3a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1V4.2z" />
-              </svg>
-            )
-          ) : (
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2">
-              <path d="M3 1h6l4 4v10H3V1zm6 0v4h4" />
-            </svg>
-          )}
+          <TreeNodeIcon node={node} open={open} />
         </i>
         {renaming === node.path ? (
           <input
@@ -271,6 +282,14 @@ function formatDocDate(mtime: number | null | undefined, lang: 'zh' | 'en'): str
 
 const useTree = () => useContext(TreeCtx)
 
+/** 与 samePath 同口径的 Map 键：统一分隔符、压缩重复/结尾斜杠，Windows 风格不区分大小写 */
+function treePathKey(path: string): string {
+  const normalized = path.replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/\/+$/, '')
+  const rooted = normalized === '' && (path.startsWith('/') || path.startsWith('\\')) ? '/' : normalized
+  const isWindows = /^[A-Za-z]:/.test(path) || path.includes('\\') || path.startsWith('//')
+  return isWindows ? rooted.toLowerCase() : rooted
+}
+
 export function Sidebar({
   tab,
   onTab,
@@ -303,6 +322,14 @@ export function Sidebar({
 }: SidebarProps) {
   const { t, lang } = useI18n()
   const resizing = useRef(false)
+  const resizeCleanupRef = useRef<(() => void) | null>(null)
+  // 侧栏卸载时清理可能还挂着的拖拽监听与 sidebar-resizing 类
+  useEffect(
+    () => () => {
+      resizeCleanupRef.current?.()
+    },
+    [],
+  )
   // 右键菜单 / 重命名 / 删除确认
   const [ctxMenu, setCtxMenu] = useState<{ path: string; x: number; y: number } | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -311,30 +338,67 @@ export function Sidebar({
   const [dragging, setDragging] = useState<string | null>(null)
   const [dragOver, setDragOver] = useState<string | null>(null)
 
-  const dropInto = (targetDir: string) => {
-    const src = dragging
-    setDragging(null)
-    setDragOver(null)
-    if (!src || samePath(dirname(src), targetDir)) return
-    if (isSameOrInside(targetDir, src)) return // 目录不能拖进自己/后代
-    void onMove(src, targetDir).catch(() => {}) // 错误条由 App 弹
-  }
+  // 右键菜单开着时 Esc 关闭（拦住全局 Esc，避免顺手关掉别的面板）
+  useEffect(() => {
+    if (!ctxMenu) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      setCtxMenu(null)
+    }
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
+  }, [ctxMenu])
 
+  const dropInto = useCallback(
+    (targetDir: string) => {
+      const src = dragging
+      setDragging(null)
+      setDragOver(null)
+      if (!src || samePath(dirname(src), targetDir)) return
+      if (isSameOrInside(targetDir, src)) return // 目录不能拖进自己/后代
+      void onMove(src, targetDir).catch(() => {}) // 错误条由 App 弹
+    },
+    [dragging, onMove],
+  )
+
+  // 重命名状态：Escape 取消后输入框卸载可能触发 blur，不能让它把已取消的改名提交出去；
+  // 提交成功后同样吞掉迟到的 blur，失败时恢复可再次提交
+  const renameCancelledRef = useRef(false)
+  const renameSubmittedRef = useRef(false)
   const renameBusy = useRef(false)
-  const commitRename = (path: string, newName: string) => {
-    if (renameBusy.current) return
+  const startRename = useCallback((path: string) => {
+    renameCancelledRef.current = false
+    renameSubmittedRef.current = false
+    renameBusy.current = false
+    setRenaming(path)
+  }, [])
+  const cancelRename = useCallback(() => {
+    renameCancelledRef.current = true
+    setRenaming(null)
+  }, [])
+  const commitRename = useCallback((path: string, newName: string) => {
+    if (renameCancelledRef.current || renameSubmittedRef.current || renameBusy.current) return
+    const trimmed = newName.trim()
+    if (!trimmed || trimmed === basename(path)) {
+      renameCancelledRef.current = true
+      setRenaming(null)
+      return
+    }
+    renameSubmittedRef.current = true
     renameBusy.current = true
     void (async () => {
       try {
-        await onRename(path, newName)
+        await onRename(path, trimmed)
         setRenaming(null)
       } catch {
-        // App 已弹错误条；留着输入框让用户改个名字
-      } finally {
+        // App 已弹错误条；留着输入框让用户改个名字，允许再次提交/失焦重试
+        renameSubmittedRef.current = false
         renameBusy.current = false
       }
     })()
-  }
+  }, [onRename])
 
   const confirmDelete = () => {
     const path = deleting
@@ -342,8 +406,20 @@ export function Sidebar({
     if (path) void onDelete(path).catch(() => {}) // 错误条由 App 弹
   }
 
-  const childrenOf = (parent: string): FileNode[] =>
-    tree.filter((n) => !samePath(n.path, parent) && samePath(dirname(n.path), parent))
+  const childrenByParent = useMemo(() => {
+    const map = new Map<string, FileNode[]>()
+    for (const node of tree) {
+      const key = treePathKey(dirname(node.path))
+      const list = map.get(key)
+      if (list) list.push(node)
+      else map.set(key, [node])
+    }
+    return map
+  }, [tree])
+  const childrenOf = useCallback(
+    (parent: string): FileNode[] => childrenByParent.get(treePathKey(parent)) ?? [],
+    [childrenByParent],
+  )
 
   // 文档列表：只列文件（不显示文件夹/目录分组），按相对路径自然排序；标题用去扩展名的文件名
   const docRows = useMemo(() => {
@@ -360,6 +436,7 @@ export function Sidebar({
 
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault()
+    resizeCleanupRef.current?.()
     resizing.current = true
     const root = document.documentElement
     root.classList.add('sidebar-resizing') // 拖拽时禁掉宽度过渡，避免跟在鼠标后面追
@@ -367,6 +444,7 @@ export function Sidebar({
     const startW = sidebarWidth
     let latest = startW
     let frame = 0
+    let finished = false
     const paint = () => {
       frame = 0
       root.style.setProperty('--sidebar-width', `${latest}px`)
@@ -379,44 +457,139 @@ export function Sidebar({
       // 每帧只写一次 CSS 变量：不走 React 渲染，正文/侧栏/状态栏一起跟手
       if (!frame) frame = requestAnimationFrame(paint)
     }
-    const onUp = () => {
+    const finish = (commit: boolean) => {
+      if (finished) return
+      finished = true
       resizing.current = false
       if (frame) cancelAnimationFrame(frame)
-      root.style.setProperty('--sidebar-width', `${latest}px`)
       root.classList.remove('sidebar-resizing')
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
-      if (latest !== startW) onResizeWidth(latest)
+      window.removeEventListener('blur', onBlur)
+      resizeCleanupRef.current = null
+      if (commit) {
+        root.style.setProperty('--sidebar-width', `${latest}px`)
+        if (latest !== startW) onResizeWidth(latest)
+      }
     }
+    const onUp = () => finish(true)
+    const onBlur = () => finish(true)
+    resizeCleanupRef.current = () => finish(false)
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
+    window.addEventListener('blur', onBlur)
   }
 
+  const renderSearchResults = () => (
+    <div id="file-library-search-result">
+      {searchHits.map((h, i) => (
+        <div
+          key={`${h.path}:${h.line}:${i}`}
+          className="ty-search-item"
+          {...btn(() => onOpenHit(h))}
+        >
+          <div className="ty-search-item-summary">
+            <span className="file-list-item-file-name">{basename(h.path)}</span>
+            <span className="file-list-item-parent-loc">{dirname(h.path)}</span>
+          </div>
+          <div className="ty-search-item-line">{h.text}</div>
+        </div>
+      ))}
+      {searchHits.length > 0 && searchTruncated && (
+        <div className="empty-file-placehoder">{t('结果不全：最多扫描 500 个文件、返回 200 条命中')}</div>
+      )}
+    </div>
+  )
+
+  const renderDocList = () => {
+    if (documentsBusy && docRows.length === 0) {
+      return <div className="empty-file-placehoder">{t('加载中')}</div>
+    }
+    return (
+      <div id="file-library-list" className="file-library-list" role="listbox" aria-label={t('文档列表')}>
+        {docRows.map((row) => (
+          <button
+            type="button"
+            key={row.path}
+            className={`file-list-doc${activePath !== null && samePath(activePath, row.path) ? ' active' : ''}`}
+            title={row.path}
+            role="option"
+            aria-selected={activePath !== null && samePath(activePath, row.path)}
+            onClick={() => onOpenFile(row.path)}
+          >
+            <span className="file-list-doc-title">{row.title}</span>
+            {row.excerpt && <span className="file-list-doc-excerpt">{row.excerpt}</span>}
+            {row.dateLabel && <span className="file-list-doc-date">{row.dateLabel}</span>}
+          </button>
+        ))}
+      </div>
+    )
+  }
+
+  const renderTree = (rootDir: string) => {
+    if (busy) return <div className="empty-file-placehoder">{t('加载中')}</div>
+    const roots = childrenOf(rootDir)
+    return (
+      <>
+        {roots.map((n) => (
+          <TreeNode
+            key={n.path}
+            node={n}
+            depth={0}
+            expanded={expanded}
+            onToggleDir={onToggleDir}
+            onOpenFile={onOpenFile}
+            activePath={activePath}
+          />
+        ))}
+      </>
+    )
+  }
+
+  const renderLibraryBody = (rootDir: string) => {
+    if (searchQuery.trim()) return renderSearchResults()
+    if (viewMode === 'list') return renderDocList()
+    return renderTree(rootDir)
+  }
+
+  const treeCtxValue = useMemo<TreeCtxValue>(
+    () => ({
+      childrenOf,
+      loadedDirs,
+      renaming,
+      startRename,
+      commitRename,
+      cancelRename,
+      dragging,
+      dragOver,
+      setDragging,
+      setDragOver,
+      dropInto,
+    }),
+    [childrenOf, loadedDirs, renaming, startRename, commitRename, cancelRename, dragging, dragOver, dropInto],
+  )
+
   return (
-    <TreeCtx.Provider
-      value={{
-        childrenOf,
-        loadedDirs,
-        renaming,
-        startRename: setRenaming,
-        commitRename,
-        cancelRename: () => setRenaming(null),
-        dragging,
-        dragOver,
-        setDragging,
-        setDragOver,
-        dropInto,
-      }}
-    >
+    <TreeCtx.Provider value={treeCtxValue}>
       {/* use-file-tree-style：Typora 加在 #typora-sidebar 上；底部 footer 与新建 + 按钮已去掉，
           文件树/搜索区直接铺满侧栏高度 */}
       <div className="typora-sidebar use-file-tree-style stopselect" id="typora-sidebar">
         {/* tab 只留「文件 / 大纲」；id 必须是 info-panel-tab-file（单数）——chrome.css 的
             .active-tab-files #info-panel-tab-file{font-weight:700} 与 4px 下划线只认它。
             文件夹搜索框内嵌在「文件」栏文件列上方，打开文件夹时才显示 */}
-        <div className="info-panel-tab-wrapper ty-tab-wrapper">
-          <Tab id="info-panel-tab-file" label={t('文件', undefined, 'Files')} onTab={() => onTab('files')} />
-          <Tab id="info-panel-tab-outline" label={t('大纲')} onTab={() => onTab('outline')} />
+        <div className="info-panel-tab-wrapper ty-tab-wrapper" role="tablist">
+          <Tab
+            id="info-panel-tab-file"
+            label={t('文件', undefined, 'Files')}
+            active={tab === 'files'}
+            onTab={() => onTab('files')}
+          />
+          <Tab
+            id="info-panel-tab-outline"
+            label={t('大纲')}
+            active={tab === 'outline'}
+            onTab={() => onTab('outline')}
+          />
         </div>
         <div className="sidebar-content" id="sidebar-content">
           {tab === 'files' && (
@@ -428,10 +601,13 @@ export function Sidebar({
                 const el = (e.target as HTMLElement).closest('[data-path]') as HTMLElement | null
                 if (!el?.dataset.path) return
                 e.preventDefault()
+                // 键盘/脚本派发的 contextmenu 可能没有坐标（undefined），直接 Math.min 会得到 NaN 写进 style
+                const clientX = Number.isFinite(e.clientX) ? e.clientX : 0
+                const clientY = Number.isFinite(e.clientY) ? e.clientY : 0
                 setCtxMenu({
                   path: el.dataset.path,
-                  x: Math.min(e.clientX, window.innerWidth - 160),
-                  y: Math.min(e.clientY, window.innerHeight - 120),
+                  x: Math.max(0, Math.min(clientX, window.innerWidth - 160)),
+                  y: Math.max(0, Math.min(clientY, window.innerHeight - 120)),
                 })
               }}
             >
@@ -477,64 +653,7 @@ export function Sidebar({
                       )}
                     </button>
                   </div>
-                  {searchQuery.trim() ? (
-                    <div id="file-library-search-result">
-                      {searchHits.map((h, i) => (
-                        <div
-                          key={`${h.path}:${h.line}:${i}`}
-                          className="ty-search-item"
-                          onClick={() => onOpenHit(h)}
-                        >
-                          <div className="ty-search-item-summary">
-                            <span className="file-list-item-file-name">{basename(h.path)}</span>
-                            <span className="file-list-item-parent-loc">{dirname(h.path)}</span>
-                          </div>
-                          <div className="ty-search-item-line">{h.text}</div>
-                        </div>
-                      ))}
-                      {searchHits.length > 0 && searchTruncated && (
-                        <div className="empty-file-placehoder">{t('结果不全：最多扫描 500 个文件、返回 200 条命中')}</div>
-                      )}
-                    </div>
-                  ) : viewMode === 'list' ? (
-                    documentsBusy && docRows.length === 0 ? (
-                      <div className="empty-file-placehoder">{t('加载中')}</div>
-                    ) : (
-                      <div id="file-library-list" className="file-library-list" role="listbox" aria-label={t('文档列表')}>
-                        {docRows.map((row) => (
-                          <button
-                            type="button"
-                            key={row.path}
-                            className={`file-list-doc${activePath != null && samePath(activePath, row.path) ? ' active' : ''}`}
-                            title={row.path}
-                            role="option"
-                            aria-selected={activePath != null && samePath(activePath, row.path)}
-                            onClick={() => onOpenFile(row.path)}
-                          >
-                            <span className="file-list-doc-title">{row.title}</span>
-                            {row.excerpt && <span className="file-list-doc-excerpt">{row.excerpt}</span>}
-                            {row.dateLabel && <span className="file-list-doc-date">{row.dateLabel}</span>}
-                          </button>
-                        ))}
-                      </div>
-                    )
-                  ) : busy ? (
-                    <div className="empty-file-placehoder">{t('加载中')}</div>
-                  ) : (
-                    tree
-                      .filter((n) => samePath(dirname(n.path), folder))
-                      .map((n) => (
-                        <TreeNode
-                          key={n.path}
-                          node={n}
-                          depth={0}
-                          expanded={expanded}
-                          onToggleDir={onToggleDir}
-                          onOpenFile={onOpenFile}
-                          activePath={activePath}
-                        />
-                      ))
-                  )}
+                  {renderLibraryBody(folder)}
                 </>
               )}
             </div>
@@ -564,21 +683,38 @@ export function Sidebar({
             >
               <ul
                 className="dropdown-menu context-menu"
+                role="menu"
                 style={{ left: ctxMenu.x, top: ctxMenu.y }}
                 onMouseDown={(e) => e.stopPropagation()}
               >
                 <li>
-                  <a role="menuitem" onClick={() => { setRenaming(ctxMenu.path); setCtxMenu(null) }}>
+                  <a
+                    autoFocus
+                    {...btn(() => {
+                      startRename(ctxMenu.path)
+                      setCtxMenu(null)
+                    }, 'menuitem')}
+                  >
                     {t('重命名')}
                   </a>
                 </li>
                 <li>
-                  <a role="menuitem" onClick={() => { setDeleting(ctxMenu.path); setCtxMenu(null) }}>
+                  <a
+                    {...btn(() => {
+                      setDeleting(ctxMenu.path)
+                      setCtxMenu(null)
+                    }, 'menuitem')}
+                  >
                     {t('删除')}
                   </a>
                 </li>
                 <li>
-                  <a role="menuitem" onClick={() => { onReveal(ctxMenu.path); setCtxMenu(null) }}>
+                  <a
+                    {...btn(() => {
+                      onReveal(ctxMenu.path)
+                      setCtxMenu(null)
+                    }, 'menuitem')}
+                  >
                     {t('在文件管理器中显示')}
                   </a>
                 </li>

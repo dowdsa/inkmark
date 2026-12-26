@@ -144,10 +144,15 @@ export default function FeedbackPage() {
   const [success, setSuccess] = useState(false)
   const [error, setError] = useState('')
   const titleRef = useRef<HTMLInputElement>(null)
+  const submittingRef = useRef(false)
+  const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     const raf = window.requestAnimationFrame(() => titleRef.current?.focus())
-    return () => window.cancelAnimationFrame(raf)
+    return () => {
+      window.cancelAnimationFrame(raf)
+      abortRef.current?.abort()
+    }
   }, [])
 
   const resetForm = () => {
@@ -164,21 +169,40 @@ export default function FeedbackPage() {
 
   const handleSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (submitting) return
+    if (submittingRef.current) return
+    const trimmedTitle = title.trim()
+    const trimmedContent = content.trim()
+    if (trimmedTitle.length < 2) {
+      setError('标题至少需要 2 个字符')
+      return
+    }
+    if (trimmedContent.length < 5) {
+      setError('详细描述至少需要 5 个字符')
+      return
+    }
     setError('')
+    submittingRef.current = true
     setSubmitting(true)
+    const controller = new AbortController()
+    abortRef.current = controller
+    let timedOut = false
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, 15_000)
     try {
       const response = await fetch(FEEDBACK_API, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           kind,
-          title: title.trim(),
-          content: content.trim(),
+          title: trimmedTitle,
+          content: trimmedContent,
           contact: contact.trim(),
           appVersion: appVersion.trim(),
           platform,
-          pageUrl: window.location.href,
+          pageUrl: window.location.origin + window.location.pathname,
           website,
         }),
       })
@@ -188,18 +212,26 @@ export default function FeedbackPage() {
       } catch {
         /* 非 JSON 响应按通用错误处理 */
       }
+      if (timedOut) {
+        setError('提交超时，请检查网络后重试')
+        return
+      }
       if (!response.ok) {
         const message =
-          data && typeof data === 'object' && 'error' in data && typeof (data as { error?: unknown }).error === 'string'
-            ? (data as { error: string }).error
+          data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
+            ? data.error
             : '提交失败，请稍后再试'
         setError(message)
         return
       }
       setSuccess(true)
     } catch {
-      setError('网络异常，请检查连接后重试')
+      if (timedOut) setError('提交超时，请检查网络后重试')
+      else if (!controller.signal.aborted) setError('网络异常，请检查连接后重试')
     } finally {
+      window.clearTimeout(timeoutId)
+      if (abortRef.current === controller) abortRef.current = null
+      submittingRef.current = false
       setSubmitting(false)
     }
   }

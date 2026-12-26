@@ -2,7 +2,7 @@
 
 ## 环境要求
 
-- Node.js `26.15.1`（`.nvmrc` 固定；用 nvm 时在仓库根执行 `nvm use`，CI 也按 `.nvmrc` 安装）
+- Node.js `26.15`（`.nvmrc` 固定到 minor；用 nvm 时在仓库根执行 `nvm use`，CI 也按 `.nvmrc` 安装）
 - Rust 工具链见 AGENTS.md（Linux 本机构建需 WebKitGTK/GTK 3 开发库）
 
 ## Linux 本机（开发/调试）

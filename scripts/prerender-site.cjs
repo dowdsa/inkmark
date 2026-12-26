@@ -12,23 +12,38 @@ const PAGES = [
   { file: 'changelog.html', page: 'changelog', jsonLd: false },
   { file: 'feedback.html', page: 'feedback', jsonLd: false },
 ]
+const ROOT_MARKER = '<div id="root"></div>'
 
 ;(async () => {
-  const mod = await import(pathToFileURL(path.join(SSR_DIR, 'entry-server.js')).href)
+  const entry = path.join(SSR_DIR, 'entry-server.js')
+  if (!fs.existsSync(entry)) {
+    throw new Error(`找不到 SSR 产物 ${path.relative(ROOT, entry)}（请先执行 site:build 的 SSR 构建）`)
+  }
+  const mod = await import(pathToFileURL(entry).href)
   const jsonLd = mod.renderJsonLd()
   for (const { file, page, jsonLd: withJsonLd } of PAGES) {
     const outFile = path.join(DIST_DIR, file)
     let html = fs.readFileSync(outFile, 'utf8')
-    if (!html.includes('<div id="root"></div>')) {
-      throw new Error(`site/dist/${file} 里没有找到 <div id="root"></div>`)
+    if (!html.includes(ROOT_MARKER)) {
+      throw new Error(`${path.relative(ROOT, outFile)} 里没有找到 ${ROOT_MARKER}`)
     }
     const appHtml = mod.render(page)
-    html = html.replace('<div id="root"></div>', `<div id="root">${appHtml}</div>`)
-    if (withJsonLd && !html.includes('application/ld+json')) {
-      html = html.replace('</head>', `    <script type="application/ld+json">${jsonLd}</script>\n  </head>`)
+    // 用 replacer 函数按字面插入：字符串替换会把正文里的 $& / $` / $' / $$ 当特殊模式解析
+    html = html.replace(ROOT_MARKER, () => `<div id="root">${appHtml}</div>`)
+    let jsonLdNote = ''
+    if (withJsonLd) {
+      if (html.includes('application/ld+json')) {
+        jsonLdNote = '（已有 JSON-LD）'
+      } else {
+        if (!html.includes('</head>')) {
+          throw new Error(`${path.relative(ROOT, outFile)} 里没有找到 </head>，无法注入 JSON-LD`)
+        }
+        html = html.replace('</head>', () => `    <script type="application/ld+json">${jsonLd}</script>\n  </head>`)
+        jsonLdNote = ' + JSON-LD'
+      }
     }
     fs.writeFileSync(outFile, html)
-    console.log(`✓ 预渲染 ${file}：正文 ${appHtml.length} 字符${withJsonLd ? ' + JSON-LD' : ''}`)
+    console.log(`✓ 预渲染 ${file}：正文 ${appHtml.length} 字符${jsonLdNote}`)
   }
   fs.rmSync(SSR_DIR, { recursive: true, force: true })
 })().catch((err) => {

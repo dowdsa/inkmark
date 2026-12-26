@@ -10,7 +10,7 @@
 
 | 依赖 | 状态 | 动作 |
 | --- | --- | --- |
-| Node.js / npm | ✅ v26.15.1 / v11.21.3（`.nvmrc` 固定） | 无需处理 |
+| Node.js / npm | ✅ v26.15（`.nvmrc` 固定到 minor，本地当前 26.15.1）/ v11.21.3 | 无需处理 |
 | Rust 工具链（cargo/rustc） | ❌ 未安装 | `rustup` 安装 |
 | webkit2gtk-4.1 | ❌ 缺失 | apt 安装 Tauri Linux 依赖 |
 | pkg-config | ❌ 缺失 | 随上一项安装 |

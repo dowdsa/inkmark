@@ -29,6 +29,13 @@ export async function renderExportBody(
 ): Promise<string> {
   const doc = new DOMParser().parseFromString(bodyHtml, 'text/html')
   const body = doc.body
+  // 导入的 HTML 可能带着脚本/内联事件处理器：导出文件会被浏览器直接打开，序列化前先清掉
+  for (const s of body.querySelectorAll('script')) s.remove()
+  for (const el of body.querySelectorAll('*')) {
+    for (const attr of [...el.attributes]) {
+      if (/^on/i.test(attr.name)) el.removeAttribute(attr.name)
+    }
+  }
 
   // ① 公式：编辑器里是 node view 渲染的，序列化出来只有 data-value 空壳
   for (const el of body.querySelectorAll<HTMLElement>('.math-inline, .math-block')) {
@@ -38,7 +45,7 @@ export async function renderExportBody(
     try {
       katex.render(value, host, {
         displayMode: el.classList.contains('math-block'),
-        throwOnError: false,
+        throwOnError: true,
       })
     } catch {
       host.textContent = value // 坏公式显示源码，不炸整个导出
@@ -50,29 +57,36 @@ export async function renderExportBody(
   // （Milkdown 把语言放在 pre 的 data-language 属性上，不是 <code class="language-…">），
   // 两种形状都兼容一下。用户关闭了图表语法开关时保持代码块原样，不偷偷渲染成图。
   if (opts.diagrams !== false) {
-    for (const pre of body.querySelectorAll('pre')) {
-      const code = pre.querySelector('code')
-      const lang =
-        pre.getAttribute('data-language') ??
-        DIAGRAM_LANGS.find((l) => code?.classList.contains(`language-${l}`)) ??
-        ''
-      if (!DIAGRAM_LANGS.includes(lang)) continue
-      const source = code?.textContent ?? pre.textContent ?? ''
-      const host = doc.createElement('div')
-      host.className = 'mermaid-diagram'
-      try {
-        const svg =
-          lang === 'mermaid' ? await renderMermaidSvg(source) : await renderFenceSvg(lang, source)
-        if (svg) host.replaceChildren(svg)
-        else host.textContent = source // 解析不出 SVG：退回源码，不丢内容
-      } catch (e) {
-        host.classList.add('mermaid-error')
-        const note = doc.createElement('div')
-        note.textContent = t('图表渲染失败：{message}', { message: String(e).slice(0, 120) })
-        // 失败也保留原始代码块，别把导出文件里的图源弄丢
-        host.replaceChildren(note, pre.cloneNode(true))
-      }
-      pre.replaceWith(host)
+    const replacements = await Promise.all(
+      [...body.querySelectorAll('pre')].map(async (pre) => {
+        const code = pre.querySelector('code')
+        const lang = (
+          pre.getAttribute('data-language')?.trim() ||
+          DIAGRAM_LANGS.find((l) => code?.classList.contains(`language-${l}`)) ||
+          ''
+        ).toLowerCase()
+        if (!DIAGRAM_LANGS.includes(lang)) return null
+        const source = code?.textContent ?? pre.textContent ?? ''
+        const host = doc.createElement('div')
+        host.className = 'mermaid-diagram'
+        try {
+          const svg =
+            lang === 'mermaid' ? await renderMermaidSvg(source) : await renderFenceSvg(lang, source)
+          if (svg) host.replaceChildren(svg)
+          else host.textContent = source // 解析不出 SVG：退回源码，不丢内容
+        } catch (e) {
+          host.classList.add('mermaid-error')
+          const note = doc.createElement('div')
+          note.textContent = t('图表渲染失败：{message}', { message: String(e).slice(0, 120) })
+          // 失败也保留原始代码块，别把导出文件里的图源弄丢
+          host.replaceChildren(note, pre.cloneNode(true))
+        }
+        return { pre, host }
+      }),
+    )
+    // 所有图表并行渲染，全部完成后再按原顺序替换，保持 DOM 结果确定
+    for (const item of replacements) {
+      if (item) item.pre.replaceWith(item.host)
     }
   }
 

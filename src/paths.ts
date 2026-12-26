@@ -12,6 +12,14 @@ export function sep(path: string): '/' | '\\' {
 /** 比较用的归一化：统一成 / 、压掉重复斜杠与结尾斜杠（根目录本身要留成 /，别抹成空串）。
     只用于比较，别拿去写盘或展示 */
 function norm(path: string): string {
+  if (/^[\\/]{2}[^\\/]/.test(path)) {
+    const body = path
+      .replace(/\\/g, '/')
+      .replace(/\/{2,}/g, '/')
+      .replace(/^\/+/, '')
+      .replace(/\/+$/, '')
+    return body === '' ? '/' : `//${body}`
+  }
   const s = path.replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/\/+$/, '')
   return s === '' && /^[\\/]/.test(path) ? '/' : s
 }
@@ -54,6 +62,9 @@ export function replacePathPrefix(path: string, oldPrefix: string, newPrefix: st
     return path
   }
   const rel = relativePath(oldPrefix, path)
+  if (rel === null) {
+    return path
+  }
   if (!rel) {
     return newPrefix
   }
@@ -77,6 +88,18 @@ export function basename(path: string): string {
 /** 父目录，**保持输入路径自己的分隔符风格**（返回 `/` 风格会让 Windows 上的比较全部失配） */
 export function dirname(path: string): string {
   const s = sep(path)
+  // 盘符根（C:\）的父目录还是它自己；先拦住，否则被 pop 成空串
+  const driveRoot = /^[A-Za-z]:[\\/]$/.exec(path)
+  if (driveRoot) {
+    return path.slice(0, 2) + s
+  }
+  // UNC 共享根（\\server\share 或 //server/share）同样返回根本身
+  if (/^[\\/]{2}[^\\/]+[\\/][^\\/]+[\\/]?$/.test(path)) {
+    const rootParts = path.slice(2).split(/[\\/]/).filter(Boolean)
+    if (rootParts.length === 2) {
+      return (path.startsWith('//') ? '//' : '\\\\') + rootParts.join(s)
+    }
+  }
   const parts = path.split(/[\\/]/).filter(Boolean)
   parts.pop()
   // UNC 网络路径：\\server\share\a.md → \\server\share（不能压成单反斜杠，否则 Windows 当成当前盘根路径）
@@ -119,13 +142,7 @@ export function relativePath(fromDir: string, to: string): string | null {
     }
     return { kind: p.startsWith('/') ? 'posix' : 'rel', key: '', rest: parts }
   }
-  const windows =
-    /^[A-Za-z]:/.test(fromDir) ||
-    /^[A-Za-z]:/.test(to) ||
-    fromDir.startsWith('\\\\') ||
-    to.startsWith('\\\\') ||
-    fromDir.includes('\\') ||
-    to.includes('\\')
+  const windows = windowsStyle(fromDir, to)
   const ra = rootOf(fromDir, aRaw)
   const rb = rootOf(to, bRaw)
   if (ra.kind !== rb.kind || ra.key !== rb.key) {

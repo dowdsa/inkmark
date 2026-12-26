@@ -11,7 +11,20 @@ interface Fence {
 }
 
 function fenceMarker(line: string): Fence | null {
-  const match = /^ {0,3}(`{3,}|~{3,})/.exec(line)
+  const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
+  if (!match) {
+    return null
+  }
+  // 反引号围栏的 info string 不允许含反引号，否则 ```foo``` 行内代码会被误判为开围栏
+  if (match[1][0] === '`' && match[2].includes('`')) {
+    return null
+  }
+  return { char: match[1][0], len: match[1].length }
+}
+
+// 闭合围栏只能由围栏字符加可选空白构成，不能带 info string
+function fenceCloser(line: string): Fence | null {
+  const match = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)
   if (!match) {
     return null
   }
@@ -63,16 +76,16 @@ export function parseHeadings(markdown: string): Heading[] {
   let fence: Fence | null = null
   for (let i = start; i < lines.length; i += 1) {
     const line = lines[i]
-    const marker = fenceMarker(line)
-    if (marker) {
-      if (!fence) {
-        fence = marker
-      } else if (marker.char === fence.char && marker.len >= fence.len) {
+    if (fence) {
+      const closer = fenceCloser(line)
+      if (closer && closer.char === fence.char && closer.len >= fence.len) {
         fence = null
       }
       continue
     }
-    if (fence) {
+    const marker = fenceMarker(line)
+    if (marker) {
+      fence = marker
       continue
     }
     const atx = parseAtx(line)

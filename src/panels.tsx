@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { version } from '../package.json'
 import appIcon from '../src-tauri/icons/128x128.png'
@@ -8,6 +8,7 @@ import {
   pandocStatus,
   listHistoryVersions,
   readHistoryVersion,
+  openFolderDialog,
   type HistoryVersion,
 } from './ipc'
 import { openUrl } from '@tauri-apps/plugin-opener'
@@ -130,21 +131,41 @@ function NumberInput({
   onChange: (v: number) => void
   disabled?: boolean
 }) {
+  const [draft, setDraft] = useState(String(value))
+  useEffect(() => {
+    setDraft(String(value))
+  }, [value])
+  const commit = () => {
+    const raw = draft.trim()
+    if (raw === '') {
+      setDraft(String(value))
+      return
+    }
+    const n = Number(raw)
+    if (!Number.isFinite(n)) {
+      setDraft(String(value))
+      return
+    }
+    const clamped = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, n))
+    setDraft(String(clamped))
+    if (clamped !== value) onChange(clamped)
+  }
   return (
     <span className="pref-number">
       <input
         type="number"
         className="pref-input pref-input-num"
-        value={value}
+        value={draft}
         min={min}
         max={max}
         step={step ?? 1}
         disabled={disabled}
-        onChange={(e) => {
-          const n = Number(e.target.value)
-          if (!Number.isFinite(n)) return
-          const clamped = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, n))
-          onChange(clamped)
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter') return
+          e.preventDefault()
+          e.currentTarget.blur()
         }}
       />
       {unit && <span className="pref-unit">{unit}</span>}
@@ -211,13 +232,14 @@ function GeneralPane({
 }) {
   const { t } = useI18n()
   const g = s.general
+  const [folderError, setFolderError] = useState<string | null>(null)
   const pickFolder = async () => {
+    setFolderError(null)
     try {
-      const { openFolderDialog } = await import('./ipc')
       const dir = await openFolderDialog()
       if (dir) updateSettings({ general: { launchFolder: dir } })
-    } catch {
-      /* 取消选择 */
+    } catch (e) {
+      setFolderError(e instanceof Error ? e.message : String(e))
     }
   }
   return (
@@ -235,18 +257,21 @@ function GeneralPane({
           />
         </Row>
         {g.onLaunch === 'folder' && (
-          <Row label={t('文件夹')}>
-            <div className="pref-inline-row">
-              <TextCommit
-                value={g.launchFolder}
-                placeholder="D:\\Notes"
-                onCommit={(v) => updateSettings({ general: { launchFolder: v } })}
-              />
-              <button type="button" className="pref-btn" onClick={() => void pickFolder()}>
-                {t('选择…')}
-              </button>
-            </div>
-          </Row>
+          <>
+            <Row label={t('文件夹')}>
+              <div className="pref-inline-row">
+                <TextCommit
+                  value={g.launchFolder}
+                  placeholder="D:\\Notes"
+                  onCommit={(v) => updateSettings({ general: { launchFolder: v } })}
+                />
+                <button type="button" className="pref-btn" onClick={() => void pickFolder()}>
+                  {t('选择…')}
+                </button>
+              </div>
+            </Row>
+            {folderError && <div className="pref-note history-error">{folderError}</div>}
+          </>
         )}
         <Row label={t('语言')} hint={t('跟随系统语言；可切换简体中文 / English')}>
           <Select
@@ -566,13 +591,6 @@ function ImagePane({ s }: { s: AppSettings }) {
             <button
               type="button"
               className="pref-btn"
-              onClick={() => updateSettings({ image: { uploadCommand: 'picgo upload', insertAction: 'upload' } })}
-            >
-              PicGo
-            </button>
-            <button
-              type="button"
-              className="pref-btn"
               onClick={() => updateSettings({ image: { uploadCommand: 'piclist upload', insertAction: 'upload' } })}
             >
               PicList
@@ -667,6 +685,7 @@ function ExportPane({ s, themes }: { s: AppSettings; themes: Theme[] }) {
   const [hasPandoc, setHasPandoc] = useState<boolean | null>(null)
   useEffect(() => {
     let alive = true
+    setHasPandoc(null)
     pandocStatus(ex.pandocPath)
       .then((ok) => {
         if (alive) setHasPandoc(Boolean(ok))
@@ -676,6 +695,20 @@ function ExportPane({ s, themes }: { s: AppSettings; themes: Theme[] }) {
       alive = false
     }
   }, [ex.pandocPath])
+  let pandocHint: string | undefined
+  let pandocLabel: string
+  let pandocBadgeClass = 'pref-badge'
+  if (hasPandoc === null) {
+    pandocLabel = t('检测中…')
+  } else if (hasPandoc) {
+    pandocHint = t('已找到。可以导出 Word、EPUB、LaTeX 等格式。')
+    pandocLabel = t('已安装')
+    pandocBadgeClass += ' ok'
+  } else {
+    pandocHint = t('未找到。Word 导出需要安装 Pandoc；EPUB、LaTeX 等格式同样需要。')
+    pandocLabel = t('未安装')
+    pandocBadgeClass += ' warn'
+  }
   return (
     <>
       <Group title={t('通用')}>
@@ -802,21 +835,10 @@ function ExportPane({ s, themes }: { s: AppSettings; themes: Theme[] }) {
       </Group>
 
       <Group title={t('Pandoc')}>
-        <Row
-          label="Pandoc"
-          hint={
-            hasPandoc == null
-              ? undefined
-              : hasPandoc
-                ? t('已找到。可以导出 Word、EPUB、LaTeX 等格式。')
-                : t('未找到。Word 导出需要安装 Pandoc；EPUB、LaTeX 等格式同样需要。')
-          }
-        >
+        <Row label="Pandoc" hint={pandocHint}>
           <span className="pref-inline-row">
-            <span className={`pref-badge ${hasPandoc ? 'ok' : 'warn'}`}>
-              {hasPandoc == null ? t('检测中…') : hasPandoc ? t('已安装') : t('未安装')}
-            </span>
-            {!hasPandoc && (
+            <span className={pandocBadgeClass}>{pandocLabel}</span>
+            {hasPandoc === false && (
               <button
                 type="button"
                 className="pref-btn"
@@ -989,12 +1011,23 @@ export function HistoryPanel({
   path: string | null
   onRestore: (content: string) => void
 }) {
-  const { t } = useI18n()
+  const { lang, t } = useI18n()
   const [items, setItems] = useState<HistoryVersion[] | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // 异步读历史版本期间用户可能切换文档或关闭面板：读回来后必须确认仍指向同一个文档
+  const pathRef = useRef(path)
+  pathRef.current = path
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => {
+      aliveRef.current = false
+    }
+  }, [])
   useEffect(() => {
     let alive = true
+    setError(null)
     if (!path) {
       setItems([])
       return
@@ -1002,7 +1035,10 @@ export function HistoryPanel({
     setItems(null)
     listHistoryVersions(path)
       .then((list) => {
-        if (alive) setItems(list)
+        if (alive) {
+          setItems(list)
+          setError(null)
+        }
       })
       .catch((e) => {
         if (alive) {
@@ -1015,16 +1051,54 @@ export function HistoryPanel({
     }
   }, [path])
   const restore = async (id: string) => {
-    if (!path) return
+    const targetPath = path
+    if (!targetPath) return
     setBusyId(id)
     setError(null)
     try {
-      const content = await readHistoryVersion(path, id)
+      const content = await readHistoryVersion(targetPath, id)
+      if (!aliveRef.current || pathRef.current !== targetPath) return
       onRestore(content)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (aliveRef.current) setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setBusyId(null)
+      if (aliveRef.current) setBusyId(null)
+    }
+  }
+  let body: ReactNode = null
+  if (path) {
+    if (items === null) {
+      body = <div className="pref-note">{t('正在读取历史版本…')}</div>
+    } else if (items.length === 0) {
+      // 读取失败时上方已有错误条，不再同时显示「还没有历史版本」
+      body = error ? null : (
+        <div className="pref-note">{t('还没有历史版本。再次保存后，上一版内容会出现在这里。')}</div>
+      )
+    } else {
+      body = (
+        <div className="history-list">
+          {items.map((it) => (
+            <div className="history-row" key={it.id}>
+              <div className="history-meta">
+                <div className="history-time">
+                  {new Date(it.timestamp).toLocaleString(lang === 'zh' ? 'zh-CN' : 'en-US', {
+                    hour12: false,
+                  })}
+                </div>
+                <div className="history-size">{(it.size / 1024).toFixed(1)} KB</div>
+              </div>
+              <button
+                type="button"
+                className="pref-btn"
+                disabled={busyId !== null}
+                onClick={() => void restore(it.id)}
+              >
+                {busyId === it.id ? t('恢复中…') : t('恢复此版本')}
+              </button>
+            </div>
+          ))}
+        </div>
+      )
     }
   }
   return (
@@ -1034,32 +1108,7 @@ export function HistoryPanel({
         {path ? t('当前文档：{path}', { path }) : t('当前文档尚未保存，没有历史版本。')}
       </p>
       {error && <div className="pref-note history-error">{error}</div>}
-      {!path ? null : items == null ? (
-        <div className="pref-note">{t('正在读取历史版本…')}</div>
-      ) : items.length === 0 ? (
-        <div className="pref-note">{t('还没有历史版本。再次保存后，上一版内容会出现在这里。')}</div>
-      ) : (
-        <div className="history-list">
-          {items.map((it) => (
-            <div className="history-row" key={it.id}>
-              <div className="history-meta">
-                <div className="history-time">
-                  {new Date(it.timestamp).toLocaleString('zh-CN', { hour12: false })}
-                </div>
-                <div className="history-size">{(it.size / 1024).toFixed(1)} KB</div>
-              </div>
-              <button
-                type="button"
-                className="pref-btn"
-                disabled={busyId != null}
-                onClick={() => void restore(it.id)}
-              >
-                {busyId === it.id ? t('恢复中…') : t('恢复此版本')}
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+      {body}
     </div>
   )
 }
@@ -1080,14 +1129,20 @@ function platformLabel(os: string, arch: string): string {
     aarch64: 'ARM64',
     arm: 'ARM',
   }
-  return `${osName[os] ?? os} · ${archName[arch] ?? arch}`
+  const osLabel = osName[os] ?? os
+  const archLabel = arch ? (archName[arch] ?? arch) : ''
+  return archLabel ? `${osLabel} · ${archLabel}` : osLabel
 }
 
 /** 拿不到系统信息时按 UA 粗判兜底（浏览器探针 / 命令失败） */
 function fallbackPlatform(): string {
   const ua = navigator.userAgent
-  const os = /Windows/i.test(ua) ? 'Windows' : /Mac OS X|Macintosh/i.test(ua) ? 'macOS' : 'Linux'
-  const arch = /arm64|aarch64/i.test(ua) ? 'ARM64' : /x64|Win64|x86_64/i.test(ua) ? 'x64' : 'x86'
+  let os = 'Linux'
+  if (/Windows/i.test(ua)) os = 'Windows'
+  else if (/Mac OS X|Macintosh/i.test(ua)) os = 'macOS'
+  let arch = 'x86'
+  if (/arm64|aarch64/i.test(ua)) arch = 'ARM64'
+  else if (/x64|Win64|x86_64/i.test(ua)) arch = 'x64'
   return `${os} · ${arch}`
 }
 
@@ -1147,7 +1202,7 @@ export function ShortcutsPanel() {
         <tbody>
           {rows.map(([k, v]) => (
             <tr key={k}>
-              <td style={{ whiteSpace: 'nowrap' }}>{k}</td>
+              <td className="nowrap">{k}</td>
               <td>{v}</td>
             </tr>
           ))}

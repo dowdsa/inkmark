@@ -9,6 +9,8 @@ export type OutlineMode = 'twoLevels' | 'expanded' | 'collapsed'
 
 interface OutlineItem {
   level: number
+  /** 在大纲树里的深度（根节点为 0） */
+  depth: number
   text: string
   id: string
   children: OutlineItem[]
@@ -24,9 +26,11 @@ export const OUTLINE_CSS = `
 #export-outline ul{list-style:none;margin:0;padding-left:0}
 #export-outline ul ul{padding-left:14px}
 #export-outline li{margin:2px 0}
+#export-outline li.outline-branch{position:relative;padding-left:14px}
+#export-outline li.outline-branch>a{font-weight:500}
 #export-outline summary{cursor:pointer}
-#export-outline summary::-webkit-details-marker{display:none}
-#export-outline summary>a{font-weight:500}
+#export-outline summary::-webkit-details-marker{display:none;list-style:none}
+#export-outline li.outline-branch>details>summary{position:absolute;top:0;left:0;width:14px;height:1.5em}
 #export-outline summary::before{content:'▸';display:inline-block;width:12px;opacity:.55;transition:transform .15s}
 #export-outline details[open]>summary::before{transform:rotate(90deg)}
 #export-outline a{color:inherit;text-decoration:none}
@@ -48,15 +52,18 @@ export function addHtmlOutline(
   const top: OutlineItem[] = []
   const stack: OutlineItem[] = []
   heads.forEach((el, i) => {
-    const id = `inkmark-h-${i + 1}`
+    // 保留已有标题 id（避免破坏文档内锚点跳转），缺失时才生成
+    const id = el.id || `inkmark-h-${i + 1}`
     el.id = id
+    const level = Number(el.tagName[1])
+    while (stack.length && stack[stack.length - 1].level >= level) stack.pop()
     const item: OutlineItem = {
-      level: Number(el.tagName[1]),
+      level,
+      depth: stack.length,
       text: el.textContent ?? '',
       id,
       children: [],
     }
-    while (stack.length && stack[stack.length - 1].level >= item.level) stack.pop()
     if (stack.length) stack[stack.length - 1].children.push(item)
     else top.push(item)
     stack.push(item)
@@ -64,13 +71,14 @@ export function addHtmlOutline(
   const render = (items: OutlineItem[]): string =>
     items
       .map((it) => {
-        const link = `<a href="#${it.id}">${escapeHtml(it.text)}</a>`
+        const link = `<a href="#${escapeHtml(it.id)}">${escapeHtml(it.text)}</a>`
         if (!it.children.length) return `<li>${link}</li>`
-        const open = mode === 'expanded' || (mode === 'twoLevels' && it.level <= 2)
-        return `<li><details${open ? ' open' : ''}><summary>${link}</summary><ul>${render(it.children)}</ul></details></li>`
+        const open = mode === 'expanded' || (mode === 'twoLevels' && it.depth < 2)
+        // 链接放到 summary 外：避免点标题时既跳转又折叠，也避免交互元素嵌在 disclosure 按钮里
+        return `<li class="outline-branch">${link}<details${open ? ' open' : ''}><summary aria-label="${escapeHtml(it.text)}"></summary><ul>${render(it.children)}</ul></details></li>`
       })
       .join('')
-  const outline = `<aside id="export-outline"><div class="outline-title">${t('大纲')}</div><ul>${render(top)}</ul></aside>`
+  const outline = `<aside id="export-outline"><div class="outline-title">${escapeHtml(t('大纲'))}</div><ul>${render(top)}</ul></aside>`
   return {
     html: `<div class="export-layout">${outline}<main id="export-content"><div id="write">${root.innerHTML}</div></main></div>`,
     css: OUTLINE_CSS,

@@ -21,24 +21,157 @@ const fail = (m) => problems.push(m)
 const block = (m) => blockers.push(m)
 const pass = (m) => ok.push(m)
 
-// ── 1. 版本号：五处必须一致 ──
-const configSrc = read('site/src/config.ts')
-const releaseBlock = (configSrc.match(/const RELEASE = \{([\s\S]*?)\n\}/) || [])[1] || ''
-const release = {
-  version: (releaseBlock.match(/version:\s*'([^']*)'/) || [])[1],
-  size: (releaseBlock.match(/size:\s*'([^']*)'/) || [])[1],
-  md5: (releaseBlock.match(/md5:\s*'([^']*)'/) || [])[1],
-  url: (releaseBlock.match(/url:\s*'([^']*)'/) || [])[1],
-  name: (releaseBlock.match(/name:\s*'([^']*)'/) || [])[1],
-}
-if (!release.version || !release.md5 || !release.url || !release.name) {
-  fail('没从 site/src/config.ts 里读全 RELEASE（version/size/md5/url/name）')
+const SITE_ORIGIN = 'https://inkmark.lhaox.com'
+const DOWNLOAD_PATH = 'download'
+const DOWNLOAD_PUBLIC = `site/public/${DOWNLOAD_PATH}`
+
+function findStringEnd(src, start) {
+  const quote = src[start]
+  let i = start + 1
+  while (i < src.length) {
+    if (src[i] === '\\') {
+      i += 2
+      continue
+    }
+    if (src[i] === quote) return i + 1
+    i += 1
+  }
+  return src.length
 }
 
-const pkg = JSON.parse(read('package.json'))
-const tauriConf = JSON.parse(read('src-tauri/tauri.conf.json'))
-const cargo = (read('src-tauri/Cargo.toml').match(/^version\s*=\s*"([^"]*)"/m) || [])[1]
-const latest = JSON.parse(read('site/public/latest.json'))
+function scanBalanced(src, openIndex) {
+  if (src[openIndex] !== '{') return null
+  let depth = 0
+  let i = openIndex
+  while (i < src.length) {
+    const ch = src[i]
+    if (ch === '/' && src[i + 1] === '/') {
+      const nl = src.indexOf('\n', i)
+      i = nl === -1 ? src.length : nl + 1
+      continue
+    }
+    if (ch === '/' && src[i + 1] === '*') {
+      const end = src.indexOf('*/', i + 2)
+      i = end === -1 ? src.length : end + 2
+      continue
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      i = findStringEnd(src, i)
+      continue
+    }
+    if (ch === '{') depth += 1
+    else if (ch === '}') {
+      depth -= 1
+      if (depth === 0) return { body: src.slice(openIndex + 1, i), end: i + 1 }
+    }
+    i += 1
+  }
+  return null
+}
+
+function readStringField(body, field) {
+  const match = body.match(new RegExp(`\\b${field}\\s*:\\s*(['"])([^'"]*)\\1`))
+  return match ? match[2] : ''
+}
+
+function readVariantField(body, field, version) {
+  const quoted = readStringField(body, field)
+  if (quoted) return quoted
+  if (new RegExp('\\b' + field + '\\s*:\\s*(RELEASE\\.version|VERSION)\\b').test(body)) return version
+  const template = new RegExp('\\b' + field + '\\s*:\\s*`([^`]*)`').exec(body)
+  if (!template) return ''
+  const raw = template[1]
+  if (raw.replace(/\$\{(?:RELEASE\.version|VERSION)\}/g, '').includes('${')) return ''
+  return raw.replace(/\$\{(?:RELEASE\.version|VERSION)\}/g, version)
+}
+
+function parseVariants(src) {
+  const blocks = []
+  const header = /variants\s*:\s*\[/g
+  let match
+  while ((match = header.exec(src))) {
+    let i = match.index + match[0].length
+    while (i < src.length) {
+      while (i < src.length && /[\s,]/.test(src[i])) i += 1
+      if (i >= src.length) return null
+      if (src[i] === ']') {
+        header.lastIndex = i + 1
+        break
+      }
+      if (src[i] === '/' && src[i + 1] === '/') {
+        const nl = src.indexOf('\n', i)
+        i = nl === -1 ? src.length : nl + 1
+        continue
+      }
+      if (src[i] === '/' && src[i + 1] === '*') {
+        const end = src.indexOf('*/', i + 2)
+        i = end === -1 ? src.length : end + 2
+        continue
+      }
+      if (src[i] !== '{') return null
+      const object = scanBalanced(src, i)
+      if (!object) return null
+      blocks.push({ id: readStringField(object.body, 'id'), body: object.body })
+      i = object.end
+    }
+  }
+  return blocks
+}
+
+function resolveDownloadPath(url) {
+  if (/^https?:\/\//.test(url)) return { external: true, file: null, rel: '' }
+  const rel = url.replace(/^\.\//, '').replace(/^\//, '')
+  return { external: false, file: path.join(ROOT, 'site/public', rel), rel }
+}
+
+// ── 1. 版本号：五处必须一致 ──
+const configSrc = read('site/src/config.ts')
+const releaseDecl = /const RELEASE\s*=\s*/.exec(configSrc)
+const releaseObject = releaseDecl ? scanBalanced(configSrc, releaseDecl.index + releaseDecl[0].length) : null
+const releaseBlock = releaseObject ? releaseObject.body : ''
+const release = {
+  version: readStringField(releaseBlock, 'version'),
+  size: readStringField(releaseBlock, 'size'),
+  md5: readStringField(releaseBlock, 'md5'),
+  url: readStringField(releaseBlock, 'url'),
+  name: readStringField(releaseBlock, 'name'),
+}
+if (!release.version || !release.size || !release.md5 || !release.url || !release.name) {
+  fail('没从 site/src/config.ts 里读全 RELEASE（version/size/md5/url/name）')
+  for (const m of problems) console.log(`✗ ${m}`)
+  console.log('\n1 项不合格')
+  process.exit(1)
+}
+
+function readChecked(p) {
+  try {
+    return read(p)
+  } catch (e) {
+    fail(`读不到 ${p}：${e.code === 'ENOENT' ? '文件不存在' : e.message}`)
+    return null
+  }
+}
+function readJsonChecked(p) {
+  const text = readChecked(p)
+  if (text === null) return null
+  try {
+    return JSON.parse(text)
+  } catch (e) {
+    fail(`${p} 不是合法 JSON：${e.message}`)
+    return null
+  }
+}
+
+const pkg = readJsonChecked('package.json')
+const tauriConf = readJsonChecked('src-tauri/tauri.conf.json')
+const cargoText = readChecked('src-tauri/Cargo.toml')
+const cargo = cargoText === null ? undefined : (cargoText.match(/^version\s*=\s*"([^"]*)"/m) || [])[1]
+const latest = readJsonChecked('site/public/latest.json')
+if (!pkg || !tauriConf || cargoText === null || !latest) {
+  for (const m of problems) console.log(`✗ ${m}`)
+  console.log(`\n${problems.length} 项不合格`)
+  process.exit(1)
+}
 
 const versions = {
   'package.json': pkg.version,
@@ -51,31 +184,35 @@ const uniq = [...new Set(Object.values(versions))]
 if (uniq.length === 1) pass(`版本号五处一致：${uniq[0]}`)
 else fail(`版本号不一致：${Object.entries(versions).map(([k, v]) => `${k}=${v}`).join('  ')}`)
 
-// ── 2. 页面数据必须从 RELEASE 读，不能写死 ──
+// ── 2. 页面数据必须从 RELEASE 读，不能写死（剔除注释，避免注释里的 RELEASE.xxx 误判）──
 const appSrc = read('site/src/App.tsx')
-const usedFields = ['version', 'size', 'md5', 'url', 'name']
-const releaseSource = `${appSrc}\n${configSrc}`
-const missingFields = usedFields.filter((field) => !releaseSource.includes(`RELEASE.${field}`))
-if (missingFields.length) fail(`App/config 没有从 RELEASE 读取：${missingFields.join(', ')}`)
-else pass('版本/大小/MD5/下载地址/文件名均从 site/src/config.ts 的 RELEASE 读取')
+const appCode = appSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+const appFields = ['version', 'size', 'md5', 'name']
+const missingFields = appFields.filter((field) => !appCode.includes(`RELEASE.${field}`))
+if (missingFields.length) {
+  fail(`App 没有从 RELEASE 读取：${missingFields.join(', ')}`)
+} else if (!/\burl\s*:\s*RELEASE\.url\b/.test(configSrc)) {
+  fail('site/src/config.ts 的 PLATFORMS 没有从 RELEASE.url 读取下载地址')
+} else {
+  pass('App 的版本/大小/MD5/文件名与 PLATFORMS 的下载地址均从 site/src/config.ts 的 RELEASE 读取')
+}
 
 // ── 3. 安装包：相对地址就必须文件真的在（.gitignore 排除了 *.exe，clone 出来部署会 404）──
-const external = /^https?:\/\//.test(release.url)
-if (external) {
+const releaseTarget = resolveDownloadPath(release.url)
+if (releaseTarget.external) {
   pass(`下载地址是外部直链：${release.url}`)
 } else {
-  const rel = release.url.replace(/^.\//, '').replace(/^\//, '')
-  const file = path.join(ROOT, 'site/public', rel)
+  const file = releaseTarget.file
   if (!fs.existsSync(file)) {
     fail(
-      `下载地址指向本站 ${release.url}，但文件不在（site/public/download/*.exe 被 .gitignore 排除了）。` +
+      `下载地址指向本站 ${release.url}，但文件不在（${DOWNLOAD_PUBLIC}/*.exe 被 .gitignore 排除了）。` +
         `部署前要么把包放进来并 git add -f，要么把 url 换成外部直链。`,
     )
   } else {
     const md5 = crypto.createHash('md5').update(fs.readFileSync(file)).digest('hex')
     const size = fs.statSync(file).size
     if (md5 !== release.md5) fail(`MD5 不符：文件实际 ${md5}，站点写的 ${release.md5}`)
-    else pass(`MD5 与 site/public/download/ 里的包一致（${size.toLocaleString()} 字节）`)
+    else pass(`MD5 与 ${DOWNLOAD_PUBLIC}/ 里的包一致（${size.toLocaleString()} 字节）`)
     const mib = (size / 1024 / 1024).toFixed(2) + ' MiB'
     if (release.size !== mib) fail(`大小不符：文件实际 ${mib}，站点写的 ${release.size}`)
     else pass(`安装包大小与站点写的一致：${mib}`)
@@ -92,36 +229,59 @@ else pass('下载栏目由 PLATFORMS 驱动')
 if (!appSrc.includes('platform.variants')) fail('site/src/App.tsx 没有渲染 Windows 多架构下载项')
 else pass('下载栏目渲染 Windows 多架构下载项')
 
-const variantBlocks = [...configSrc.matchAll(/\n {6}\{\n {8}id: '([^']+)',([\s\S]*?)\n {6}\},/g)].map((m) => ({
-  id: m[1],
-  body: m[2],
-}))
+const parsedVariants = parseVariants(configSrc)
+const variantBlocks = parsedVariants ?? []
 const requiredVariants = ['x64', 'arm64', 'x86', 'mac-arm64', 'mac-x64', 'appimage', 'deb']
-const missingVariants = requiredVariants.filter((id) => !variantBlocks.some((b) => b.id === id))
-if (missingVariants.length) fail(`下载配置缺少 variant：${missingVariants.join(', ')}`)
-else pass('Windows 三架构 + macOS 两架构 + Linux AppImage/deb 配置齐全')
-for (const variant of variantBlocks) {
-  if (variant.id === 'x64') continue // 由 RELEASE 校验
-  const body = variant.body
-  const url = (body.match(/url:\s*'([^']*)'/) || [])[1]
-  const fileName = (body.match(/fileName:\s*'([^']*)'/) || [])[1]
-  const size = (body.match(/size:\s*'([^']*)'/) || [])[1]
-  const md5 = (body.match(/md5:\s*'([^']*)'/) || [])[1]
-  if (!url || !fileName || !size || !md5) {
-    fail(`variant ${variant.id} 缺少 url/fileName/size/md5 配置`)
-    continue
+if (!parsedVariants || variantBlocks.length === 0) {
+  fail(parsedVariants ? '没从 site/src/config.ts 解析出任何 variant 配置' : '解析 site/src/config.ts 的 variants 配置失败（请检查结构）')
+} else {
+  const missingVariants = requiredVariants.filter((id) => !variantBlocks.some((b) => b.id === id))
+  if (missingVariants.length) fail(`下载配置缺少 variant：${missingVariants.join(', ')}`)
+  else pass('Windows 三架构 + macOS 两架构 + Linux AppImage/deb 配置齐全')
+  for (const variant of variantBlocks) {
+    const id = variant.id
+    if (!id) {
+      fail('某个 variant 缺少 id 配置')
+      continue
+    }
+    if (id === 'x64') continue // 由 RELEASE 校验
+    const body = variant.body
+    const url = readVariantField(body, 'url', release.version)
+    const fileName = readVariantField(body, 'fileName', release.version)
+    const size = readVariantField(body, 'size', release.version)
+    const md5 = readVariantField(body, 'md5', release.version)
+    const version = readVariantField(body, 'version', release.version)
+    if (!url || !fileName || !size || !md5 || !version) {
+      fail(`variant ${id} 缺少 url/fileName/size/md5/version 配置（或版本表达式无法解析）`)
+      continue
+    }
+    if (version !== release.version) {
+      fail(`variant ${id} 的 version ${version} 与 RELEASE.version ${release.version} 不一致`)
+    }
+    const urlBase = path.posix.basename(url.split(/[?#]/)[0])
+    if (fileName !== urlBase) {
+      fail(`variant ${id} 的 fileName（${fileName}）与 url 末尾（${urlBase}）不一致`)
+    }
+    const target = resolveDownloadPath(url)
+    if (target.external) {
+      pass(`variant ${id} 使用外部直链：${url}`)
+      continue
+    }
+    if (!fs.existsSync(target.file)) {
+      fail(`variant ${id} 安装包不存在：${url}`)
+      continue
+    }
+    const actualName = path.basename(target.file)
+    if (fileName !== actualName) {
+      fail(`variant ${id} 的 fileName（${fileName}）与磁盘文件名（${actualName}）不一致`)
+    }
+    const actualMd5 = crypto.createHash('md5').update(fs.readFileSync(target.file)).digest('hex')
+    const actualSize = fs.statSync(target.file).size
+    const actualMib = (actualSize / 1048576).toFixed(2) + ' MiB'
+    if (actualMd5 !== md5) fail(`variant ${id} MD5 不符：文件实际 ${actualMd5}，站点写的 ${md5}`)
+    else if (actualMib !== size) fail(`variant ${id} 大小不符：文件实际 ${actualMib}，站点写的 ${size}`)
+    else if (version === release.version) pass(`${id} 安装包一致（${actualSize.toLocaleString()} 字节，MD5 ${actualMd5}）`)
   }
-  const file = path.join(ROOT, 'site/public', url.replace(/^.\//, ''))
-  if (!fs.existsSync(file)) {
-    fail(`variant ${variant.id} 安装包不存在：${url}`)
-    continue
-  }
-  const actualMd5 = crypto.createHash('md5').update(fs.readFileSync(file)).digest('hex')
-  const actualSize = fs.statSync(file).size
-  const actualMib = (actualSize / 1048576).toFixed(2) + ' MiB'
-  if (actualMd5 !== md5) fail(`variant ${variant.id} MD5 不符：文件实际 ${actualMd5}，站点写的 ${md5}`)
-  else if (actualMib !== size) fail(`variant ${variant.id} 大小不符：文件实际 ${actualMib}，站点写的 ${size}`)
-  else pass(`${variant.id} 安装包一致（${actualSize.toLocaleString()} 字节，MD5 ${actualMd5}）`)
 }
 
 // ── 4.4 latest.json 应用内更新清单：七个平台包与本地文件一致 ──
@@ -143,14 +303,14 @@ for (const key of downloadKeys) {
     downloadsOk = false
     continue
   }
-  if (item.url !== `https://inkmark.lhaox.com/download/${item.fileName}`) {
+  if (item.url !== `${SITE_ORIGIN}/${DOWNLOAD_PATH}/${item.fileName}`) {
     fail(`latest.json downloads.${key} 的 url 不是预期绝对地址：${item.url}`)
     downloadsOk = false
     continue
   }
-  const file = path.join(ROOT, 'site/public/download', item.fileName)
+  const file = path.join(ROOT, DOWNLOAD_PUBLIC, item.fileName)
   if (!fs.existsSync(file)) {
-    fail(`latest.json downloads.${key} 指向的安装包不存在：site/public/download/${item.fileName}`)
+    fail(`latest.json downloads.${key} 指向的安装包不存在：${DOWNLOAD_PUBLIC}/${item.fileName}`)
     downloadsOk = false
     continue
   }
@@ -168,18 +328,13 @@ for (const file of ['robots.txt', 'sitemap.xml', 'llms.txt', 'llms-full.txt']) {
   if (!fs.existsSync(path.join(ROOT, 'site/public', file))) fail(`site/public/${file} 不存在（SEO/GEO 文件缺失）`)
 }
 const robots = read('site/public/robots.txt')
-if (!/Sitemap:\s*https:\/\/inkmark\.lhaox\.com\/sitemap\.xml/.test(robots)) {
-  fail('robots.txt 里的 Sitemap 不是 https://inkmark.lhaox.com/sitemap.xml')
+const sitemapLine = `Sitemap: ${SITE_ORIGIN}/sitemap.xml`
+if (!robots.split(/\r?\n/).some((line) => line.trim() === sitemapLine)) {
+  fail(`robots.txt 里的 Sitemap 不是 ${sitemapLine}`)
 }
 const sitemap = read('site/public/sitemap.xml')
-if (!sitemap.includes('<loc>https://inkmark.lhaox.com/</loc>')) {
-  fail('sitemap.xml 没有包含 https://inkmark.lhaox.com/')
-}
-if (!sitemap.includes('<loc>https://inkmark.lhaox.com/changelog.html</loc>')) {
-  fail('sitemap.xml 没有包含 https://inkmark.lhaox.com/changelog.html')
-}
-if (!sitemap.includes('<loc>https://inkmark.lhaox.com/feedback.html</loc>')) {
-  fail('sitemap.xml 没有包含 https://inkmark.lhaox.com/feedback.html')
+for (const loc of [`${SITE_ORIGIN}/`, `${SITE_ORIGIN}/changelog.html`, `${SITE_ORIGIN}/feedback.html`]) {
+  if (!sitemap.includes(`<loc>${loc}</loc>`)) fail(`sitemap.xml 没有包含 ${loc}`)
 }
 if (!String(pkg.scripts && pkg.scripts['site:build']).includes('prerender-site.cjs')) {
   fail('package.json 的 site:build 没有调用 prerender-site.cjs（构建后正文不会预渲染）')
@@ -190,20 +345,25 @@ if (!String(pkg.scripts && pkg.scripts['site:build']).includes('prerender-site.c
 // ── 5. 引用到的本站资源必须存在 ──
 const srcFiles = ['site/index.html', 'site/changelog.html', 'site/feedback.html', ...fs.readdirSync(path.join(ROOT, 'site/src')).map((f) => `site/src/${f}`)]
 const checkedAssets = new Set()
+let assetsOk = true
 for (const file of srcFiles) {
   if (!/\.(html|tsx|ts|css)$/.test(file)) continue
   for (const m of read(file).matchAll(/\.\/assets\/[A-Za-z0-9._/-]+/g)) {
     const rel = m[0].replace('./', '')
     if (checkedAssets.has(rel)) continue
     checkedAssets.add(rel)
-    if (!fs.existsSync(path.join(ROOT, 'site/public', rel))) fail(`${file} 引用了 ${m[0]}，但 site/public/${rel} 不存在`)
+    if (!fs.existsSync(path.join(ROOT, 'site/public', rel))) {
+      fail(`${file} 引用了 ${m[0]}，但 site/public/${rel} 不存在`)
+      assetsOk = false
+    }
   }
 }
-pass(`页面引用的本站资源都在（${checkedAssets.size} 个）`)
+if (assetsOk) pass(`页面引用的本站资源都在（${checkedAssets.size} 个）`)
 
 // ── 6. 部署前才查的项 ──
 if (DEPLOY) {
-  const html = read('site/index.html')
+  // 模板里的 __SITE_ORIGIN__ 由 Vite 构建/开发时注入，这里按同一来源展开再校验
+  const html = read('site/index.html').replaceAll('__SITE_ORIGIN__', SITE_ORIGIN)
   const og = (html.match(/property="og:image" content="([^"]*)"/) || [])[1]
   if (!og) block('缺 og:image')
   else if (!/^https?:\/\//.test(og)) block(`og:image 是相对地址（${og}）—— 爬虫不解析相对路径，分享卡片会没有图`)

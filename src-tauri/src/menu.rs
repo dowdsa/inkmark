@@ -9,9 +9,9 @@
 // 加速键由 Tauri 调 TranslateAcceleratorW 生效（tauri-2.12.1/src/app.rs:2471），按键被系统截走、
 // 不会同时传给 webview —— 所以不会和编辑器自己的快捷键重复触发。
 
+use std::collections::HashSet;
 use std::path::Path;
-
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager, Wry};
 
@@ -27,8 +27,12 @@ pub struct MenuState {
     views: Vec<(String, CheckMenuItem<Wry>)>,
     /// 最近使用的文件：内容动态重建
     recent: Submenu<Wry>,
+    /// 最近一次成功重建的最近文件路径（去重后）；相同则跳过重建
+    recent_files: Option<Vec<String>>,
     /// 当前菜单语言（zh / en），空最近文件占位文案用
     lang: String,
+    /// 最近一次 update_menu 推来的状态；切换语言重建菜单后重放，避免勾选/禁用/最近文件回退
+    last_sync: Option<MenuSync>,
 }
 
 /// 菜单项 id。前端 src/App.tsx 的 onMenu() 按同一批 id 分发。
@@ -90,10 +94,16 @@ mod id {
     pub const RECENT_PREFIX: &str = "recent:";
 }
 
-/// 菜单项要活到进程结束，Box::leak 拿 'static 引用，省得每个分隔符都起个变量名。
-/// build_menu 只在启动时跑一次，泄漏的是固定几十个句柄（菜单本身也持有它们）。
-fn lk<T: IsMenuItem<Wry> + 'static>(v: T) -> &'static dyn IsMenuItem<Wry> {
-    Box::leak(Box::new(v))
+/// 用户主题列表只扫描一次：build_menu 也会在同步的 set_menu_language 命令里调用，
+/// 不能每次切语言都同步读整个主题目录。
+fn cached_user_themes(app: &AppHandle) -> &'static [(String, String)] {
+    static CACHE: OnceLock<Vec<(String, String)>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        crate::user_themes(app)
+            .into_iter()
+            .map(|ut| (ut.id, ut.label))
+            .collect()
+    })
 }
 
 #[allow(clippy::too_many_lines)]
@@ -121,7 +131,7 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         app,
         l("最近使用的文件", "Recent Files"),
         true,
-        &[lk(todo(l("（空）", "(Empty)"))?)],
+        &[&todo(l("（空）", "(Empty)"))?],
     )?;
     let i_export_html = item(EXPORT_HTML, "HTML", None)?;
     let i_export_plain = item(
@@ -131,16 +141,21 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
     )?;
     let i_export_pdf = item(EXPORT_PDF, "PDF…", None)?;
     let i_export_image = item(EXPORT_IMAGE, l("图片（PNG）…", "Image (PNG)…"), None)?;
+    // 这三个走系统 Pandoc（Typora 的 Word/EPUB/LaTeX 也是 Pandoc）
+    let i_export_word = item(EXPORT_WORD, "Word (.docx)…", None)?;
+    let i_export_epub = item(EXPORT_EPUB, "EPUB…", None)?;
+    let i_export_latex = item(EXPORT_LATEX, "LaTeX (.tex)…", None)?;
+    let i_print = item(PRINT, l("打印", "Print"), None)?;
     // 「导入」子菜单：这些格式都要系统 Pandoc（同 Typora）
     let import = Submenu::with_items(
         app,
         l("导入", "Import"),
         true,
         &[
-            lk(item(IMPORT_DOCX, "Word (.docx)…", None)?),
-            lk(item(IMPORT_LATEX, "LaTeX (.tex)…", None)?),
-            lk(item(IMPORT_HTML, "HTML…", None)?),
-            lk(item(IMPORT_EPUB, "EPUB…", None)?),
+            &item(IMPORT_DOCX, "Word (.docx)…", None)?,
+            &item(IMPORT_LATEX, "LaTeX (.tex)…", None)?,
+            &item(IMPORT_HTML, "HTML…", None)?,
+            &item(IMPORT_EPUB, "EPUB…", None)?,
         ],
     )?;
     let export = Submenu::with_items(
@@ -148,16 +163,15 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         l("导出", "Export"),
         true,
         &[
-            lk(i_export_html.clone()),
-            lk(i_export_plain.clone()),
-            lk(sep()?),
-            lk(i_export_pdf.clone()),
-            lk(i_export_image.clone()),
-            lk(sep()?),
-            // 这三个走系统 Pandoc（Typora 的 Word/EPUB/LaTeX 也是 Pandoc）
-            lk(item(EXPORT_WORD, "Word (.docx)…", None)?),
-            lk(item(EXPORT_EPUB, "EPUB…", None)?),
-            lk(item(EXPORT_LATEX, "LaTeX (.tex)…", None)?),
+            &i_export_html,
+            &i_export_plain,
+            &sep()?,
+            &i_export_pdf,
+            &i_export_image,
+            &sep()?,
+            &i_export_word,
+            &i_export_epub,
+            &i_export_latex,
         ],
     )?;
     let file = Submenu::with_items(
@@ -165,39 +179,35 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         l("文件(&F)", "File(&F)"),
         true,
         &[
-            lk(item(NEW, l("新建", "New"), Some("CmdOrCtrl+N"))?),
-            lk(item(OPEN, l("打开…", "Open…"), Some("CmdOrCtrl+O"))?),
-            lk(item(
+            &item(NEW, l("新建", "New"), Some("CmdOrCtrl+N"))?,
+            &item(OPEN, l("打开…", "Open…"), Some("CmdOrCtrl+O"))?,
+            &item(
                 OPEN_FOLDER,
                 l("打开文件夹", "Open Folder"),
                 Some("CmdOrCtrl+Shift+O"),
-            )?),
-            lk(item(
+            )?,
+            &item(
                 OPEN_QUICKLY,
                 l("快速打开…", "Open Quickly…"),
                 Some("CmdOrCtrl+P"),
-            )?),
-            lk(import.clone()),
-            lk(sep()?),
-            lk(recent.clone()),
-            lk(sep()?),
-            lk(item(SAVE, l("保存", "Save"), Some("CmdOrCtrl+S"))?),
-            lk(item(
-                SAVE_AS,
-                l("另存为…", "Save As…"),
-                Some("CmdOrCtrl+Shift+S"),
-            )?),
-            lk(sep()?),
-            lk(export),
-            lk(item(PRINT, l("打印", "Print"), None)?),
-            lk(sep()?),
-            lk(item(
+            )?,
+            &import,
+            &sep()?,
+            &recent,
+            &sep()?,
+            &item(SAVE, l("保存", "Save"), Some("CmdOrCtrl+S"))?,
+            &item(SAVE_AS, l("另存为…", "Save As…"), Some("CmdOrCtrl+Shift+S"))?,
+            &sep()?,
+            &export,
+            &i_print,
+            &sep()?,
+            &item(
                 PREFERENCES,
                 l("偏好设置…", "Preferences…"),
                 Some("CmdOrCtrl+,"),
-            )?),
-            lk(sep()?),
-            lk(item(CLOSE, l("关闭", "Close"), Some("CmdOrCtrl+W"))?),
+            )?,
+            &sep()?,
+            &item(CLOSE, l("关闭", "Close"), Some("CmdOrCtrl+W"))?,
         ],
     )?;
 
@@ -207,72 +217,70 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         l("编辑(&E)", "Edit(&E)"),
         true,
         &[
-            lk(item(UNDO, l("撤销", "Undo"), Some("CmdOrCtrl+Z"))?),
-            lk(item(REDO, l("重做", "Redo"), Some("CmdOrCtrl+Shift+Z"))?),
-            lk(sep()?),
-            lk(item(
-                SELECT_ALL,
-                l("全选", "Select All"),
-                Some("CmdOrCtrl+A"),
-            )?),
-            lk(sep()?),
-            lk(item(FIND, l("查找…", "Find…"), Some("CmdOrCtrl+F"))?),
-            lk(item(
+            &item(UNDO, l("撤销", "Undo"), Some("CmdOrCtrl+Z"))?,
+            &item(REDO, l("重做", "Redo"), Some("CmdOrCtrl+Shift+Z"))?,
+            &sep()?,
+            &item(SELECT_ALL, l("全选", "Select All"), Some("CmdOrCtrl+A"))?,
+            &sep()?,
+            &item(FIND, l("查找…", "Find…"), Some("CmdOrCtrl+F"))?,
+            &item(
                 FIND_REPLACE,
                 l("查找与替换…", "Find and Replace…"),
                 Some("CmdOrCtrl+H"),
-            )?),
+            )?,
         ],
     )?;
 
     // ── 段落 ──
-    let mut p_items: Vec<&dyn IsMenuItem<Wry>> = Vec::new();
+    let mut p_items: Vec<Box<dyn IsMenuItem<Wry>>> = Vec::new();
     for (n, h) in ["一", "二", "三", "四", "五", "六"].iter().enumerate() {
         let heading_label = if en {
             format!("Heading {}", n + 1)
         } else {
             format!("{h}级标题")
         };
-        p_items.push(lk(item(
+        p_items.push(Box::new(item(
             &format!("heading-{}", n + 1),
             &heading_label,
             Some(&format!("CmdOrCtrl+{}", n + 1)),
         )?));
     }
-    p_items.extend([
-        lk(sep()?),
-        lk(item(
+    let p_extra: Vec<Box<dyn IsMenuItem<Wry>>> = vec![
+        Box::new(sep()?),
+        Box::new(item(
             PARAGRAPH,
             l("正文", "Paragraph"),
             Some("CmdOrCtrl+0"),
         )?),
-        lk(sep()?),
-        lk(item(
+        Box::new(sep()?),
+        Box::new(item(
             BLOCKQUOTE,
             l("引用", "Blockquote"),
             Some("CmdOrCtrl+Shift+Q"),
         )?),
-        lk(item(
+        Box::new(item(
             CODE_BLOCK,
             l("代码块", "Code Block"),
             Some("CmdOrCtrl+Shift+K"),
         )?),
-        lk(sep()?),
-        lk(item(
+        Box::new(sep()?),
+        Box::new(item(
             BULLET_LIST,
             l("无序列表", "Bullet List"),
             Some("CmdOrCtrl+Shift+]"),
         )?),
-        lk(item(
+        Box::new(item(
             ORDERED_LIST,
             l("有序列表", "Ordered List"),
             Some("CmdOrCtrl+Shift+["),
         )?),
-        lk(sep()?),
-        lk(item(TABLE, l("表格", "Table"), Some("CmdOrCtrl+T"))?),
-        lk(item(HR, l("水平线", "Horizontal Rule"), None)?),
-    ]);
-    let paragraph = Submenu::with_items(app, l("段落(&P)", "Paragraph(&P)"), true, &p_items)?;
+        Box::new(sep()?),
+        Box::new(item(TABLE, l("表格", "Table"), Some("CmdOrCtrl+T"))?),
+        Box::new(item(HR, l("水平线", "Horizontal Rule"), None)?),
+    ];
+    p_items.extend(p_extra);
+    let p_refs: Vec<&dyn IsMenuItem<Wry>> = p_items.iter().map(|it| it.as_ref()).collect();
+    let paragraph = Submenu::with_items(app, l("段落(&P)", "Paragraph(&P)"), true, &p_refs)?;
 
     // ── 格式 ──
     let format = Submenu::with_items(
@@ -280,31 +288,27 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         l("格式(&O)", "Format(&O)"),
         true,
         &[
-            lk(item(STRONG, l("粗体", "Bold"), Some("CmdOrCtrl+B"))?),
-            lk(item(EMPHASIS, l("斜体", "Italic"), Some("CmdOrCtrl+I"))?),
-            lk(item(
+            &item(STRONG, l("粗体", "Bold"), Some("CmdOrCtrl+B"))?,
+            &item(EMPHASIS, l("斜体", "Italic"), Some("CmdOrCtrl+I"))?,
+            &item(
                 STRIKETHROUGH,
                 l("删除线", "Strikethrough"),
                 Some("Alt+Shift+5"),
-            )?),
-            lk(item(
+            )?,
+            &item(
                 INLINE_CODE,
                 l("行内代码", "Inline Code"),
                 Some("CmdOrCtrl+`"),
-            )?),
-            lk(sep()?),
-            lk(item(LINK, l("链接…", "Link…"), Some("CmdOrCtrl+K"))?),
-            lk(item(
-                IMAGE,
-                l("图片…", "Image…"),
-                Some("CmdOrCtrl+Shift+I"),
-            )?),
-            lk(sep()?),
-            lk(item(
+            )?,
+            &sep()?,
+            &item(LINK, l("链接…", "Link…"), Some("CmdOrCtrl+K"))?,
+            &item(IMAGE, l("图片…", "Image…"), Some("CmdOrCtrl+Shift+I"))?,
+            &sep()?,
+            &item(
                 CLEAR_FORMAT,
                 l("清除格式", "Clear Format"),
                 Some("CmdOrCtrl+\\"),
-            )?),
+            )?,
         ],
     )?;
 
@@ -351,31 +355,23 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         l("视图(&V)", "View(&V)"),
         true,
         &[
-            lk(v_sidebar.clone()),
-            lk(v_outline.clone()),
-            lk(v_files.clone()),
-            lk(sep()?),
-            lk(v_source.clone()),
-            lk(v_split.clone()),
-            lk(sep()?),
-            lk(v_focus.clone()),
-            lk(v_typewriter.clone()),
-            lk(sep()?),
-            lk(item(
-                ZOOM_IN,
-                l("放大", "Zoom In"),
-                Some("CmdOrCtrl+Shift+="),
-            )?),
-            lk(item(
-                ZOOM_OUT,
-                l("缩小", "Zoom Out"),
-                Some("CmdOrCtrl+Shift+-"),
-            )?),
-            lk(item(
+            &v_sidebar,
+            &v_outline,
+            &v_files,
+            &sep()?,
+            &v_source,
+            &v_split,
+            &sep()?,
+            &v_focus,
+            &v_typewriter,
+            &sep()?,
+            &item(ZOOM_IN, l("放大", "Zoom In"), Some("CmdOrCtrl+Shift+="))?,
+            &item(ZOOM_OUT, l("缩小", "Zoom Out"), Some("CmdOrCtrl+Shift+-"))?,
+            &item(
                 ZOOM_RESET,
                 l("实际大小", "Actual Size"),
                 Some("CmdOrCtrl+Shift+0"),
-            )?),
+            )?,
         ],
     )?;
 
@@ -398,21 +394,22 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
     ] {
         push_theme(tid, label, tid == "github")?;
     }
-    for ut in crate::user_themes(app) {
+    for (tid, label) in cached_user_themes(app) {
         // 用户主题的 id 本身是 user:<文件名>（与前端 theme.ts 一致），label 是文件名
-        push_theme(&ut.id, &ut.label, false)?;
+        push_theme(tid, label, false)?;
     }
-    let mut t_items: Vec<&dyn IsMenuItem<Wry>> = Vec::new();
+    let mut t_items: Vec<Box<dyn IsMenuItem<Wry>>> = Vec::new();
     for (_, it) in &themes {
-        t_items.push(lk(it.clone()));
+        t_items.push(Box::new(it.clone()));
     }
-    t_items.push(lk(sep()?));
-    t_items.push(lk(item(
+    t_items.push(Box::new(sep()?));
+    t_items.push(Box::new(item(
         OPEN_THEME_FOLDER,
         l("打开主题文件夹", "Open Theme Folder"),
         None,
     )?));
-    let theme = Submenu::with_items(app, l("主题(&T)", "Themes(&T)"), true, &t_items)?;
+    let t_refs: Vec<&dyn IsMenuItem<Wry>> = t_items.iter().map(|it| it.as_ref()).collect();
+    let theme = Submenu::with_items(app, l("主题(&T)", "Themes(&T)"), true, &t_refs)?;
 
     // ── 帮助 ──
     let help = Submenu::with_items(
@@ -420,13 +417,9 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         l("帮助(&H)", "Help(&H)"),
         true,
         &[
-            lk(item(SHORTCUTS, l("快捷键", "Keyboard Shortcuts"), None)?),
-            lk(item(ABOUT, l("关于…", "About…"), None)?),
-            lk(item(
-                CHECK_UPDATE,
-                l("检查更新…", "Check for Updates…"),
-                None,
-            )?),
+            &item(SHORTCUTS, l("快捷键", "Keyboard Shortcuts"), None)?,
+            &item(ABOUT, l("关于…", "About…"), None)?,
+            &item(CHECK_UPDATE, l("检查更新…", "Check for Updates…"), None)?,
         ],
     )?;
 
@@ -437,7 +430,17 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
     let state = MenuState {
         paragraph,
         format,
-        export_items: vec![i_export_html, i_export_plain, i_export_pdf, i_export_image],
+        // 无文档 / 源码模式时整体禁用：HTML/PDF/图片导出、Pandoc 导出与打印
+        export_items: vec![
+            i_export_html,
+            i_export_plain,
+            i_export_pdf,
+            i_export_image,
+            i_export_word,
+            i_export_epub,
+            i_export_latex,
+            i_print,
+        ],
         themes,
         views: vec![
             (TOGGLE_SIDEBAR.to_string(), v_sidebar),
@@ -449,7 +452,9 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             (TYPEWRITER_MODE.to_string(), v_typewriter),
         ],
         recent,
+        recent_files: None,
         lang: lang.to_string(),
+        last_sync: None,
     };
     Ok((menu, state))
 }
@@ -461,7 +466,15 @@ pub fn set_menu_language(
     state: tauri::State<Mutex<MenuState>>,
     lang: String,
 ) -> Result<(), String> {
-    let (menu, new_state) = build_menu(&app, &lang).map_err(|e| e.to_string())?;
+    let last_sync = {
+        let guard = state.lock().map_err(|e| e.to_string())?;
+        guard.last_sync.clone()
+    };
+    let (menu, mut new_state) = build_menu(&app, &lang).map_err(|e| e.to_string())?;
+    if let Some(sync) = last_sync {
+        apply_sync(&app, &mut new_state, &sync)?;
+        new_state.last_sync = Some(sync);
+    }
     app.set_menu(menu).map_err(|e| e.to_string())?;
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.hide_menu();
@@ -472,7 +485,7 @@ pub fn set_menu_language(
 }
 
 /// 前端推过来的菜单状态（一个结构体而不是 10 个参数，clippy 的 too_many_arguments 就是因为这个）
-#[derive(serde::Deserialize)]
+#[derive(Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MenuSync {
     pub can_edit: bool,
@@ -486,6 +499,91 @@ pub struct MenuSync {
     pub recent_files: Vec<String>,
 }
 
+/// 把一份 MenuSync 应用到菜单句柄上（update_menu 与语言切换重建后共用）
+fn apply_sync(app: &AppHandle, state: &mut MenuState, sync: &MenuSync) -> Result<(), String> {
+    let e = |err: tauri::Error| err.to_string();
+    state.paragraph.set_enabled(sync.can_edit).map_err(e)?;
+    state.format.set_enabled(sync.can_edit).map_err(e)?;
+    for it in &state.export_items {
+        it.set_enabled(sync.can_edit).map_err(e)?;
+    }
+    for (tid, it) in &state.themes {
+        it.set_checked(tid == &sync.theme_id).map_err(e)?;
+    }
+    for (vid, it) in &state.views {
+        let checked = match vid.as_str() {
+            id::TOGGLE_SIDEBAR => sync.sidebar_visible,
+            id::SHOW_OUTLINE => sync.sidebar_visible && sync.sidebar_tab == "outline",
+            id::SHOW_FILES => sync.sidebar_visible && sync.sidebar_tab == "files",
+            id::TOGGLE_SOURCE => sync.source_mode,
+            id::TOGGLE_SPLIT => sync.split_mode,
+            id::FOCUS_MODE => sync.focus_mode,
+            id::TYPEWRITER_MODE => sync.typewriter_mode,
+            _ => false,
+        };
+        it.set_checked(checked).map_err(e)?;
+    }
+
+    // 最近使用的文件：去重后与上次一致就不重建；先构造完所有新项，失败时旧子菜单保持不动
+    let mut seen = HashSet::new();
+    let recent_paths: Vec<&str> = sync
+        .recent_files
+        .iter()
+        .map(String::as_str)
+        .filter(|path| seen.insert(*path))
+        .collect();
+    let unchanged = state.recent_files.as_ref().is_some_and(|prev| {
+        prev.len() == recent_paths.len()
+            && prev
+                .iter()
+                .zip(&recent_paths)
+                .all(|(a, b)| a.as_str() == *b)
+    });
+    if !unchanged {
+        let mut new_items: Vec<MenuItem<Wry>> = Vec::with_capacity(recent_paths.len().max(1));
+        if recent_paths.is_empty() {
+            let empty_text = if state.lang == "en" {
+                "(Empty)"
+            } else {
+                "（空）"
+            };
+            let empty = MenuItem::with_id(
+                app,
+                "unsupported:recent-empty",
+                empty_text,
+                false,
+                None::<&str>,
+            )
+            .map_err(e)?;
+            new_items.push(empty);
+        } else {
+            for path in &recent_paths {
+                let name = Path::new(path)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| (*path).to_string());
+                let it = MenuItem::with_id(
+                    app,
+                    format!("{}{path}", id::RECENT_PREFIX),
+                    name,
+                    true,
+                    None::<&str>,
+                )
+                .map_err(e)?;
+                new_items.push(it);
+            }
+        }
+        for it in state.recent.items().map_err(e)? {
+            state.recent.remove(&it).map_err(e)?;
+        }
+        for it in &new_items {
+            state.recent.append(it).map_err(e)?;
+        }
+        state.recent_files = Some(recent_paths.into_iter().map(str::to_string).collect());
+    }
+    Ok(())
+}
+
 /// 前端把状态推过来，同步菜单的勾选 / 可用 / 最近文件
 #[tauri::command]
 pub fn update_menu(
@@ -493,77 +591,8 @@ pub fn update_menu(
     state: tauri::State<Mutex<MenuState>>,
     sync: MenuSync,
 ) -> Result<(), String> {
-    let e = |err: tauri::Error| err.to_string();
-    let state = state.lock().map_err(|err| err.to_string())?;
-    let MenuSync {
-        can_edit,
-        theme_id,
-        sidebar_visible,
-        sidebar_tab,
-        source_mode,
-        split_mode,
-        focus_mode,
-        typewriter_mode,
-        recent_files,
-    } = sync;
-
-    state.paragraph.set_enabled(can_edit).map_err(e)?;
-    state.format.set_enabled(can_edit).map_err(e)?;
-    for it in &state.export_items {
-        it.set_enabled(can_edit).map_err(e)?;
-    }
-    for (tid, it) in &state.themes {
-        it.set_checked(tid == &theme_id).map_err(e)?;
-    }
-    for (vid, it) in &state.views {
-        let checked = match vid.as_str() {
-            id::TOGGLE_SIDEBAR => sidebar_visible,
-            id::SHOW_OUTLINE => sidebar_visible && sidebar_tab == "outline",
-            id::SHOW_FILES => sidebar_visible && sidebar_tab == "files",
-            id::TOGGLE_SOURCE => source_mode,
-            id::TOGGLE_SPLIT => split_mode,
-            id::FOCUS_MODE => focus_mode,
-            id::TYPEWRITER_MODE => typewriter_mode,
-            _ => false,
-        };
-        it.set_checked(checked).map_err(e)?;
-    }
-
-    // 最近使用的文件：整块重建
-    for it in state.recent.items().map_err(e)? {
-        state.recent.remove(&it).map_err(e)?;
-    }
-    if recent_files.is_empty() {
-        let empty_text = if state.lang == "en" {
-            "(Empty)"
-        } else {
-            "（空）"
-        };
-        let empty = MenuItem::with_id(
-            &app,
-            "unsupported:recent-empty",
-            empty_text,
-            false,
-            None::<&str>,
-        )
-        .map_err(e)?;
-        state.recent.append(&empty).map_err(e)?;
-    } else {
-        for path in &recent_files {
-            let name = Path::new(path)
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| path.clone());
-            let it = MenuItem::with_id(
-                &app,
-                format!("{}{path}", id::RECENT_PREFIX),
-                name,
-                true,
-                None::<&str>,
-            )
-            .map_err(e)?;
-            state.recent.append(&it).map_err(e)?;
-        }
-    }
+    let mut state = state.lock().map_err(|err| err.to_string())?;
+    apply_sync(&app, &mut state, &sync)?;
+    state.last_sync = Some(sync);
     Ok(())
 }

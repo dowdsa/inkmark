@@ -4,9 +4,47 @@
 // 为什么需要它：Tauri 窗口跑在 WSLg 上，x11grab 截不到（截出来全黑），
 // 而 UI 改动必须能看见才算验过。详见 README。
 const fs = require('fs')
+const os = require('os')
 const path = require('path')
 
 let demoSeq = 0 // loadDemo 的唯一假路径用
+
+const DEFAULT_SYSTEM_INFO = { os: 'linux', arch: 'x86_64' }
+const SETTLE_MS = Number(process.env.INKMARK_PROBE_SETTLE_MS ?? 400)
+
+// 模拟磁盘的固定夹具：文件树按 args.path 返回对应层级的条目，read_file 优先读这些内容
+const FIXTURES = {
+  root: '/tmp/folder',
+  notes: '/tmp/folder/notes',
+  demoDir: '/tmp',
+  demoPrefix: '/tmp/demo-',
+  demoFile: '/tmp/demo.md',
+}
+const FIXTURE_TREE = {
+  [FIXTURES.root]: [
+    { name: 'notes', path: FIXTURES.notes, is_dir: true, has_sub: true },
+    { name: 'demo.md', path: `${FIXTURES.root}/demo.md`, is_dir: false, has_sub: false },
+    { name: 'todo.md', path: `${FIXTURES.root}/todo.md`, is_dir: false, has_sub: false },
+    {
+      name: 'very-long-markdown-file-name-that-must-be-ellipsized-in-sidebar.md',
+      path: `${FIXTURES.root}/very-long-markdown-file-name-that-must-be-ellipsized-in-sidebar.md`,
+      is_dir: false,
+      has_sub: false,
+    },
+  ],
+  [FIXTURES.notes]: [
+    { name: 'journal.md', path: `${FIXTURES.notes}/journal.md`, is_dir: false, has_sub: false },
+    { name: 'readme.txt', path: `${FIXTURES.notes}/readme.txt`, is_dir: false, has_sub: false },
+  ],
+}
+const FIXTURE_FILES = {
+  [`${FIXTURES.root}/demo.md`]: '# Demo\n\n这是一个用来对照 Typora 排版的中文段落。\n',
+  [`${FIXTURES.root}/todo.md`]: '# 待办事项\n\n- 检查搜索结果与滚动条。\n',
+  [`${FIXTURES.notes}/journal.md`]: '# 日记\n\n今天的想法记录：把列表做成宽卡片。\n',
+  [`${FIXTURES.notes}/readme.txt`]: '说明文件\n',
+}
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const DEMO_PATH_RE = `^${escapeRe(FIXTURES.demoDir)}/demo(?:-\\d+)?\\.md$`
 
 /** demo 文档：验排版/大纲/查找时用 */
 function demoDoc() {
@@ -25,10 +63,16 @@ function demoDoc() {
 function stubScript(opts = {}) {
   const prefs = JSON.stringify(opts.prefs ?? {})
   const demo = JSON.stringify(opts.docText ?? demoDoc())
-  const recent = JSON.stringify(opts.recentFiles ?? ['/tmp/demo.md'])
+  const recent = JSON.stringify(opts.recentFiles ?? [FIXTURES.demoFile])
   const files = JSON.stringify(opts.files ?? {})
   const launchFiles = JSON.stringify(opts.launchFiles ?? [])
   const hits = JSON.stringify(opts.searchHits ?? [])
+  const fixtureTree = JSON.stringify(FIXTURE_TREE)
+  const fixtureFiles = JSON.stringify(FIXTURE_FILES)
+  const systemInfo = JSON.stringify(DEFAULT_SYSTEM_INFO)
+  const fixtureRoot = JSON.stringify(FIXTURES.root)
+  const demoFile = JSON.stringify(FIXTURES.demoFile)
+  const demoPathRe = JSON.stringify(DEMO_PATH_RE)
   return `
 window.__cbs = {}; window.__evt = {}; window.__evtId = {}; window.__evtN = 0; window.__cbN = 0;
 { const prefs = ${prefs}; for (const k of Object.keys(prefs)) localStorage.setItem(k, prefs[k]); }
@@ -44,6 +88,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }, 25);
 });
 window.__files = ${files};   // 预置/写过的文件：read_file 优先读它（让「写完再打开」的流程可验）
+window.__fixtureTree = ${fixtureTree};
+window.__fixtureFiles = ${fixtureFiles};
 window.print = () => { window.__printed++ };
 window.__TAURI_INTERNALS__ = {
   metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
@@ -53,13 +99,8 @@ window.__TAURI_INTERNALS__ = {
   invoke: async (cmd, args) => {
     window.__calls.push([cmd, args]);
     if (cmd === 'plugin:event|listen') { const eid = ++window.__evtN; window.__evt[args.handler] = args.event; window.__evtId[eid] = args.handler; return eid; }
-    if (cmd === 'plugin:dialog|open') return (args && (args.directory || (args.options && args.options.directory))) ? '/tmp/folder' : (window.__dialogPath ?? '/tmp/demo.md');
-    if (cmd === 'read_dir_tree') return [
-      { name: 'notes', path: '/tmp/folder/notes', is_dir: true, has_sub: true },
-      { name: 'demo.md', path: '/tmp/folder/demo.md', is_dir: false, has_sub: false },
-      { name: 'todo.md', path: '/tmp/folder/todo.md', is_dir: false, has_sub: false },
-      { name: 'very-long-markdown-file-name-that-must-be-ellipsized-in-sidebar.md', path: '/tmp/folder/very-long-markdown-file-name-that-must-be-ellipsized-in-sidebar.md', is_dir: false, has_sub: false },
-    ];
+    if (cmd === 'plugin:dialog|open') return (args && (args.directory || (args.options && args.options.directory))) ? ${fixtureRoot} : (window.__dialogPath ?? ${demoFile});
+    if (cmd === 'read_dir_tree') return window.__fixtureTree[args?.path ?? ${fixtureRoot}] || [];
     if (cmd === 'plugin:dialog|save') return window.__savePath ?? '/tmp/out';
     if (cmd === 'write_file') {
       if (window.__failWritePath === args.path) throw new Error('模拟写入失败');
@@ -75,12 +116,14 @@ window.__TAURI_INTERNALS__ = {
     if (cmd === 'read_file') {
       const written = window.__files[args.path];
       const encoding = (window.__encodings && window.__encodings[args.path]) || 'utf8';
-      return written != null
-        ? { content: written, mtime: 1, encoding }
-        : { content: ${demo}, mtime: 1, encoding };
+      if (written !== undefined && written !== null) return { content: written, mtime: 1, encoding };
+      const fixture = window.__fixtureFiles[args.path];
+      if (fixture !== undefined && fixture !== null) return { content: fixture, mtime: 1, encoding };
+      if (new RegExp(${demoPathRe}).test(String(args.path || ''))) return { content: ${demo}, mtime: 1, encoding };
+      throw new Error('模拟文件不存在：' + args.path);
     }
     if (cmd === 'take_launch_files') return ${launchFiles};
-    if (cmd === 'system_info') return window.__systemInfo ?? { os: 'linux', arch: 'x86_64' };
+    if (cmd === 'system_info') return window.__systemInfo ?? ${systemInfo};
     if (cmd === 'pandoc_status') return true;
     if (cmd === 'stat_mtime') return window.__mtime ?? null;   // 外部改动检查用，测试里可改
     if (cmd === 'import_pandoc') return '# 导入的文档\\n\\n这是 Pandoc 转换结果。';
@@ -135,7 +178,11 @@ window.__TAURI_INTERNALS__ = {
   },
 }
 window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
-  unregisterListener: (_event, eventId) => { const h = window.__evtId[eventId]; if (h) { delete window.__cbs[h] } },
+  unregisterListener: (_event, eventId) => {
+    const h = window.__evtId[eventId];
+    if (h) { delete window.__cbs[h]; delete window.__evt[h] }
+    delete window.__evtId[eventId];
+  },
 };
 // 模拟 Rust 侧 on_menu_event → emit：只触发 inkmark://menu 的监听器
 window.__menu = (id) => {
@@ -161,31 +208,57 @@ async function openApp({
   prefs,   // 可选：预置 localStorage（偏好开关）
   files,   // 可选：预置 window.__files（模拟磁盘上已有的文件）
   launchFiles, // 可选：模拟系统用本应用打开文件时传入的 argv 文件
+  recentFiles, // 可选：get_recent_files 的返回值
+  searchHits,  // 可选：search_in_folder 的命中结果
   locale = 'zh-CN', // 默认按中文环境启动（语言设置默认跟随系统）
 } = {}) {
   const browser = await chromium.launch()
-  const page = await browser.newPage({ viewport, locale })
   const errors = []
-  page.on('pageerror', (e) => errors.push(String(e.message).slice(0, 200)))
-  await page.addInitScript(stubScript({ docText, prefs, files, launchFiles }))
-  await page.goto(url, { waitUntil: 'networkidle' })
-  await page.waitForTimeout(700)
+  let page
+  try {
+    page = await browser.newPage({ viewport, locale })
+    // 上传命令桩返回的 https://cdn.example.com/... 图片会被真实浏览器请求：本地用 1x1 PNG 应答，
+    // 避免在无外网环境下变成 requestfailed/console error 噪声（真实错误仍会被 realErrors 捕获）
+    const stubPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lY9cAAAAAElFTkSuQmCC',
+      'base64',
+    )
+    await page.route('https://cdn.example.com/**', (route) =>
+      route.fulfill({ status: 200, contentType: 'image/png', body: stubPng }),
+    )
+    page.on('pageerror', (e) => errors.push(`pageerror: ${String(e.message).slice(0, 200)}`))
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`console: ${msg.text().slice(0, 200)}`)
+    })
+    page.on('requestfailed', (req) => {
+      const reason = req.failure()?.errorText ?? ''
+      if (reason === 'net::ERR_ABORTED') return
+      errors.push(`requestfailed: ${req.url().slice(0, 200)} (${reason})`)
+    })
+    await page.addInitScript(stubScript({ docText, prefs, files, launchFiles, recentFiles, searchHits }))
+    await page.goto(url, { waitUntil: 'networkidle' })
+    await page.waitForSelector('#write .ProseMirror', { timeout: 10000 })
+  } catch (err) {
+    // 启动/导航失败时必须关掉浏览器，否则残留进程会让探针挂住
+    await browser.close().catch(() => {})
+    throw err
+  }
 
   const api = {
     browser,
     page,
     errors,
-    /** 只报非桩噪声的错误（我们的桩缺 unregisterListener 之类不算） */
-    realErrors: () => errors.filter((e) => !e.includes('unregisterListener')),
+    /** 页面错误：pageerror + console error + 非主动中止的 requestfailed */
+    realErrors: () => errors,
     /** 注入一个原生菜单 id（清单见 src-tauri/src/menu.rs 的 mod id） */
-    menu: async (id) => {
+    menu: async (id, settleMs = SETTLE_MS) => {
       await page.evaluate((i) => window.__menu(i), id)
-      await page.waitForTimeout(400)
+      if (settleMs > 0) await page.waitForTimeout(settleMs)
     },
     /** 注入一个原生事件（如 inkmark://close-requested） */
-    emit: async (event, payload = null) => {
+    emit: async (event, payload = null, settleMs = SETTLE_MS) => {
       await page.evaluate(([e, p]) => window.__emit(e, p), [event, payload])
-      await page.waitForTimeout(400)
+      if (settleMs > 0) await page.waitForTimeout(settleMs)
     },
     has: (sel) => page.evaluate((s) => !!document.querySelector(s), sel),
     count: (sel) => page.evaluate((s) => document.querySelectorAll(s).length, sel),
@@ -207,17 +280,25 @@ async function openApp({
         多标签页之后「打开已打开的文件」= 切过去不重载（Typora 行为），所以每次用唯一假路径拿全新文档 */
     loadDemo: async () => {
       demoSeq++
-      await page.evaluate((p) => window.__menu(`recent:${p}`), `/tmp/demo-${demoSeq}.md`)
+      await page.evaluate((p) => window.__menu(`recent:${p}`), `${FIXTURES.demoPrefix}${demoSeq}.md`)
       // 换文档会重挂 Milkdown，必须等编辑器真的就绪再做后续操作（否则点选 + 菜单命令会落空）
-      await page.waitForSelector('#write .ProseMirror', { timeout: 5000 }).catch(() => {})
-      await page.waitForTimeout(900)
-      if (await page.evaluate(() => Boolean(document.querySelector('.modal-overlay')))) {
-        await page.click('.modal-overlay button:has-text("不保存")')
-        await page.waitForTimeout(500)
+      await page.waitForSelector('#write .ProseMirror', { timeout: 5000 })
+      await page.waitForFunction(
+        () => (document.querySelector('#write .ProseMirror')?.textContent ?? '').trim().length > 0,
+        undefined,
+        { timeout: 5000 },
+      )
+      if (SETTLE_MS > 0) await page.waitForTimeout(SETTLE_MS)
+      const unsavedText = locale.startsWith('zh') ? '是否保存' : 'Do you want to save'
+      const discardText = locale.startsWith('zh') ? '不保存' : "Don't Save"
+      const unsavedModal = page.locator('.modal-overlay', { hasText: unsavedText })
+      if (await unsavedModal.count()) {
+        await unsavedModal.getByRole('button', { name: discardText }).click()
+        if (SETTLE_MS > 0) await page.waitForTimeout(SETTLE_MS)
       }
     },
     shot: async (name) => {
-      const file = path.join('/tmp', `probe-${name}.png`)
+      const file = path.join(os.tmpdir(), `probe-${name}.png`)
       await page.screenshot({ path: file })
       return file
     },
@@ -241,4 +322,4 @@ function checker() {
   }
 }
 
-module.exports = { openApp, checker, demoDoc, stubScript }
+module.exports = { openApp, checker, demoDoc, stubScript, DEFAULT_SYSTEM_INFO, FIXTURES }

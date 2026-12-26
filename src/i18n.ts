@@ -230,7 +230,6 @@ const EN: Record<string, string> = {
   '文件夹': 'Folder',
   '选择…': 'Choose…',
   '语言': 'Language',
-  '界面目前仅支持简体中文': 'Interface language',
   '跟随系统': 'Follow system',
   '简体中文': '简体中文',
   'English': 'English',
@@ -434,6 +433,7 @@ const EN: Record<string, string> = {
   '图表渲染失败：SVG 解析不出来——请截图反馈':
     'Diagram rendering failed: could not parse SVG — please report with a screenshot',
   '图表渲染失败：{message}': 'Diagram rendering failed: {message}',
+  '公式渲染失败：{message}': 'Formula rendering failed: {message}',
   'HTML': 'HTML',
   '跟随系统语言；可切换简体中文 / English': 'Follow the system language, or choose 简体中文 / English',
   'GB18030（GBK）': 'GB18030 (GBK)',
@@ -441,6 +441,7 @@ const EN: Record<string, string> = {
   'Alt+F 等': 'Alt+F etc.',
   '支持占位符：${title} / ${pageNo} / ${totalPages} / ${date}': 'Placeholders: ${title} / ${pageNo} / ${totalPages} / ${date}',
   '检查更新失败：返回的版本信息格式不正确': 'Update check failed: invalid version info returned',
+  '检查更新失败：更新地址无效': 'Update check failed: invalid update URL',
 }
 
 /** 当前解析后的界面语言（zh / en） */
@@ -457,7 +458,7 @@ export function applyDocumentLang(): void {
 function format(template: string, vars?: Record<string, string | number>): string {
   if (!vars) return template
   return template.replace(/\{(\w+)\}/g, (m, key: string) =>
-    key in vars ? String(vars[key]) : m,
+    Object.prototype.hasOwnProperty.call(vars, key) ? String(vars[key]) : m,
   )
 }
 
@@ -468,7 +469,9 @@ export function t(
   enOverride?: string,
 ): string {
   const template =
-    currentLang() === 'en' ? (enOverride ?? EN[zh] ?? zh) : zh
+    currentLang() === 'en'
+      ? (enOverride ?? (Object.prototype.hasOwnProperty.call(EN, zh) ? EN[zh] : zh))
+      : zh
   return format(template, vars)
 }
 
@@ -480,8 +483,9 @@ export function useI18n(): { lang: Lang; t: typeof t } {
 
 /** 把 Rust 后端常见的中文错误前缀翻成英文（未知错误原样返回） */
 const ERROR_RULES: [RegExp, string][] = [
-  [/^读取失败 (.+?): (.+)$/s, 'Failed to read $1: $2'],
   [/^读取失败 (.+?): UTF-8 BOM 文件包含无效字节$/s, 'Failed to read $1: UTF-8 BOM file contains invalid bytes'],
+  [/^读取失败 (.+?): 文件不是有效的 UTF-8 或 GB18030 文本$/s, 'Failed to read $1: file is not valid UTF-8 or GB18030 text'],
+  [/^读取失败 (.+?): (.+)$/s, 'Failed to read $1: $2'],
   [/^写入失败 (.+?): (.+)$/s, 'Failed to write $1: $2'],
   [/^保存失败 (.+?): (.+)$/s, 'Failed to save $1: $2'],
   [/^读取目录失败 (.+?): (.+)$/s, 'Failed to read folder $1: $2'],

@@ -1,0 +1,10 @@
+# 构建上下文只需要 Go 源码、go.mod/go.sum、migrations 与 admin-dist。
+# 避免把 .git、本地 .env（真实凭据）、测试与文档打进镜像层。
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+*_test.go
+*.md
+.DS_Store

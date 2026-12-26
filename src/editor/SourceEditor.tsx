@@ -12,7 +12,7 @@ import {
   crosshairCursor,
   highlightActiveLine,
 } from '@codemirror/view'
-import { EditorState, Prec } from '@codemirror/state'
+import { Compartment, EditorState, Prec, type StateEffect } from '@codemirror/state'
 import { markdown } from '@codemirror/lang-markdown'
 import {
   syntaxHighlighting,
@@ -30,8 +30,10 @@ import {
   findPrevious,
   replaceAll,
   replaceNext,
+  getSearchQuery,
   setSearchQuery,
   highlightSelectionMatches,
+  search,
   searchKeymap,
 } from '@codemirror/search'
 import {
@@ -43,9 +45,11 @@ import {
   type CompletionResult,
 } from '@codemirror/autocomplete'
 import { parseHeadings } from '../headings.ts'
-import { findMatchesInText, type SearchOpts } from '../search.ts'
-import { getSettings } from '../settings'
+import type { SearchOpts } from '../search.ts'
+import { getSettings, subscribeSettings } from '../settings'
 import { EMOJI_SHORTCODES } from './emojiShortcodes.ts'
+
+const EMOJI_KEYS = Object.keys(EMOJI_SHORTCODES)
 
 /** 表情自动补全（偏好设置 → 编辑器）：源码模式输入 :smile 弹出候选 */
 function emojiCompletion(context: CompletionContext): CompletionResult | null {
@@ -53,8 +57,7 @@ function emojiCompletion(context: CompletionContext): CompletionResult | null {
   const word = context.matchBefore(/:([a-z0-9_+-]{1,30})$/i)
   if (!word) return null
   const query = word.text.slice(1).toLowerCase()
-  const keys = Object.keys(EMOJI_SHORTCODES)
-    .filter((k) => k.startsWith(query) || k.includes(query))
+  const keys = EMOJI_KEYS.filter((k) => k.startsWith(query) || k.includes(query))
     .sort((a, b) => Number(b.startsWith(query)) - Number(a.startsWith(query)) || a.length - b.length || a.localeCompare(b))
     .slice(0, 12)
   if (!keys.length) return null
@@ -71,8 +74,14 @@ function emojiCompletion(context: CompletionContext): CompletionResult | null {
   }
 }
 
+interface EditorSettingCompartments {
+  autoPair: Compartment
+  codeWrap: Compartment
+  indent: Compartment
+}
+
 /** 源码模式的基础扩展（原 basicSetup 的清单）：按偏好设置 → 编辑器 开关 自动配对括号 / 长行换行 / 缩进宽度 */
-function sourceSetup() {
+function sourceSetup(compartments: EditorSettingCompartments) {
   const e = getSettings().editor
   return [
     lineNumbers(),
@@ -86,14 +95,15 @@ function sourceSetup() {
     indentOnInput(),
     syntaxHighlighting(inkmarkHighlightStyle, { fallback: true }),
     bracketMatching(),
-    ...(e.autoPairBrackets ? [closeBrackets()] : []),
+    compartments.autoPair.of(e.autoPairBrackets ? [closeBrackets()] : []),
     autocompletion({ override: [emojiCompletion] }),
     rectangularSelection(),
     crosshairCursor(),
     highlightActiveLine(),
     highlightSelectionMatches(),
-    ...(e.codeWrap ? [EditorView.lineWrapping] : []),
-    indentUnit.of(' '.repeat(e.indentSize)),
+    search(),
+    compartments.codeWrap.of(e.codeWrap ? [EditorView.lineWrapping] : []),
+    compartments.indent.of(indentUnit.of(' '.repeat(e.indentSize))),
     keymap.of([
       ...closeBracketsKeymap,
       ...defaultKeymap,
@@ -149,13 +159,18 @@ export function SourceEditor({
   const containerRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   const onChangeRef = useRef(onChange)
-  onChangeRef.current = onChange
   const onSelRef = useRef(onSelectionChange)
-  onSelRef.current = onSelectionChange
   const onReadyRef = useRef(onReady)
-  onReadyRef.current = onReady
   const spellCheckRef = useRef(spellCheck)
-  spellCheckRef.current = spellCheck
+
+  // 在渲染阶段写 ref 会被 React 警告/在并发渲染下提交过期值；放到 effect 里同步，
+  // 声明在挂载 effect 之前，保证首次挂载时回调已是最新值
+  useEffect(() => {
+    onChangeRef.current = onChange
+    onSelRef.current = onSelectionChange
+    onReadyRef.current = onReady
+    spellCheckRef.current = spellCheck
+  })
 
   // 拼写检查：直接改 contentDOM 的 spellcheck 属性，不用重建视图
   useEffect(() => {
@@ -165,10 +180,8 @@ export function SourceEditor({
   // 序列化去抖：doc 一变只重置计时器，停下 250ms 才把整篇 toString() 出来
   // （大文档每键 O(n) 的卡顿就是这么来的）。等不了去抖的路径由 App 的 freshMarkdown() 兜底
   const changeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  /** 最后一次的查找条件：CodeMirror 的替换命令从 query 里取替换文本，所以每次都要先写回去 */
-  const searchRef = useRef<SearchOpts | null>(null)
+  const lastReportedRef = useRef(value)
   const applyQuery = (view: EditorView, opts: SearchOpts, replacement: string) => {
-    searchRef.current = opts
     view.dispatch({
       effects: setSearchQuery.of(
         new SearchQuery({
@@ -181,16 +194,39 @@ export function SourceEditor({
       ),
     })
   }
+  const replaceWithQuery = (view: EditorView, replacement: string, all: boolean) => {
+    // 以编辑器当前 SearchQuery 为准：用户在 CodeMirror 自带查找面板里改过条件也能同步
+    const query = getSearchQuery(view.state)
+    if (!query.valid) return
+    const next = new SearchQuery({
+      search: query.search,
+      caseSensitive: query.caseSensitive,
+      literal: query.literal,
+      regexp: query.regexp,
+      wholeWord: query.wholeWord,
+      test: query.test,
+      replace: replacement,
+    })
+    view.dispatch({ effects: setSearchQuery.of(next) })
+    if (all) replaceAll(view)
+    else replaceNext(view)
+    view.focus()
+  }
 
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
+    const compartments: EditorSettingCompartments = {
+      autoPair: new Compartment(),
+      codeWrap: new Compartment(),
+      indent: new Compartment(),
+    }
     const view = new EditorView({
       parent: container,
       state: EditorState.create({
         doc: value,
         extensions: [
-          ...sourceSetup(),
+          ...sourceSetup(compartments),
           markdown(),
           keymap.of([indentWithTab]),
           EditorView.updateListener.of((update) => {
@@ -199,7 +235,11 @@ export function SourceEditor({
               changeTimerRef.current = setTimeout(() => {
                 changeTimerRef.current = null
                 const v = viewRef.current
-                if (v) onChangeRef.current(v.state.doc.toString())
+                if (v) {
+                  const text = v.state.doc.toString()
+                  lastReportedRef.current = text
+                  onChangeRef.current(text)
+                }
               }, 250)
             }
             if (update.selectionSet || update.docChanged) {
@@ -223,10 +263,34 @@ export function SourceEditor({
     })
     viewRef.current = view
     view.contentDOM.spellcheck = Boolean(spellCheckRef.current)
+    let lastSettings = {
+      autoPairBrackets: getSettings().editor.autoPairBrackets,
+      codeWrap: getSettings().editor.codeWrap,
+      indentSize: getSettings().editor.indentSize,
+    }
+    const unsubscribeSettings = subscribeSettings(() => {
+      const e = getSettings().editor
+      const effects: StateEffect<unknown>[] = []
+      if (e.autoPairBrackets !== lastSettings.autoPairBrackets) {
+        effects.push(compartments.autoPair.reconfigure(e.autoPairBrackets ? [closeBrackets()] : []))
+      }
+      if (e.codeWrap !== lastSettings.codeWrap) {
+        effects.push(compartments.codeWrap.reconfigure(e.codeWrap ? EditorView.lineWrapping : []))
+      }
+      if (e.indentSize !== lastSettings.indentSize) {
+        effects.push(compartments.indent.reconfigure(indentUnit.of(' '.repeat(e.indentSize))))
+      }
+      lastSettings = {
+        autoPairBrackets: e.autoPairBrackets,
+        codeWrap: e.codeWrap,
+        indentSize: e.indentSize,
+      }
+      if (effects.length) view.dispatch({ effects })
+    })
     // 挂载完成：回一次内容当基线（源码模式无规范化，就是 value 本身）
     onReadyRef.current?.(value)
     // 从所见即所得切过来：光标落到对应偏移（CodeMirror 自己会夹到合法范围内）
-    if (initialCaret != null) {
+    if (initialCaret !== null && initialCaret !== undefined) {
       view.dispatch({
         selection: { anchor: initialCaret },
         scrollIntoView: true,
@@ -234,12 +298,16 @@ export function SourceEditor({
     }
     view.focus()
     return () => {
-      // 卸载前补发还在去抖窗口里的改动（切回所见即所得时 App 拿 content 才是新的）
+      // 卸载前补发还在去抖窗口里的改动（切回所见即所得时 App 拿 content 才是新的）。
+      // 但如果 getMarkdown() 已经把最新文本交给父组件，或文本自上次上报后没变，
+      // 就不能再回调 onChange——否则切文档后旧实例会把新文档内容覆盖成旧文本。
       if (changeTimerRef.current) {
         clearTimeout(changeTimerRef.current)
         changeTimerRef.current = null
-        onChangeRef.current(view.state.doc.toString())
+        const text = view.state.doc.toString()
+        if (text !== lastReportedRef.current) onChangeRef.current(text)
       }
+      unsubscribeSettings()
       view.destroy()
       viewRef.current = null
     }
@@ -256,17 +324,26 @@ export function SourceEditor({
         const view = viewRef.current
         if (!view) return
         if (id === 'undo' || id === 'redo') {
-          ;(id === 'undo' ? undo : redo)({
-            state: view.state,
-            dispatch: view.dispatch,
-          })
+          // EditorView 本身满足 StateCommand 的 target 形状，且 dispatch 会正确绑定 this
+          ;(id === 'undo' ? undo : redo)(view)
           view.focus()
         } else if (id === 'select-all') {
           view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } })
           view.focus()
         }
       },
-      getMarkdown: () => viewRef.current?.state.doc.toString() ?? null,
+      getMarkdown: () => {
+        const text = viewRef.current?.state.doc.toString() ?? null
+        if (text !== null) {
+          // 内容已被父组件消费：记下最后上报值并撤掉待触发的去抖定时器
+          lastReportedRef.current = text
+          if (changeTimerRef.current) {
+            clearTimeout(changeTimerRef.current)
+            changeTimerRef.current = null
+          }
+        }
+        return text
+      },
       jumpToLine(line) {
         const view = viewRef.current
         if (!view) return
@@ -278,7 +355,13 @@ export function SourceEditor({
         const view = viewRef.current
         if (!view) return 0
         applyQuery(view, opts, replacement)
-        return findMatchesInText(view.state.doc.toString(), opts).length
+        // 用 CodeMirror 同一个 SearchQuery 计数，避免和导航/替换引擎口径不一致
+        const query = getSearchQuery(view.state)
+        if (!query.valid) return 0
+        const cursor = query.getCursor(view.state)
+        let count = 0
+        while (!cursor.next().done) count += 1
+        return count
       },
       findNext(backwards) {
         const view = viewRef.current
@@ -288,17 +371,13 @@ export function SourceEditor({
       },
       replaceCurrent(replacement) {
         const view = viewRef.current
-        if (!view || !searchRef.current) return
-        applyQuery(view, searchRef.current, replacement)
-        replaceNext(view)
-        view.focus()
+        if (!view) return
+        replaceWithQuery(view, replacement, false)
       },
       replaceAllMatches(replacement) {
         const view = viewRef.current
-        if (!view || !searchRef.current) return
-        applyQuery(view, searchRef.current, replacement)
-        replaceAll(view)
-        view.focus()
+        if (!view) return
+        replaceWithQuery(view, replacement, true)
       },
       jumpToHeading(index) {
         const view = viewRef.current

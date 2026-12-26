@@ -8,46 +8,46 @@ import { tags as t } from '@lezer/highlight'
 export const inkmarkHighlightStyle = HighlightStyle.define([
   {
     tag: [t.keyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword, t.operatorKeyword],
-    color: 'var(--code-keyword, #8a3fb5)',
+    color: 'var(--code-keyword)',
   },
   {
     tag: [t.string, t.special(t.string), t.regexp, t.escape],
-    color: 'var(--code-string, #2f7d4f)',
+    color: 'var(--code-string)',
   },
   {
     tag: [t.number, t.bool, t.null, t.atom],
-    color: 'var(--code-number, #b45a1b)',
+    color: 'var(--code-number)',
   },
   {
     tag: [t.comment, t.lineComment, t.blockComment, t.docComment],
-    color: 'var(--code-comment, #7c8594)',
+    color: 'var(--code-comment)',
     fontStyle: 'italic',
   },
   {
     tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName],
-    color: 'var(--code-function, #2f6bc4)',
+    color: 'var(--code-function)',
   },
   {
     tag: [t.typeName, t.className, t.namespace],
-    color: 'var(--code-type, #1d7a8a)',
+    color: 'var(--code-type)',
   },
   {
     tag: [t.propertyName, t.attributeName, t.labelName],
-    color: 'var(--code-property, #446c9e)',
+    color: 'var(--code-property)',
   },
   {
     tag: [t.tagName, t.meta, t.angleBracket],
-    color: 'var(--code-tag, #b03a48)',
+    color: 'var(--code-tag)',
   },
   {
     tag: [t.variableName, t.name, t.definition(t.variableName)],
-    color: 'var(--code-fg, #252a32)',
+    color: 'var(--code-fg)',
   },
   {
     tag: [t.operator, t.punctuation, t.bracket, t.squareBracket, t.paren],
-    color: 'var(--code-punctuation, #6b7280)',
+    color: 'var(--code-punctuation)',
   },
-  { tag: t.heading, color: 'var(--code-keyword, #8a3fb5)', fontWeight: '600' },
-  { tag: [t.url, t.link], color: 'var(--code-string, #2f7d4f)', textDecoration: 'underline' },
-  { tag: t.invalid, color: 'var(--code-invalid, #c0392b)' },
+  { tag: t.heading, color: 'var(--code-keyword)', fontWeight: '600' },
+  { tag: [t.url, t.link], color: 'var(--code-string)', textDecoration: 'underline' },
+  { tag: t.invalid, color: 'var(--code-invalid)' },
 ])

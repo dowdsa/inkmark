@@ -28,9 +28,16 @@
     </style>
     <script>
       try {
+        // 内置深色主题 id 与 src/theme.ts 的 BUILTIN_THEMES、src/styles/theme-night.css 同步；
+        // user:* 自定义主题在首屏前拿不到 CSS，无法判断明暗，统一按浅色占位。
         if (localStorage.getItem('inkmark.theme') === 'night') document.documentElement.classList.add('boot-dark')
         var w = Number(localStorage.getItem('inkmark.sidebarWidth'))
-        if (w > 0) document.documentElement.style.setProperty('--boot-sidebar', w + 'px')
+        if (w > 0) {
+          document.documentElement.style.setProperty(
+            '--boot-sidebar',
+            Math.min(w, Math.round(window.innerWidth * 0.4)) + 'px',
+          )
+        }
       } catch (e) {}
     </script>
   </head>
@@ -54,8 +61,14 @@
       setTimeout(function () {
         try {
           if (window.__TAURI_INTERNALS__) {
-            var p = window.__TAURI_INTERNALS__.invoke('plugin:window|show', { label: 'main' })
-            if (p && p.catch) p.catch(function () {})
+            var t = window.__TAURI_INTERNALS__
+            var label = (t.metadata && t.metadata.currentWindow && t.metadata.currentWindow.label) || 'main'
+            var p = t.invoke('plugin:window|show', { label: label })
+            if (p && p.then) {
+              p.then(function () {
+                return t.invoke('plugin:window|set_focus', { label: label })
+              }).catch(function () {})
+            }
           }
         } catch (e) {}
       }, 1500)

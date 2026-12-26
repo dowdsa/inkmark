@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -40,6 +41,12 @@ func (s *RedisSessionStore) sessionKey(token string) string {
 }
 
 func (s *RedisSessionStore) Create(ctx context.Context, username string) (string, time.Time, error) {
+	if s.ttl <= 0 {
+		return "", time.Time{}, errors.New("会话 TTL 必须大于 0")
+	}
+	if s.prefix == "" {
+		return "", time.Time{}, errors.New("会话前缀不能为空")
+	}
 	raw := make([]byte, 32)
 	n, err := cryptorand.Read(raw)
 	if err != nil {
@@ -76,10 +83,26 @@ func (s *RedisSessionStore) Delete(ctx context.Context, token string) error {
 	return s.client.Del(ctx, s.sessionKey(token)).Err()
 }
 
+func escapeGlob(value string) string {
+	var b strings.Builder
+	for _, r := range value {
+		switch r {
+		case '*', '?', '[', ']', '\\':
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
 func (s *RedisSessionStore) DeleteAll(ctx context.Context) error {
+	if s.prefix == "" {
+		return errors.New("会话前缀不能为空")
+	}
+	pattern := escapeGlob(s.prefix) + "*"
 	var cursor uint64
 	for {
-		keys, next, err := s.client.Scan(ctx, cursor, s.prefix+"*", 100).Result()
+		keys, next, err := s.client.Scan(ctx, cursor, pattern, 100).Result()
 		if err != nil {
 			return err
 		}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { basename } from './paths'
@@ -89,6 +89,7 @@ function MenuList({
                 role="menuitem"
                 aria-haspopup="menu"
                 aria-expanded={open}
+                data-menu-path={path}
                 onClick={() => setOpenSub(open ? null : path)}
               >
                 <span className="menu-check" aria-hidden="true" />
@@ -162,11 +163,16 @@ export function Titlebar({
   const [openNav, setOpenNav] = useState<MenuKey | null>(null)
   const [navX, setNavX] = useState(0)
   const [openSub, setOpenSub] = useState<string | null>(null)
-  const navbarRef = useRef<HTMLElement | null>(null)
+  const popupRef = useRef<HTMLDivElement | null>(null)
+  const closeMenu = useCallback(() => {
+    setOpenNav(null)
+    setOpenSub(null)
+  }, [])
 
   useEffect(() => {
     const win = getCurrentWindow()
     let alive = true
+    let raf = 0
     const sync = () => {
       win
         .isMaximized()
@@ -175,35 +181,67 @@ export function Titlebar({
         })
         .catch(() => {})
     }
+    // 拖拽缩放时 resize 事件很密：每帧最多查一次 IPC，只在最大/还原状态真正变化时更新
+    const scheduleSync = () => {
+      if (raf) return
+      raf = window.requestAnimationFrame(() => {
+        raf = 0
+        if (alive) sync()
+      })
+    }
     sync()
-    const un = win.onResized(() => sync()).catch(() => null)
+    const un = win.onResized(scheduleSync).catch(() => null)
     return () => {
       alive = false
+      if (raf) window.cancelAnimationFrame(raf)
       void un.then((f) => f?.()).catch(() => {})
     }
   }, [])
 
-  // Esc 关菜单；窗口失焦也关
+  // 弹出后把焦点给第一个可用菜单项
+  useEffect(() => {
+    if (!openNav) return
+    const first = popupRef.current?.querySelector<HTMLButtonElement>('button.menu-item:not(:disabled)')
+    first?.focus()
+  }, [openNav])
+
+  // 弹层挂载/子菜单变化后测量宽度并夹在窗口内，窗口改尺寸时重新定位
+  useLayoutEffect(() => {
+    if (!openNav) return
+    const reposition = () => {
+      const popup = popupRef.current
+      const trigger = document.getElementById(`menu-${openNav}`)
+      if (!popup || !trigger) return
+      const maxLeft = Math.max(0, window.innerWidth - popup.offsetWidth)
+      const triggerLeft = trigger.getBoundingClientRect().left
+      const next = Math.round(Math.min(Math.max(0, Number.isFinite(triggerLeft) ? triggerLeft : 0), maxLeft))
+      if (!Number.isFinite(next)) return
+      setNavX((prev) => (prev === next ? prev : next))
+    }
+    reposition()
+    window.addEventListener('resize', reposition)
+    return () => window.removeEventListener('resize', reposition)
+  }, [openNav, openSub])
+
+  // Esc 关菜单（焦点还给触发按钮）；窗口失焦也关
   useEffect(() => {
     if (!openNav) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
-        setOpenNav(null)
-        setOpenSub(null)
+        const trigger = document.getElementById(`menu-${openNav}`)
+        closeMenu()
+        trigger?.focus()
       }
     }
-    const onBlur = () => {
-      setOpenNav(null)
-      setOpenSub(null)
-    }
+    const onBlur = () => closeMenu()
     document.addEventListener('keydown', onKey, true)
     window.addEventListener('blur', onBlur)
     return () => {
       document.removeEventListener('keydown', onKey, true)
       window.removeEventListener('blur', onBlur)
     }
-  }, [openNav])
+  }, [openNav, closeMenu])
 
   const act = (fn: () => Promise<unknown>) => () => {
     fn().catch(onError)
@@ -216,26 +254,93 @@ export function Titlebar({
       .then((v) => setMaximized(Boolean(v)))
       .catch(onError)
   }
-  const toggleNav = (name: MenuKey, e: ReactMouseEvent<HTMLButtonElement>) => {
-    if (openNav === name) {
-      setOpenNav(null)
-      setOpenSub(null)
-      return
-    }
-    const r = e.currentTarget.getBoundingClientRect()
-    setNavX(Math.round(r.left))
+  const openMenuAt = (name: MenuKey, el: HTMLElement | null) => {
+    if (el) setNavX(Math.round(el.getBoundingClientRect().left))
     setOpenNav(name)
     setOpenSub(null)
   }
+  const toggleNav = (name: MenuKey, e: ReactMouseEvent<HTMLButtonElement>) => {
+    if (openNav === name) {
+      closeMenu()
+      return
+    }
+    openMenuAt(name, e.currentTarget)
+  }
   const pickMenu = (id: string) => {
-    setOpenNav(null)
-    setOpenSub(null)
+    closeMenu()
     onMenu(id)
+  }
+  const switchTopMenu = (delta: number) => {
+    if (!openNav) return
+    const idx = MENU_KEYS.indexOf(openNav)
+    if (idx < 0) return
+    const nextId = MENU_KEYS[(idx + delta + MENU_KEYS.length) % MENU_KEYS.length]
+    openMenuAt(nextId, document.getElementById(`menu-${nextId}`))
+  }
+  const focusFirstInSubmenu = (path: string) => {
+    const popup = popupRef.current
+    if (!popup) return
+    const trigger = Array.from(popup.querySelectorAll<HTMLButtonElement>('button[data-menu-path]')).find(
+      (el) => el.dataset.menuPath === path,
+    )
+    const first = trigger?.closest('li')?.querySelector<HTMLButtonElement>('.menu-subpanel button.menu-item:not(:disabled)')
+    first?.focus()
+  }
+  const onPopupKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(popupRef.current?.querySelectorAll<HTMLButtonElement>('button.menu-item:not(:disabled)') ?? [])
+    if (items.length === 0) return
+    const current = document.activeElement as HTMLElement | null
+    const currentIndex = current ? items.indexOf(current as HTMLButtonElement) : -1
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.key === 'Home') {
+        items[0]?.focus()
+        return
+      }
+      if (e.key === 'End') {
+        items[items.length - 1]?.focus()
+        return
+      }
+      const step = e.key === 'ArrowDown' ? 1 : -1
+      const nextIndex = currentIndex < 0 ? (step === 1 ? 0 : items.length - 1) : (currentIndex + step + items.length) % items.length
+      items[nextIndex]?.focus()
+      return
+    }
+    if (e.key === 'ArrowRight') {
+      e.preventDefault()
+      e.stopPropagation()
+      const path = current?.dataset.menuPath
+      if (!path) {
+        switchTopMenu(1)
+        return
+      }
+      setOpenSub(path)
+      requestAnimationFrame(() => focusFirstInSubmenu(path))
+      return
+    }
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault()
+      e.stopPropagation()
+      const subpanel = current?.closest('.menu-subpanel')
+      if (!subpanel) {
+        switchTopMenu(-1)
+        return
+      }
+      const trigger = subpanel.parentElement?.querySelector<HTMLButtonElement>(':scope > button.menu-item')
+      if (!trigger) return
+      const triggerPath = trigger.dataset.menuPath
+      if (triggerPath) {
+        const parentPath = triggerPath.slice(0, triggerPath.lastIndexOf('/'))
+        setOpenSub(parentPath === openNav ? null : parentPath)
+      }
+      trigger.focus()
+    }
   }
 
   return (
     <>
-      <header className="app-navbar stopselect" id="app-navbar" ref={navbarRef} data-tauri-drag-region>
+      <header className="app-navbar stopselect" id="app-navbar" data-tauri-drag-region>
         <nav className="menu-nav" role="menubar" aria-label={t('应用菜单')}>
           {MENU_KEYS.map((id) => (
             <button
@@ -248,6 +353,24 @@ export function Titlebar({
               aria-haspopup="menu"
               aria-expanded={openNav === id}
               onClick={(e) => toggleNav(id, e)}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault()
+                  openMenuAt(id, e.currentTarget)
+                  return
+                }
+                if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+                e.preventDefault()
+                const btns = Array.from(e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('button.menu-nav-item') ?? [])
+                const idx = btns.indexOf(e.currentTarget)
+                if (idx < 0 || btns.length === 0) return
+                const next = btns[(idx + (e.key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length]
+                next.focus()
+                if (openNav) {
+                  const nextId = next.dataset.menu as MenuKey | undefined
+                  if (nextId) openMenuAt(nextId, next)
+                }
+              }}
             >
               {t(MENU_LABELS[id])}
             </button>
@@ -316,17 +439,37 @@ export function Titlebar({
       </header>
 
       <div className="app-tabbar stopselect" id="app-tabbar" data-tauri-drag-region>
-        <div className="tab-strip" id="tab-strip" data-tauri-drag-region>
+        <div className="tab-strip" id="tab-strip" role="tablist" data-tauri-drag-region>
           {tabs.map((tab) => (
             <div
               key={tab.id}
+              data-tab-id={tab.id}
               className={`tab-item ${tab.id === activeId ? 'active' : ''}`}
               role="tab"
               aria-selected={tab.id === activeId}
+              tabIndex={tab.id === activeId ? 0 : -1}
               title={tab.path ?? t('未命名')}
               onClick={() => onSwitch(tab.id)}
               onAuxClick={(e) => {
                 if (e.button === 1) onClose(tab.id) // 中键关闭
+              }}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  onSwitch(tab.id)
+                  return
+                }
+                if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+                e.preventDefault()
+                const idx = tabs.findIndex((x) => x.id === tab.id)
+                if (idx < 0) return
+                const next = tabs[(idx + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length]
+                if (!next) return
+                onSwitch(next.id)
+                requestAnimationFrame(() => {
+                  document.querySelector<HTMLElement>(`[data-tab-id="${next.id}"]`)?.focus()
+                })
               }}
             >
               <TabFileIcon />
@@ -334,9 +477,12 @@ export function Titlebar({
                 {tab.path ? basename(tab.path) : t('未命名')}
                 {tab.dirty ? ' ●' : ''}
               </span>
-              <span
+              <button
+                type="button"
                 className="tab-item-close"
                 title={t('关闭')}
+                aria-label={t('关闭')}
+                style={{ border: 0, background: 'transparent', padding: 0, cursor: 'pointer' }}
                 onClick={(e) => {
                   e.stopPropagation()
                   onClose(tab.id)
@@ -345,7 +491,7 @@ export function Titlebar({
                 <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
                   <path d="M1.2 1.2l7.6 7.6M8.8 1.2L1.2 8.8" />
                 </svg>
-              </span>
+              </button>
             </div>
           ))}
           <button type="button" className="tab-item tab-new" title={t('新建标签页')} aria-label={t('新建标签页')} onClick={onNew}>
@@ -360,23 +506,21 @@ export function Titlebar({
         <>
           <div
             className="menu-popup-overlay"
-            onMouseDown={() => {
-              setOpenNav(null)
-              setOpenSub(null)
-            }}
+            onMouseDown={closeMenu}
             onContextMenu={(e) => {
               e.preventDefault()
-              setOpenNav(null)
-              setOpenSub(null)
+              closeMenu()
             }}
           />
           <div
+            ref={popupRef}
             className="menu-popup stopselect"
             id="menu-popup"
             role="menu"
             data-menu={openNav}
             style={{ left: navX, top: 'var(--navbar-h)' }}
             onMouseDown={(e) => e.stopPropagation()}
+            onKeyDown={onPopupKeyDown}
           >
             <MenuList
               items={buildMenu(openNav, menuState)}

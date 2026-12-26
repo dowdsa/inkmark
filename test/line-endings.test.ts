@@ -14,4 +14,7 @@ test('读取归一化为 LF，写回按选择转换', () => {
   assert.equal(body, '# 标题\n\n正文\n')
   assert.equal(applyLineEnding(body, 'crlf'), raw)
   assert.equal(applyLineEnding(body, 'lf'), body)
+  // 转换函数本身幂等：输入已是 CRLF 再转 CRLF 不会叠出 \r\r\n，转 LF 也会真的换掉 CRLF
+  assert.equal(applyLineEnding(raw, 'crlf'), raw)
+  assert.equal(applyLineEnding(raw, 'lf'), body)
 })

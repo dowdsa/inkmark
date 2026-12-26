@@ -1,18 +1,20 @@
-import { PLATFORMS, RELEASE } from './config.ts'
+import { PLATFORMS, RELEASE, SITE_ORIGIN, installerSizeRange } from './config.ts'
 import { FAQ_ITEMS } from './faq.ts'
+import { BENCH_DOC_SIZE, PERF_AFTER_MS } from './perfData.ts'
 
-const HOME = 'https://inkmark.lhaox.com/'
+const HOME = `${SITE_ORIGIN}/`
+const PRODUCT_INTRO = 'inkmark 是对标 Typora 的桌面 Markdown 编辑器'
 
 /** 结构化数据：官网 / 软件应用 / 常见问题（SEO + GEO） */
 export function buildJsonLd() {
-  const softwareRequirements = PLATFORMS.flatMap((platform) => {
-    if (platform.variants?.length) {
-      return platform.variants
-        .filter((v) => v.available)
-        .map((v) => `${platform.name} ${v.label}: ${v.requirement}`)
-    }
-    return platform.available ? [`${platform.name}: ${platform.requirement}`] : []
-  })
+  const availablePlatforms = PLATFORMS.filter((platform) =>
+    platform.variants.some((variant) => variant.available),
+  )
+  const softwareRequirements = availablePlatforms.flatMap((platform) =>
+    platform.variants
+      .filter((variant) => variant.available)
+      .map((variant) => `${platform.name} ${variant.label}: ${variant.requirement}`),
+  )
   const featureList = [
     '所见即所得与源码模式',
     '中文输入法与大文档性能优化',
@@ -38,18 +40,18 @@ export function buildJsonLd() {
         url: HOME,
         name: 'inkmark',
         inLanguage: 'zh-CN',
-        description:
-          'inkmark 是对标 Typora 的桌面 Markdown 编辑器，主打中文输入与大文档性能，安装包约 5–8MB。',
+        description: `${PRODUCT_INTRO}，主打中文输入与大文档性能，安装包约 ${installerSizeRange()}。`,
       },
       {
         '@type': 'SoftwareApplication',
         '@id': `${HOME}#software`,
         name: 'inkmark',
         url: HOME,
-        description:
-          'inkmark 是对标 Typora 的所见即所得 Markdown 编辑器。为中文输入与大文档优化，746KB 文档实测约 220ms/键，无云端、无账号、不收集数据。',
+        description: `${PRODUCT_INTRO}，为中文输入与大文档优化，${BENCH_DOC_SIZE} 文档实测约 ${PERF_AFTER_MS}ms/键，无云端、无账号、不收集数据。`,
         applicationCategory: 'UtilitiesApplication',
-        operatingSystem: 'Windows 10, Windows 11, macOS 12+, Linux',
+        operatingSystem: availablePlatforms
+          .map((platform) => platform.requirement.split('·')[0].trim())
+          .join(', '),
         softwareVersion: RELEASE.version,
         downloadUrl: `${HOME}#download`,
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'CNY' },

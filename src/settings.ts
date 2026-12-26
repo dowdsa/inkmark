@@ -10,8 +10,6 @@ import { useSyncExternalStore } from 'react'
  * 非 React 模块（序列化器、图像逻辑等）用 `getSettings()` 读取当前快照。
  */
 
-export type Select2<T extends string | number> = T
-
 export interface AppSettings {
   general: {
     /** 界面语言：system 跟随系统 / zh 简体中文 / en English */
@@ -99,7 +97,7 @@ export interface AppSettings {
   }
 }
 
-export const DEFAULT_SETTINGS: AppSettings = {
+export const DEFAULT_SETTINGS: AppSettings = deepFreeze({
   general: {
     language: 'system',
     onLaunch: 'restore',
@@ -180,7 +178,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     foldersFirst: true,
     view: 'tree',
   },
-}
+})
 
 const STORAGE_KEY = 'inkmark.settings.v1'
 
@@ -190,18 +188,49 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
-/** 深层合并（数组按值替换）——只补给定字段 */
+function deepFreeze<T>(value: T): T {
+  if (typeof value !== 'object' || value === null) return value
+  Object.freeze(value)
+  for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child)
+  return value
+}
+
+function clampAutoSaveDelay(value: number): number {
+  const ms = Number.isFinite(value) ? Math.round(value) : DEFAULT_SETTINGS.general.autoSaveDelay
+  return Math.min(60000, Math.max(500, ms))
+}
+
+function sanitizeSettings(settings: AppSettings): AppSettings {
+  const delay = clampAutoSaveDelay(settings.general.autoSaveDelay)
+  if (delay === settings.general.autoSaveDelay) return settings
+  return { ...settings, general: { ...settings.general, autoSaveDelay: delay } }
+}
+
+/** 深层合并（数组按值替换）——只补给定字段，并校验类型/过滤危险键，避免损坏的 localStorage 把整份设置带崩 */
 function merge<T>(base: T, patch: unknown): T {
-  if (!isPlainObject(base) || !isPlainObject(patch)) return (patch === undefined ? base : (patch as T))
-  const out: Record<string, unknown> = { ...(base as Record<string, unknown>) }
-  for (const k of Object.keys(patch)) {
-    const pv = (patch as Record<string, unknown>)[k]
-    if (pv === undefined) continue
+  if (!isPlainObject(base) || !isPlainObject(patch)) return base
+  const out: Record<string, unknown> = {}
+  for (const k of Object.keys(base as Record<string, unknown>)) {
     const bv = (base as Record<string, unknown>)[k]
-    out[k] = isPlainObject(bv) && isPlainObject(pv) ? merge(bv, pv) : pv
+    const pv = (patch as Record<string, unknown>)[k]
+    if (pv === undefined) {
+      out[k] = bv
+      continue
+    }
+    if (isPlainObject(bv)) {
+      out[k] = isPlainObject(pv) ? merge(bv, pv) : bv
+    } else if (Array.isArray(bv)) {
+      out[k] = Array.isArray(pv) ? pv : bv
+    } else if (typeof pv === typeof bv) {
+      out[k] = pv
+    } else {
+      out[k] = bv
+    }
   }
   return out as T
 }
+
+let migrated = false
 
 /** 旧版分散 localStorage 键 → 新 schema（只在第一次没有 settings.v1 时跑一次） */
 function migrateLegacy(): AppSettings {
@@ -214,10 +243,10 @@ function migrateLegacy(): AppSettings {
     }
   }
   const auto = ls('inkmark.autosaveMs')
-  if (auto != null) {
+  if (auto !== null) {
     const ms = Number(auto) || 0
     s.general.autoSave = ms > 0
-    if (ms > 0) s.general.autoSaveDelay = ms
+    if (ms > 0) s.general.autoSaveDelay = clampAutoSaveDelay(ms)
   }
   if (ls('inkmark.spellcheck') === '0') s.editor.spellCheck = false
   if (ls('inkmark.preferRelativeImage') === '0') s.image.preferRelative = false
@@ -225,25 +254,32 @@ function migrateLegacy(): AppSettings {
   if (ls('inkmark.codeIndent') === '2') s.editor.indentSize = 2
   else if (ls('inkmark.codeIndent') === '4') s.editor.indentSize = 4
   const b = (k: string) => ls(k) === '1'
-  if (ls('inkmark.syntax.highlight') != null) s.markdown.highlight = b('inkmark.syntax.highlight')
-  if (ls('inkmark.syntax.subscript') != null) s.markdown.subscript = b('inkmark.syntax.subscript')
-  if (ls('inkmark.syntax.superscript') != null) s.markdown.superscript = b('inkmark.syntax.superscript')
-  if (ls('inkmark.syntax.math') != null) s.markdown.inlineMath = b('inkmark.syntax.math')
-  if (ls('inkmark.syntax.diagram.v2') != null) s.markdown.diagrams = ls('inkmark.syntax.diagram.v2') !== '0'
+  if (ls('inkmark.syntax.highlight') !== null) s.markdown.highlight = b('inkmark.syntax.highlight')
+  if (ls('inkmark.syntax.subscript') !== null) s.markdown.subscript = b('inkmark.syntax.subscript')
+  if (ls('inkmark.syntax.superscript') !== null) s.markdown.superscript = b('inkmark.syntax.superscript')
+  if (ls('inkmark.syntax.math') !== null) s.markdown.inlineMath = b('inkmark.syntax.math')
+  if (ls('inkmark.syntax.diagram.v2') !== null) {
+    s.markdown.diagrams = ls('inkmark.syntax.diagram.v2') !== '0'
+  }
   return s
 }
 
 function load(): AppSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) return merge(DEFAULT_SETTINGS, JSON.parse(raw))
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw)
+      // 合法 JSON 也可能是 null / 数组 / 数字：不是普通对象就按损坏处理，回默认
+      if (isPlainObject(parsed)) return sanitizeSettings(merge(DEFAULT_SETTINGS, parsed))
+    }
   } catch {
     /* 损坏就回默认 */
   }
-  return migrateLegacy()
+  migrated = true
+  return sanitizeSettings(migrateLegacy())
 }
 
-let current: AppSettings = load()
+let current: AppSettings = deepFreeze(load())
 const listeners = new Set<() => void>()
 
 function persist(): void {
@@ -254,20 +290,23 @@ function persist(): void {
   }
 }
 
+// 首次迁移完立刻落盘，否则用户不改设置时每次启动都会重跑迁移且旧键永远清不掉
+if (migrated) persist()
+
 export function getSettings(): AppSettings {
   return current
 }
 
 /** 更新设置（深合并）并通知订阅者 */
 export function updateSettings(patch: DeepPartial<AppSettings>): void {
-  current = merge(current, patch)
+  current = deepFreeze(sanitizeSettings(merge(current, patch)))
   persist()
   for (const l of [...listeners]) l()
 }
 
 /** 全部恢复默认 */
 export function resetSettings(): void {
-  current = structuredClone(DEFAULT_SETTINGS)
+  current = deepFreeze(structuredClone(DEFAULT_SETTINGS))
   persist()
   for (const l of [...listeners]) l()
 }

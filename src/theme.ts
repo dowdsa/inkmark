@@ -40,8 +40,8 @@ export async function refreshUserThemes(): Promise<number> {
   try {
     const list = await listUserThemes()
     userThemes = list.map((t) => ({ id: t.id, label: t.label, css: t.css }))
-  } catch {
-    userThemes = []
+  } catch (err) {
+    console.error('failed to load user themes', err)
   }
   return userThemes.length
 }
@@ -54,7 +54,8 @@ const find = (id: string): Theme =>
 
 export function currentThemeId(): string {
   const saved = localStorage.getItem(STORAGE_KEY)
-  return allThemes().some((t) => t.id === saved) ? (saved as string) : 'github'
+  const fallback = BUILTIN_THEMES[0].id
+  return saved && allThemes().some((t) => t.id === saved) ? saved : fallback
 }
 
 function setThemeCss(id: string): Theme {
@@ -81,5 +82,8 @@ export function applyThemeTransient(id: string): void {
 
 /** 基础排版 + 主题：导出 HTML 与主题预览 iframe 共用 */
 export function themeCss(id: string): string {
+  // 主题 CSS 会内联进导出 HTML 的 <style>，先消掉能提前闭合标签或进入转义状态的序列
   return `${content}\n${find(id).css}`
+    .replace(/<\/style/gi, '<\\/style')
+    .replace(/<!--/g, '<\\!--')
 }

@@ -19,11 +19,9 @@ interface QuickOpenProps {
   onClose: () => void
 }
 
-/** 子序列模糊匹配：匹配不上返回 null；分数越低越好（连续匹配、靠前匹配得分高） */
-function fuzzyScore(query: string, target: string): number | null {
-  if (!query) return 0
-  const q = query.toLowerCase()
-  const t = target.toLowerCase()
+/** 子序列模糊匹配（query/target 均已小写）：匹配不上返回 null；分数越低越好 */
+function fuzzyScore(q: string, t: string): number | null {
+  if (!q) return 0
   let ti = 0
   let score = 0
   let last = -2
@@ -36,6 +34,15 @@ function fuzzyScore(query: string, target: string): number | null {
     ti = found + 1
   }
   return score
+}
+
+interface QuickEntry {
+  path: string
+  name: string
+  lowerName: string
+  lowerRel: string | null
+  lowerPath: string
+  dir: string
 }
 
 const MAX_ROWS = 12
@@ -60,47 +67,72 @@ export function QuickOpen({ files, truncated, root, onOpen, onClose }: QuickOpen
     return () => overlay.removeEventListener('mousedown', onMouseDown)
   }, [onClose])
 
+  // 按 files/root 预计算展示字段与匹配用的字符串，避免每次按键都为几千个文件重复 basename/toLowerCase
+  const entries = useMemo<QuickEntry[]>(
+    () =>
+      files.map((path) => {
+        const name = basename(path)
+        const rel = root ? relativePath(root, path) : null
+        const dirPath = (root ? relativePath(root, dirname(path)) : null) ?? dirname(path)
+        return {
+          path,
+          name,
+          lowerName: name.toLowerCase(),
+          lowerRel: rel === null ? null : rel.toLowerCase(),
+          lowerPath: path.toLowerCase(),
+          dir: dirPath && dirPath !== '.' ? dirPath : './',
+        }
+      }),
+    [files, root],
+  )
+
   const matches = useMemo(() => {
-    const scored: { path: string; score: number }[] = []
-    for (const path of files) {
+    // 空查询保持传入顺序（无文件夹时是最近文件顺序），不要按路径重排
+    if (!query) return entries.slice(0, MAX_ROWS)
+    const q = query.toLowerCase()
+    const scored: { entry: QuickEntry; score: number }[] = []
+    for (const entry of entries) {
       // 文件名匹配优先于目录路径匹配（+1000 罚分）；路径匹配用相对当前文件夹的路径，
       // 不拿绝对路径（否则父目录名里的字符会让一堆无关文件都 fuzzy 命中）
-      const nameScore = fuzzyScore(query, basename(path))
+      const nameScore = fuzzyScore(q, entry.lowerName)
       let pathScore: number | null = null
-      if (nameScore == null) {
-        const rel = root ? relativePath(root, path) : null
-        pathScore = fuzzyScore(query, rel ?? path)
+      if (nameScore === null) {
+        pathScore = fuzzyScore(q, entry.lowerRel ?? entry.lowerPath)
       }
       let score: number | null = null
-      if (nameScore != null) {
+      if (nameScore !== null) {
         score = nameScore
-      } else if (pathScore != null) {
+      } else if (pathScore !== null) {
         score = pathScore + 1000
       }
-      if (score != null) scored.push({ path, score })
+      if (score !== null) scored.push({ entry, score })
     }
-    scored.sort((a, b) => a.score - b.score || a.path.localeCompare(b.path))
-    return scored.slice(0, MAX_ROWS).map((s) => s.path)
-  }, [files, query, root])
+    scored.sort((a, b) => {
+      if (a.score !== b.score) return a.score - b.score
+      if (a.entry.path < b.entry.path) return -1
+      if (a.entry.path > b.entry.path) return 1
+      return 0
+    })
+    return scored.slice(0, MAX_ROWS).map((s) => s.entry)
+  }, [entries, query])
 
   // 查询变了，高亮回第一行
   useEffect(() => setActive(0), [query])
 
-  // 高亮行滚进可视区
+  // 结果集变化时把高亮夹回有效范围（例如 files 更新导致 matches 缩短）
+  useEffect(() => {
+    setActive((i) => Math.min(Math.max(i, 0), Math.max(matches.length - 1, 0)))
+  }, [matches.length])
+
+  // 高亮行滚进可视区（结果集变化后也要重新对齐）
   useEffect(() => {
     listRef.current
       ?.querySelector('.active')
       ?.scrollIntoView({ block: 'nearest' })
-  }, [active])
+  }, [active, matches])
 
-  const open = (path: string | undefined) => {
-    if (path) onOpen(path)
-  }
-
-  const display = (path: string) => {
-    const name = basename(path)
-    const dir = root ? relativePath(root, dirname(path)) : dirname(path)
-    return { name, dir: dir && dir !== '.' ? dir : './' }
+  const open = (entry: QuickEntry | undefined) => {
+    if (entry) onOpen(entry.path)
   }
 
   return (
@@ -110,45 +142,53 @@ export function QuickOpen({ files, truncated, root, onOpen, onClose }: QuickOpen
           ref={inputRef}
           className="quick-open-input"
           placeholder={t('按名称搜索文件…')}
+          role="combobox"
+          aria-expanded={matches.length > 0}
+          aria-controls="quick-open-listbox"
+          aria-autocomplete="list"
+          aria-activedescendant={matches[active] ? `quick-open-option-${active}` : undefined}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
+            // 面板内的按键不要冒泡到全局快捷键（Ctrl+B/Ctrl+S 等会作用到后面的编辑器）
+            e.stopPropagation()
             if (isImeComposing(e)) return
             if (e.key === 'Escape') {
-              e.stopPropagation()
               onClose()
             } else if (e.key === 'ArrowDown') {
               e.preventDefault()
-              setActive((i) => Math.min(i + 1, matches.length - 1))
+              setActive((i) => Math.min(i + 1, Math.max(matches.length - 1, 0)))
             } else if (e.key === 'ArrowUp') {
               e.preventDefault()
               setActive((i) => Math.max(i - 1, 0))
             } else if (e.key === 'Enter') {
-              open(matches[active])
+              e.preventDefault()
+              const index = Math.max(0, Math.min(active, matches.length - 1))
+              open(matches[index])
             }
           }}
         />
-        <ul className="quick-open-list" ref={listRef}>
-          {matches.map((path, i) => {
-            const d = display(path)
+        <ul
+          id="quick-open-listbox"
+          className="quick-open-list"
+          role="listbox"
+          aria-label={t('快速打开…')}
+          ref={listRef}
+        >
+          {matches.map((entry, i) => {
             return (
               <li
-                key={path}
+                key={entry.path}
+                id={`quick-open-option-${i}`}
                 role="option"
                 aria-selected={i === active}
                 tabIndex={-1}
                 className={`quick-open-item ${i === active ? 'active' : ''}`}
                 onMouseEnter={() => setActive(i)}
-                onClick={() => open(path)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    open(path)
-                  }
-                }}
+                onClick={() => open(entry)}
               >
-                <span className="quick-open-name">{d.name}</span>
-                <span className="quick-open-dir">{d.dir}</span>
+                <span className="quick-open-name">{entry.name}</span>
+                <span className="quick-open-dir">{entry.dir}</span>
               </li>
             )
           })}

@@ -1,16 +1,16 @@
 /**
  * Markdown 扩展语法的解析层单测（node 内置 test runner，零新增依赖）。
  *
- * 跑的是 `src/editor/syntaxRemark.ts` 里**真的**注册函数，不是复制的逻辑 —— 所以
- * 这里能锁住 AGENTS.md 6.5.12 那个风险：GFM 单波浪线补丁依赖 micromark 扩展的内部形状，
- * 升级 `micromark-extension-gfm` 后可能静默失效（失效后文档里的 ~2~ 会被保存成 ~~2~~）。
+ * 跑的是 `src/editor/syntaxRemark.ts` 里**真的**注册函数，不是复制的逻辑 —— GFM 基础语法
+ * 由 registerSyntaxExtensions 显式注册（不再走 remark-gfm 的后处理补丁），所以这里同时锁住：
+ *   ① 单波浪线 ~2~ 保持字面文本（删除线只认 ~~x~~）；
+ *   ② 自动链接开关对 http(s) / www / email 三种字面量的解析与序列化行为。
  *
  * 跑法：npm test
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { remark } from 'remark'
-import remarkGFM from 'remark-gfm'
 import remarkStringify from 'remark-stringify'
 import type { Processor } from 'unified'
 import { syntaxRemarkPlugins, type SyntaxSwitches } from '../src/editor/syntaxRemark.ts'
@@ -24,11 +24,10 @@ const sw = (patch: Partial<SyntaxSwitches> = {}): SyntaxSwitches => ({
   ...patch,
 })
 
-/** 和 App 里一样的管线：remark-gfm 之后注册扩展语法（两个插件都上），最后 stringify */
+/** 和 App 里一样的管线：扩展语法注册（含受控 GFM，不再单独注册 remark-gfm），最后 stringify */
 function pipeline(switches: SyntaxSwitches) {
   const [register, transform] = syntaxRemarkPlugins(switches)
   return remark()
-    .use(remarkGFM)
     .use(function (this: Processor) {
       register.call(this)
     })
@@ -77,6 +76,25 @@ test('GFM 单波浪线补丁：开关全关时 ~2~ 是字面文本（不是删�
   const [once, twice] = roundTrip(sw(), 'H~2~O')
   assert.equal(once, 'H\\~2\\~O')
   assert.equal(twice, 'H\\~2\\~O')
+})
+
+test('源码里被反斜杠转义的 ~ / ^ 不会被转成下标/上标', () => {
+  const switches = sw({ subscript: true, superscript: true })
+  const typesWithSource = (md: string) => {
+    const proc = pipeline(switches)
+    const tree = proc.runSync(proc.parse(md), md) as unknown as {
+      children: { children?: { type: string }[] }[]
+    }
+    return tree.children[0].children?.map((c) => c.type) ?? []
+  }
+  assert.deepEqual(typesWithSource('H\\~2\\~O'), ['text'])
+  assert.deepEqual(typesWithSource('X\\^2\\^'), ['text'])
+  assert.deepEqual(roundTrip(switches, 'H\\~2\\~O 与 X\\^2\\^'), [
+    'H\\~2\\~O 与 X\\^2\\^',
+    'H\\~2\\~O 与 X\\^2\\^',
+  ])
+  const proc = pipeline(switches)
+  assert.equal(String(proc.processSync('H~2~O 与 \\~x\\~')).trim(), 'H~2~O 与 \\~x\\~')
 })
 
 test('双波浪线始终是删除线（补丁没把 GFM 的删除线一起干掉）', () => {
@@ -159,26 +177,45 @@ test('图片无 title 时补成空串，不会被 Milkdown imageSchema 丢掉', 
 test('表情短代码 :smile: → 😄（开关打开时），未知短代码保留原文', () => {
   const out = String(pipeline(sw({ emoji: true })).processSync(':smile: and :not_a_real:')).trim()
   assert.ok(out.includes('😄 and :not_a_real:'), out)
+  // 原型链上的名字不能被当成短代码
+  const proto = String(pipeline(sw({ emoji: true })).processSync(':constructor: :toString:')).trim()
+  assert.equal(proto, ':constructor: :toString:')
   // 开关关着时不转换
   const off = String(pipeline(sw()).processSync(':smile:')).trim()
   assert.equal(off, ':smile:')
 })
 
+test('autoLink 未显式传值时默认启用（尾部标点留在链接外）', () => {
+  const proc = pipeline(sw())
+  const tree = proc.runSync(proc.parse('访问 https://example.com。')) as unknown as {
+    children: { children?: { type: string; url?: string; value?: string }[] }[]
+  }
+  const children = tree.children[0].children ?? []
+  const link = children.find((c) => c.type === 'link')
+  assert.equal(link?.url, 'https://example.com')
+  assert.ok(children.some((c) => c.type === 'text' && c.value === '。'))
+})
+
 test('自动把网址转换为链接（autoLink）：关闭时保留裸网址文本，打开时转为链接', () => {
-  // 关：裸网址保持文本且 round-trip 不改变、不转义
+  // 关：http(s)、www、email 都保持文本且 round-trip 不改变、不转义
+  const sample = '访问 https://example.com http://a.test www.test.com 联系 me@example.com'
   const off = pipeline(sw({ autoLink: false }))
-  assert.equal(String(off.processSync('访问 https://example.com 和 www.test.com。')).trim(), '访问 https://example.com 和 www.test.com。')
+  assert.equal(String(off.processSync(sample)).trim(), sample)
   assert.deepEqual(inlineTypes(sw({ autoLink: false }), '访问 https://example.com'), ['text'])
-  // 开：裸网址转 link（GFM 自动链接），句末中文标点留在链接外
+  assert.deepEqual(inlineTypes(sw({ autoLink: false }), '访问 www.test.com'), ['text'])
+  assert.deepEqual(inlineTypes(sw({ autoLink: false }), '联系 me@example.com'), ['text'])
+  // 开：裸网址/邮箱转 link（GFM 自动链接），句末中文标点留在链接外
   const on = pipeline(sw({ autoLink: true }))
-  const tree = on.runSync(on.parse('访问 https://example.com 和 www.test.com。')) as unknown as {
+  const tree = on.runSync(on.parse(sample)) as unknown as {
     children: { children?: { type: string; url?: string; value?: string }[] }[]
   }
   const para = tree.children[0]
   const links = para.children?.filter((c) => c.type === 'link') ?? []
-  assert.equal(links.length, 2)
-  assert.equal(links[0].url, 'https://example.com')
-  assert.equal(links[1].url, 'http://www.test.com')
+  assert.equal(links.length, 4)
+  assert.deepEqual(
+    links.map((l) => l.url),
+    ['https://example.com', 'http://a.test', 'http://www.test.com', 'mailto:me@example.com'],
+  )
   // 显式链接不受开关影响
   assert.deepEqual(inlineTypes(sw({ autoLink: false }), '[x](https://x.com)'), ['link'])
 })

@@ -12,7 +12,7 @@ import {
   serializerCtx,
 } from '@milkdown/kit/core'
 import { commonmark } from '@milkdown/kit/preset/commonmark'
-import { gfm } from '@milkdown/kit/preset/gfm'
+import { gfm, remarkGFMPlugin } from '@milkdown/kit/preset/gfm'
 // 菜单「段落 / 格式」用的命令（都是 commonmark / gfm 自带，不自己写 schema）
 import {
   createCodeBlockCommand,
@@ -341,7 +341,7 @@ const focusPlugin = (focusOn: { current: boolean }) =>
 /** 文档变化通知（O(1)）：只看 doc 引用是否变了，不做序列化。
     真正的全量序列化由 React 层去抖后按需做（原来的 listenerCtx.markdownUpdated 每键都全量序列化，
     是大文档卡顿的主因）。等不了去抖的路径由 App 的 freshMarkdown() 立即序列化兜底。
-    注意必须用 view.update + doc.eq（和 Milkdown 原 listener 同一机制）：
+    注意必须用 view.update + doc 引用比较（和 Milkdown 原 listener 同一机制）：
     用 appendTransaction 会多抓到挂载期的初始化事务（同步 heading id 之类），把刚打开的文档误报成脏。
     顺带上报选区文本（状态栏「选中部分」字数统计用）。 */
 const changeNotifyPlugin = (notify: { current: () => void }, onSel: { current: ((text: string) => void) | undefined }) =>
@@ -351,7 +351,7 @@ const changeNotifyPlugin = (notify: { current: () => void }, onSel: { current: (
         key: new PluginKey('inkmarkChangeNotify'),
         view: () => ({
           update(view, prev) {
-            if (!prev.doc.eq(view.state.doc)) notify.current()
+            if (prev.doc !== view.state.doc) notify.current()
             if (!prev.selection.eq(view.state.selection)) {
               const { from, to, empty } = view.state.selection
               onSel.current?.(empty ? '' : view.state.doc.textBetween(from, to, '\n'))
@@ -398,6 +398,8 @@ const inputAssistPlugin = $prose(
           const inCode =
             $from.parent.type.name === 'code_block' ||
             $from.marks().some((m) => m.type.name === 'inlineCode')
+          // 代码块/行内代码里不触发任何输入辅助（包括用符号包裹选区、智能标点）
+          if (inCode) return false
           // 用 Markdown 符号包裹选中文字：* ` ~ = $（有选区时输入）
           if (es.autoPairMarkdown && from !== to && '*`~=$'.includes(text)) {
             const schema = state.schema
@@ -409,14 +411,14 @@ const inputAssistPlugin = $prose(
               )
               return true
             }
-            const markName =
-              text === '*'
-                ? 'emphasis'
-                : text === '`'
-                  ? 'inlineCode'
-                  : text === '~'
-                    ? 'strike_through'
-                    : 'mark'
+            const markBySymbol: Record<string, string | undefined> = {
+              '*': 'emphasis',
+              '`': 'inlineCode',
+              '~': 'strike_through',
+              '=': 'mark',
+            }
+            const markName = markBySymbol[text]
+            if (!markName) return false
             const markType = schema.marks[markName]
             if (!markType) return false
             const has = state.doc.rangeHasMark(from, to, markType)
@@ -425,7 +427,7 @@ const inputAssistPlugin = $prose(
             )
             return true
           }
-          if (inCode || from !== to) return false
+          if (from !== to) return false
           // 自动把网址转换为链接：网址后敲空格时给前面的 URL 加上 link mark（偏好设置 → Markdown）
           if (text === ' ' && getSettings().markdown.autoLink) {
             const linkMark = state.schema.marks.link
@@ -452,10 +454,11 @@ const inputAssistPlugin = $prose(
               }
             }
           }
-          // 智能破折号：-- → –，--- → —
+          // 智能破折号：-- → –，--- → —（只看当前文本块内，不能跨块取前一个块的字）
           if (es.smartDashes && text === '-') {
-            const before2 = from >= 2 ? state.doc.textBetween(from - 2, from) : ''
-            const before1 = from >= 1 ? state.doc.textBetween(from - 1, from) : ''
+            const blockStart = $from.start()
+            const before2 = from - blockStart >= 2 ? state.doc.textBetween(from - 2, from) : ''
+            const before1 = from - blockStart >= 1 ? state.doc.textBetween(from - 1, from) : ''
             if (before2 === '--') {
               view.dispatch(state.tr.delete(from - 2, from).insertText('—', from - 2))
               return true
@@ -469,9 +472,10 @@ const inputAssistPlugin = $prose(
               return true
             }
           }
-          // 智能引号：按前后文把直引号换成弯引号
+          // 智能引号：按前后文把直引号换成弯引号（同样只看当前文本块内）
           if (es.smartQuotes && (text === '"' || text === "'")) {
-            const prev = from >= 1 ? state.doc.textBetween(from - 1, from) : ''
+            const blockStart = $from.start()
+            const prev = from - blockStart >= 1 ? state.doc.textBetween(from - 1, from) : ''
             const opening = prev === '' || /[\s([{"'“‘\-—]/.test(prev)
             const out = text === '"' ? (opening ? '“' : '”') : opening ? '‘' : '’'
             view.dispatch(state.tr.insertText(out, from, to))
@@ -655,7 +659,11 @@ function EditorInner({
     if (!view || !instance) return
     try {
       const out = instance.ctx.get(serializerCtx)(view.state.doc)
-      void Promise.resolve(out).then((md) => onChangeRef.current(md))
+      void Promise.resolve(out)
+        .then((md) => onChangeRef.current(md))
+        .catch(() => {
+          // 序列化失败不致命：保持上次内容，等待下一次输入触发
+        })
     } catch {
       // 序列化失败不致命：下一次输入还会再触发
     }
@@ -842,7 +850,9 @@ function EditorInner({
         const { opts, matches } = searchState(view.state)
         if (!opts?.query) return
         const { from, to } = view.state.selection
-        const hit = matches.find((m) => m.from === from && m.to === to) ?? matches[0]
+        const hit =
+          matches.find((m) => m.from === from && m.to === to) ??
+          matches.find((m) => m.from <= from && m.to >= to)
         if (!hit) return
         view.dispatch(view.state.tr.insertText(replacement, hit.from, hit.to))
         applySearch(view, opts)
@@ -874,7 +884,11 @@ function EditorInner({
     if (!view || !instance) return
     try {
       const out = instance.ctx.get(serializerCtx)(view.state.doc)
-      void Promise.resolve(out).then((md) => onReadyRef.current?.(md))
+      void Promise.resolve(out)
+        .then((md) => onReadyRef.current?.(md))
+        .catch(() => {
+          // 序列化失败不致命：基线维持原文本，守卫最多多弹一次确认（安全方向）
+        })
     } catch {
       // 序列化失败不致命：基线维持原文本，守卫最多多弹一次确认（安全方向）
     }
@@ -1019,9 +1033,14 @@ function EditorInner({
     if (sw.highlight) builder = builder.use(highlightInputRule)
     if (sw.subscript) builder = builder.use(subscriptInputRule)
     if (sw.superscript) builder = builder.use(superscriptInputRule)
+    // SAFETY: preset 把 $remark 元组 [plugin, options] 展平后放进 gfm 数组，数组里是元组成员而不是
+    // 元组对象本身；这里按成员身份过滤（按元组对象比较会漏掉，导致 remark-gfm 仍被注册、~x~ 被删掉）
+    const remarkGfmParts = new Set<unknown>(remarkGFMPlugin as unknown as unknown[])
+    const gfmPlugins = gfm.filter((plugin) => !remarkGfmParts.has(plugin as unknown))
     builder = builder
       .use(commonmark)
-      .use(gfm)
+      // 去掉 remark-gfm 预设插件：GFM 改由 remarkSyntax 里的受控注册（能按 autoLink 开关决定是否启用自动链接）
+      .use(gfmPlugins)
     // Markdown 扩展语法（Typora 偏好设置的开关）：remark 插件必须在 gfm 之后注册
     // （下标要把 GFM 的单波浪线删除线换掉），schema/view 顺序无所谓
     // remarkSyntax 永远注册：里面的 GFM 单波浪线补丁无条件生效（不关，~2~ 会被

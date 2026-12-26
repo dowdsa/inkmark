@@ -26,9 +26,9 @@ const OK_IDS = new Set([
   'CC0-1.0', 'CC-BY-4.0', 'Unlicense', 'Python-2.0', 'Zlib', 'BlueOak-1.0.0',
 ])
 // 弱 copyleft（文件级）：允许，但分发时要保留其许可声明，单独列出来让人知情
-const WEAK = /MPL-2\.0|EPL-2\.0|LGPL-\(2\.1|CECILL/i
-// 明确违规：强 copyleft / 非商业 / 源码可见但不可分发
-const FORBIDDEN = /AGPL|GPL|LGPL|CPOL|SSPL|BEESLY|NonCommercial|CommonsClause|Attribution-NonCommercial/i
+const WEAK = /MPL-2\.0|EPL-2\.0|LGPL-2\.[01]|CECILL/i
+// 明确违规：强 copyleft / 非商业 / 源码可见但不可分发（LGPL-2.x 属弱 copyleft，见 WEAK）
+const FORBIDDEN = /AGPL|(?<!L)GPL|LGPL(?!-2\.[01])|CPOL|SSPL|BEESLY|NonCommercial|CommonsClause|Attribution-NonCommercial/i
 // 需要显式豁免的：登记了理由才放行（宁可让人手动加一行，也不要静默放过一个非 OSI 许可）
 const EXCEPTIONS = {}
 const exceptionFor = (name) => {
@@ -52,11 +52,11 @@ const LICENSE_FILE_PATTERNS = [
   [/the unlicense|cc0 1\.0 universal/i, 'Unlicense'],
 ]
 
-/** "MIT OR Apache-2.0" / "(MPL-2.0 OR Apache-2.0)" → 拆成候选，全部宽松才算宽松 */
+/** "MIT OR Apache-2.0" / "(MPL-2.0 OR Apache-2.0)" / "MIT AND ISC" / "MIT/Apache-2.0" → 拆成候选，全部宽松才算宽松 */
 function licenseParts(s) {
   return s
     .replace(/[()]/g, '')
-    .split(/\s+OR\s+|\s*\|\|\s*/i)
+    .split(/\s+OR\s+|\s*\|\|\s*|\s+AND\s+|\s*&&\s*|\s*\/\s*/i)
     .map((x) => x.trim())
     .filter(Boolean)
 }
@@ -64,33 +64,51 @@ function licenseParts(s) {
 function classify(license) {
   const s = String(license || '').trim()
   if (!s) return 'UNKNOWN'
-  if (FORBIDDEN.test(s)) return 'FORBIDDEN'
   if (/^SEE LICENSE IN/i.test(s)) return 'MUST_READ'
   const parts = licenseParts(s)
-  if (parts.length && parts.every((p) => OK_IDS.has(p))) return 'PERMISSIVE'
-  if (parts.some((p) => WEAK.test(p))) return 'WEAK'
-  return 'UNKNOWN'
+  if (parts.length === 0) return 'UNKNOWN'
+  // 按候选逐项判：任一项违规即违规；宽松 + 弱 copyleft 混合算 WEAK；有判不出的项则 UNKNOWN
+  let hasWeak = false
+  let hasUnknown = false
+  for (const part of parts) {
+    if (FORBIDDEN.test(part)) return 'FORBIDDEN'
+    if (WEAK.test(part)) {
+      hasWeak = true
+      continue
+    }
+    if (!OK_IDS.has(part)) hasUnknown = true
+  }
+  if (hasUnknown) return 'UNKNOWN'
+  if (hasWeak) return 'WEAK'
+  return 'PERMISSIVE'
 }
 
 // ── 1. 依赖许可 ──
 function scanLock(lockRel, label, runtimeRoots) {
   const lockPath = path.join(ROOT, lockRel)
-  if (!fs.existsSync(lockPath)) return { skipped: lockRel + ' 不存在（未安装？）' }
+  if (!fs.existsSync(lockPath)) return { rows: [], reachable: 0, skipped: lockRel + ' 不存在（未安装？）' }
   const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'))
   const pkgs = lock.packages || {}
   const nmDir = path.join(path.dirname(lockPath), 'node_modules')
 
   // 从根 dependencies 做可达性：能走到的包会进安装包，走不到的只在开发期
-  const reachable = new Set()
-  const queue = [...runtimeRoots]
   // 嵌套安装时取最后一段作为包名（够用：只为分档，不做精确 hoist 模拟）
   const leafOf = (key) => key.split('node_modules/').pop()
-  while (queue.length) {
-    const name = queue.shift()
+  const byLeaf = new Map()
+  for (const [k, v] of Object.entries(pkgs)) {
+    const leaf = leafOf(k)
+    const list = byLeaf.get(leaf)
+    if (list) list.push(v)
+    else byLeaf.set(leaf, [v])
+  }
+  const reachable = new Set()
+  const queue = [...runtimeRoots]
+  let qi = 0
+  while (qi < queue.length) {
+    const name = queue[qi++]
     if (reachable.has(name)) continue
     reachable.add(name)
-    for (const [k, v] of Object.entries(pkgs)) {
-      if (leafOf(k) !== name) continue
+    for (const v of byLeaf.get(name) || []) {
       for (const d of Object.keys(v.dependencies || {})) queue.push(d)
       for (const d of Object.keys(v.optionalDependencies || {})) queue.push(d)
     }
@@ -101,13 +119,15 @@ function scanLock(lockRel, label, runtimeRoots) {
     if (key === '' || !key.startsWith('node_modules/')) continue
     const name = leafOf(key)
     let lic = v.license
+    if (lic && typeof lic === 'object') lic = lic.type
     let src = 'lock'
     if (!lic) {
       const pj = path.join(nmDir, name, 'package.json')
       if (fs.existsSync(pj)) {
         const meta = JSON.parse(fs.readFileSync(pj, 'utf8'))
-        // 老包（如 format@0.2.2）把许可写在 licenses: [{ type: 'MIT' }] 数组里而不是 license
-        lic = meta.license ?? (Array.isArray(meta.licenses)
+        // 老包把许可写成对象 license: { type: 'MIT' }，或 licenses: [{ type: 'MIT' }] 数组
+        const metaLic = typeof meta.license === 'string' ? meta.license : meta.license?.type
+        lic = metaLic ?? (Array.isArray(meta.licenses)
           ? meta.licenses.map((x) => (typeof x === 'string' ? x : x?.type)).filter(Boolean).join(' OR ')
           : undefined)
         src = 'package.json'
@@ -119,8 +139,7 @@ function scanLock(lockRel, label, runtimeRoots) {
         if (!fs.existsSync(p)) continue
         const head = fs.readFileSync(p, 'utf8').replace(/\s+/g, ' ').slice(0, 1500)
         const hit = LICENSE_FILE_PATTERNS.find(([re]) => re.test(head))
-        if (hit) { lic = hit[1]; src = f }
-        break
+        if (hit) { lic = hit[1]; src = f; break }
       }
     }
     rows.push({ name, label, lic: String(lic || ''), src, tier: classify(lic), runtime: reachable.has(name) })
@@ -135,6 +154,7 @@ const main = scanLock('package-lock.json', '应用', runtimeRoots)
 const all = [...(main.rows || [])]
 const problems = []
 const notes = []
+if (main.skipped) notes.push(`跳过依赖许可扫描：${main.skipped}`)
 const byTier = { PERMISSIVE: [], WEAK: [], FORBIDDEN: [], MUST_READ: [], UNKNOWN: [] }
 const exempted = []
 
@@ -167,8 +187,9 @@ const FORBIDDEN_PATH = [/^src\/typora\//, /diagram\.min\.js$/, /\.asar$/, /^src\
 let tracked = []
 try {
   tracked = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean)
-} catch {
-  notes.push('git ls-files 不可用，跳过专有资源路径/版权文本检查')
+} catch (e) {
+  // 红线检查不能 fail-open：拿不到文件清单就无法证明没有专有资源/版权文本，按违规处理
+  problems.push(`git ls-files 不可用，无法检查专有资源路径/版权文本：${e.message}`)
 }
 for (const f of tracked) {
   for (const re of FORBIDDEN_PATH)
@@ -193,13 +214,13 @@ for (const r of all) hist[r.lic || '(判不出)'] = (hist[r.lic || '(判不出)'
 console.log(`许可检查：${all.length} 个依赖（应用 ${main.rows.length}）`)
 for (const [l, n] of Object.entries(hist).sort((a, b) => b[1] - a[1]).slice(0, 10))
   console.log(`   ${String(n).padStart(4)}  ${l}`)
-console.log(`分档：宽松 ${byTier.PERMISSIVE.length} · 弱 copyleft ${byTier.WEAK.length} · 豁免 ${notes.filter((x) => x.startsWith('豁免')).length} · 判不出 ${byTier.UNKNOWN.length} · 违规 ${byTier.FORBIDDEN.length}`)
+console.log(`分档：宽松 ${byTier.PERMISSIVE.length} · 弱 copyleft ${byTier.WEAK.length} · 豁免 ${exempted.length} · 判不出 ${byTier.UNKNOWN.length} · 违规 ${byTier.FORBIDDEN.length}`)
 console.log(`会进安装包的运行时依赖：${runtimeRoots.length} 个直接依赖，可达 ${main.reachable || 0} 个包`)
 for (const n of notes) console.log(`· ${n}`)
 if (problems.length) {
   console.log(`\n✗ ${problems.length} 条违反红线：`)
   for (const p of problems) console.log('  ! ' + p)
-  console.log('\n处理方式：换成许可干净的依赖，或在 scripts/license-check.cjs 的 EXCEPTIONS 里登记理由（要写清它不进运行时/安装包）。')
+  console.log('\n处理方式：许可问题可换成许可干净的依赖，或在 scripts/license-check.cjs 的 EXCEPTIONS 里登记理由（要写清它不进运行时/安装包）；专有资源/版权文本必须移除。')
   process.exit(1)
 }
 console.log('\n✓ 许可红线通过（无专有资源、无强 copyleft/非商业许可进入分发物）')

@@ -41,14 +41,32 @@ export function SearchPanel({
 }: SearchPanelProps) {
   const { t } = useI18n()
   const inputRef = useRef<HTMLInputElement>(null)
+  // 面板卸载（Esc 关闭）后把焦点还给打开前的元素，否则编辑器不再接收键入
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null
+    return () => {
+      if (prev?.isConnected) prev.focus()
+    }
+  }, [])
   // 每次打开/切换模式都把焦点给输入框，并选中已有内容（同 Typora）
   useEffect(() => {
     inputRef.current?.focus()
     inputRef.current?.select()
   }, [replaceMode])
 
-  const toggle = (k: 'caseSensitive' | 'wholeWord' | 'regex') => () =>
-    onOpts({ [k]: !opts[k] } as Partial<SearchOpts>)
+  const toggle = (k: 'caseSensitive' | 'wholeWord' | 'regex') => () => {
+    switch (k) {
+      case 'caseSensitive':
+        onOpts({ caseSensitive: !opts.caseSensitive })
+        return
+      case 'wholeWord':
+        onOpts({ wholeWord: !opts.wholeWord })
+        return
+      case 'regex':
+        onOpts({ regex: !opts.regex })
+        return
+    }
+  }
 
   return (
     <div
@@ -94,7 +112,7 @@ export function SearchPanel({
                 }
               }}
             />
-            <span id="searchpanel-match-count" className="search-panel-count">
+            <span id="searchpanel-match-count" className="search-panel-count" aria-live="polite" aria-atomic="true">
               {count ? `${index + 1}/${count}` : '0/0'}
             </span>
             <span className="search-panel-btn-group search-panel-options">
@@ -156,6 +174,16 @@ export function SearchPanel({
               spellCheck={false}
               value={replacement}
               onChange={(e) => onReplacement(e.target.value)}
+              onKeyDown={(e) => {
+                if (isImeComposing(e)) return
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  onReplace()
+                } else if (e.key === 'Escape') {
+                  e.preventDefault()
+                  onClose()
+                }
+              }}
             />
             <button type="button" className="searchpanel-search-option-btn" id="search-panel-replace-btn" onClick={onReplace}>
               {t('替换')}

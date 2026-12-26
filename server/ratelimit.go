@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -58,7 +59,7 @@ func (l *RedisLimiter) Allow(ctx context.Context, key string) (bool, time.Durati
 		return false, 0, err
 	}
 	if len(result) != 2 {
-		return false, 0, nil
+		return false, 0, fmt.Errorf("unexpected rate limit script reply: %v", result)
 	}
 	if result[0] == 1 {
 		return true, 0, nil

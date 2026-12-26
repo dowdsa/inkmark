@@ -8,23 +8,26 @@
   --hover: var(--item-hover-bg-color, #f0f3f8);
   --border: var(--window-border, #e3e7ee);
   --border-light: color-mix(in srgb, var(--window-border, #e3e7ee) 65%, transparent);
-  --pre-bg: var(--pre-bg, #f4f6fa);
+  /* --pre-bg 由主题文件在 :root 定义；这里不要自引用（自引用会让变量在 computed-value 阶段无效） */
   --radius-sm: 7px;
   --radius-md: 11px;
   --radius-lg: 16px;
   /* 顶部两行（功能导航栏 + 文件标签栏）与状态栏高度：侧栏与画布的绝对定位都读它们 */
   --navbar-h: 36px;
   --tabbar-h: 40px;
-  --chrome-h: 76px;
+  --chrome-h: calc(var(--navbar-h) + var(--tabbar-h));
   --statusbar-h: 32px;
+  /* 状态栏左下角目录可用宽度：右侧按钮组与源码模式退出按钮的预留、目录本身最大宽度 */
+  --footer-right-reserve: 226px;
+  --footer-right-reserve-source: 331px;
+  --footer-folder-max-width: 520px;
   /* 画布留白 / 卡片圆角：无侧栏时左右间隙统一用 --canvas-right-gap（两侧对称）；有侧栏时卡片贴侧栏 */
-  --canvas-pad-x: 14px;
   --canvas-right-gap: 10px;
   --card-radius: 14px;
   --shadow-pop: var(--popover-shadow, 0 16px 44px -18px rgba(31, 41, 55, 0.24), 0 2px 8px rgba(31, 41, 55, 0.06));
   --shadow-window: var(--window-shadow, 0 28px 80px -30px rgba(31, 41, 55, 0.3), 0 2px 10px rgba(31, 41, 55, 0.08));
-  --font-ui: 'Helvetica Neue', Helvetica, Arial, 'Segoe UI Emoji', 'SF Pro',
-    'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-ui: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, 'Segoe UI',
+    'Segoe UI Emoji', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: var(--monospace, Consolas, 'Noto Sans Mono CJK SC', monospace);
   /* Typora 原版 base-control.css 里这条是自引用（--side-bar-menu-active-tint:var(--side-bar-menu-active-tint)），
      等于没定义 —— 主题预览格的选中边框色在 Typora 那边也失效（只读参照 /mnt/d/Typora/resources/）。这里补一个真实回退 */
@@ -394,7 +397,6 @@ button {
 }
 
 .tab-item-close {
-  visibility: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -403,13 +405,17 @@ button {
   flex: none;
   border-radius: 5px;
   color: inherit;
-  opacity: 0.7;
+  opacity: 0;
+  pointer-events: none;
   transition: background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
 }
 
 .tab-item:hover .tab-item-close,
-.tab-item.active .tab-item-close {
-  visibility: visible;
+.tab-item.active .tab-item-close,
+.tab-item:focus-within .tab-item-close,
+.tab-item-close:focus-visible {
+  opacity: 0.7;
+  pointer-events: auto;
 }
 
 .tab-item-close:hover {
@@ -614,7 +620,8 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  direction: rtl; /* 路径太长时从左边省略，保住文件名附近的部分 */
+  overflow-wrap: anywhere;
+  direction: ltr; /* 路径按 LTR 显示，过长在末尾省略（避免 bidi 重排盘符/斜杠） */
 }
 
 .quick-open-empty {
@@ -644,9 +651,10 @@ button {
   gap: 8px;
 }
 
-/* 弹窗按钮：字号 12px 同 Typora 原版 .btn，padding 这里是 4px 12px（原版 3px 10px，我们自己的弹窗用不惯那么挤）。
-   默认动作 .btn-default 用 item-hover 底色 */
-.modal button {
+/* 弹窗动作按钮：字号 12px 同 Typora 原版 .btn，padding 这里是 4px 12px（原版 3px 10px，我们自己的弹窗用不惯那么挤）。
+   只作用于底部按钮组（.modal-buttons）与更新弹窗的 .update-actions，避免误伤偏好设置等面板里的组件按钮 */
+.modal-buttons > button,
+.modal.update-dialog .update-actions > button {
   padding: 6px 14px;
   font-size: 13.5px;
   border: 1px solid color-mix(in srgb, var(--border) 88%, transparent);
@@ -657,23 +665,25 @@ button {
   transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
 }
 
-.modal button:hover {
+.modal-buttons > button:hover,
+.modal.update-dialog .update-actions > button:hover {
   background: var(--hover);
   border-color: color-mix(in srgb, var(--border) 80%, var(--text) 8%);
 }
 
-.modal button:first-child {
+.modal-buttons > button:first-child {
   background: var(--primary-color, #2f6bc4);
   border-color: var(--primary-color, #2f6bc4);
   color: var(--bg-color, #fff);
 }
 
-.modal button:first-child:hover {
+.modal-buttons > button:first-child:hover {
   background: color-mix(in srgb, var(--primary-color, #2f6bc4) 88%, #000);
   border-color: color-mix(in srgb, var(--primary-color, #2f6bc4) 88%, #000);
 }
 
-.modal button:active {
+.modal-buttons > button:active,
+.modal.update-dialog .update-actions > button:active {
   transform: scale(0.98);
 }
 
@@ -705,7 +715,7 @@ button {
 .milkdown .cm-editor {
   font-family: var(--font-mono);
   font-size: 14px;
-  background: var(--pre-bg);
+  background: var(--pre-bg, #f4f6fa);
   border-radius: 8px;
 }
 
@@ -756,7 +766,9 @@ button {
 }
 
 .milkdown-code-block:hover .copy-button,
-.milkdown-code-block.selected .copy-button {
+.milkdown-code-block.selected .copy-button,
+.milkdown-code-block:focus-within .copy-button,
+.milkdown-code-block .copy-button:focus-visible {
   opacity: 1;
 }
 
@@ -1007,7 +1019,6 @@ button {
 
 @media (max-width: 1100px) {
   :root {
-    --canvas-pad-x: 10px;
     --canvas-right-gap: 7px;
     --card-radius: 12px;
   }
@@ -1022,7 +1033,6 @@ button {
 
 @media (max-width: 760px) {
   :root {
-    --canvas-pad-x: 6px;
     --canvas-right-gap: 5px;
   }
   .typora-content {
@@ -1185,6 +1195,9 @@ button {
 .about-help-table {
   width: auto;
   max-width: 620px;
+}
+.about-help-table .nowrap {
+  white-space: nowrap;
 }
 
 /* ── 查找/替换面板：嵌在正文卡片顶部（卡片 Header 条，不再悬浮盖住正文） ──
@@ -1575,7 +1588,7 @@ button {
 
 #file-library-search-result .ty-search-item {
   padding: 6px 12px;
-  border-bottom: 1px solid var(--window-border-color, #eee);
+  border-bottom: 1px solid var(--window-border, #eee);
   cursor: pointer;
 }
 
@@ -1625,9 +1638,11 @@ button {
   color: var(--blur-text-color);
 }
 
+/* 专注块恢复正文色，但不覆盖链接、行内代码、搜索高亮、语法提示和 CodeMirror 语法着色 */
 .on-focus-mode .md-focus,
-.on-focus-mode .md-focus * {
-  color: var(--text-color) !important;
+.on-focus-mode .md-focus
+  :not(.cm-editor *):not(a):not(code):not(pre):not(mark):not(.md-syntax-hint) {
+  color: var(--text-color);
 }
 
 /* ── 打印 / 导出 PDF：把外壳藏掉，只留正文 ── */
@@ -1636,7 +1651,15 @@ button {
 .printing .app-tabbar,
 .printing .ty-footer,
 .printing #md-searchpanel,
-.printing .modal-overlay {
+.printing .modal-overlay,
+.printing .quick-open-overlay,
+.printing .menu-popup,
+.printing .menu-popup-overlay,
+.printing .context-menu-overlay,
+.printing .context-menu,
+.printing .update-toast,
+.printing .inkmark-bubble-menu,
+.printing .inkmark-completion-popup {
   display: none !important;
 }
 
@@ -1679,7 +1702,15 @@ button {
   .app-tabbar,
   .ty-footer,
   #md-searchpanel,
-  .modal-overlay {
+  .modal-overlay,
+  .quick-open-overlay,
+  .menu-popup,
+  .menu-popup-overlay,
+  .context-menu-overlay,
+  .context-menu,
+  .update-toast,
+  .inkmark-bubble-menu,
+  .inkmark-completion-popup {
     display: none !important;
   }
 
@@ -1782,14 +1813,20 @@ button {
   font-size: 13px;
 }
 
-/* 代码块后面跟着图表（未渲染失败的）且块未被选中：藏起代码，只留图（Typora 行为）。
-   点击图（widget 的 mousedown）会选中代码块 → .selected 出现 → 代码显示 */
-#write .milkdown-code-block:has(+ .mermaid-diagram:not(.mermaid-error)):not(.selected) .codemirror-host {
+/* 代码块后面跟着已渲染出 SVG 的图表且块未被选中：藏起代码，只留图（Typora 行为）。
+   点击图（widget 的 mousedown）会选中代码块 → .selected 出现 → 代码显示。
+   只在 svg 真正落地后才收起，避免异步渲染期间源码和占位一起消失；悬停/聚焦工具条时也展开作兜底。 */
+#write .milkdown-code-block:has(+ .mermaid-diagram:not(.mermaid-error) svg):not(.selected):not(:hover):not(:focus-within) .codemirror-host {
   display: none;
 }
 
+#write .milkdown-code-block:has(+ .mermaid-diagram:not(.mermaid-error) svg):not(.selected):hover .codemirror-host,
+#write .milkdown-code-block:has(+ .mermaid-diagram:not(.mermaid-error) svg):not(.selected):focus-within .codemirror-host {
+  display: block;
+}
+
 /* 藏起代码后，代码块容器还占着 padding/边框，一并收起 */
-#write .milkdown-code-block:has(+ .mermaid-diagram:not(.mermaid-error)):not(.selected) {
+#write .milkdown-code-block:has(+ .mermaid-diagram:not(.mermaid-error) svg):not(.selected):not(:hover):not(:focus-within) {
   padding-bottom: 2px;
   padding-top: 2px;
   border-color: transparent;
@@ -1829,7 +1866,7 @@ button {
   padding: 18px 10px;
   box-sizing: border-box;
   background: var(--canvas-bg, #e7ecf4);
-  border-right: 1px solid color-mix(in srgb, var(--window-border-color, #e3e7ee) 70%, transparent);
+  border-right: 1px solid color-mix(in srgb, var(--window-border, #e3e7ee) 70%, transparent);
   overflow-y: auto;
 }
 
@@ -1840,7 +1877,7 @@ button {
   color: var(--text-color);
 }
 
-/* 特异性压过 `.modal button`（那是给弹窗动作按钮的主色/描边/白底）——导航项只有选中那条是白底胶囊 */
+/* 特异性压过 `.modal-buttons > button`（那是给弹窗动作按钮的主色/描边/白底）——导航项只有选中那条是白底胶囊 */
 .panel-modal .pref-nav-item {
   display: flex;
   align-items: center;
@@ -1963,17 +2000,18 @@ button {
   display: flex;
   align-items: flex-start;
   gap: 18px;
-  padding: 10px 0;
+  padding: 9px 0;
 }
 
 .pref-row + .pref-row {
-  border-top: 1px solid color-mix(in srgb, var(--window-border-color, #e5e5e5) 72%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--window-border, #e3e7ee) 62%, transparent);
 }
 
 .pref-row-label {
-  flex: 0 0 120px;
+  flex: 0 0 210px;
   padding-top: 3px;
-  font-size: 14.5px;
+  font-size: 13.5px;
+  line-height: 1.45;
   color: var(--text-color);
   opacity: 0.72;
 }
@@ -2048,7 +2086,7 @@ button {
   padding: 5px 12px;
   font-size: 14px;
   line-height: 1.5;
-  border: 1px solid color-mix(in srgb, var(--window-border-color, #ddd) 90%, transparent);
+  border: 1px solid color-mix(in srgb, var(--window-border, #ddd) 90%, transparent);
   border-radius: 999px;
   cursor: pointer;
   color: var(--text-color);
@@ -2066,7 +2104,7 @@ button {
 
 .pref-seg-item.active {
   background: color-mix(in srgb, var(--primary-color, #2f6bc4) 11%, transparent);
-  border-color: color-mix(in srgb, var(--primary-color, #2f6bc4) 72%, var(--window-border-color, #ddd));
+  border-color: color-mix(in srgb, var(--primary-color, #2f6bc4) 72%, var(--window-border, #ddd));
   box-shadow: 0 2px 6px -4px color-mix(in srgb, var(--primary-color, #2f6bc4) 50%, transparent);
 }
 
@@ -2410,26 +2448,6 @@ button {
   font-size: 12.5px;
   line-height: 1.6;
   color: var(--control-text-color);
-}
-
-.panel-modal .pref-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 18px;
-  padding: 9px 0;
-  border-top: 1px solid color-mix(in srgb, var(--window-border, #e3e7ee) 62%, transparent);
-}
-
-.pref-group > .pref-row:first-of-type {
-  border-top: 0;
-}
-
-.panel-modal .pref-row-label {
-  flex: 0 0 210px;
-  padding-top: 3px;
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--text-color);
 }
 
 .pref-row-hint {

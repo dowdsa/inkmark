@@ -11,7 +11,11 @@ const host = process.env.TAURI_DEV_HOST;
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
-  build: { cssMinify: 'esbuild' },
+  build: {
+    cssMinify: "esbuild",
+    // Tauri WebView 版本跟随系统，需显式降级 target（Windows 走 WebView2，其余走 WKWebView/WebKitGTK）
+    target: process.env.TAURI_ENV_PLATFORM === 'windows' ? 'chrome105' : 'safari13',
+  },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

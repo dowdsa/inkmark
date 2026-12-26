@@ -16,6 +16,8 @@
   --text-color: #333333;
   --control-text-color: #777777;
   --select-text-bg-color: #b5d6fc;
+  --search-select-bg-color: #f5df9b;
+  --search-select-text-color: #252a32;
   --item-hover-bg-color: #f0f1f3;
   --window-border: #dddddd;
   --blur-text-color: #c8c8c8; /* 专注模式压暗色 */
@@ -57,7 +59,7 @@ body {
 #write pre.md-meta-block {
   margin: 0 0 1rem !important;
   padding: 1rem;
-  font-family: var(--mono, monospace);
+  font-family: var(--monospace, monospace);
   font-size: 0.8rem;
   line-height: 1.45;
   color: var(--text-dim, #777);
@@ -93,7 +95,8 @@ h1,
 h2,
 h3,
 h4,
-h5 {
+h5,
+h6 {
   /* 标题里的连续空格要保留（中文标题里常见） */
   white-space: pre-wrap;
   page-break-after: avoid;
@@ -226,8 +229,19 @@ kbd {
 mark {
   padding: 0 2px;
   border-radius: 3px;
-  background: #f5df9b;
-  color: #252a32;
+  background: var(--search-select-bg-color, #f5df9b);
+  color: var(--search-select-text-color, #252a32);
+}
+
+/* 查找/替换命中（MarkdownEditor 的 searchPlugin 用 Typora 的 class 名） */
+.md-search-hit {
+  background: color-mix(in srgb, var(--search-select-bg-color, #f5df9b) 55%, transparent);
+  border-radius: 2px;
+}
+
+.md-search-select {
+  background: var(--search-select-bg-color, #f5df9b);
+  color: var(--search-select-text-color, #252a32);
 }
 
 /* 上下标：浏览器默认样式够用，这里只保证不继承行高导致行距跳动 */
@@ -239,7 +253,7 @@ sup {
 ::selection,
 .in-text-selection {
   background: var(--select-text-bg-color);
-  color: var(--select-text-font-color, auto);
+  color: var(--select-text-font-color, inherit);
   text-shadow: none;
 }
 
@@ -288,8 +302,8 @@ li figure:last-child {
 
 #write input[type='checkbox'] {
   cursor: pointer;
-  width: inherit;
-  height: inherit;
+  width: 1em;
+  height: 1em;
 }
 
 /* ── 引用 ── */
@@ -314,7 +328,6 @@ table {
   border-collapse: collapse;
   border-spacing: 0;
   width: 100%;
-  overflow: auto;
   text-align: left;
   page-break-inside: auto;
 }
@@ -362,7 +375,7 @@ figure > table {
 /* ── 代码块 ──
    我们用的是 Milkdown 的代码块组件（内嵌 CodeMirror 6），它自己会注入基础主题；
    这里只管外框的度量。工具条/语言按钮/复制按钮的样式在 App.css。 */
-#write pre {
+#write pre:not(.md-fences) {
   white-space: pre-wrap;
 }
 
@@ -431,7 +444,7 @@ p > .md-image:only-child:not(.md-img-error) > img {
 }
 
 .mermaid-error {
-  color: #c00;
+  color: var(--mermaid-error-color, #c00);
   font-size: 0.85em;
   text-align: left;
   white-space: pre-wrap;
@@ -458,19 +471,19 @@ p > .md-image:only-child:not(.md-img-error) > img {
 }
 
 .md-alert-note {
-  border-left-color: #0969da;
+  border-left-color: var(--alert-note-color, #0969da);
 }
 .md-alert-tip {
-  border-left-color: #1f883d;
+  border-left-color: var(--alert-tip-color, #1f883d);
 }
 .md-alert-important {
-  border-left-color: #8250df;
+  border-left-color: var(--alert-important-color, #8250df);
 }
 .md-alert-warning {
-  border-left-color: #9a6700;
+  border-left-color: var(--alert-warning-color, #9a6700);
 }
 .md-alert-caution {
-  border-left-color: #cf222e;
+  border-left-color: var(--alert-caution-color, #cf222e);
 }
 
 /* ── 打印 / 导出 PDF ──

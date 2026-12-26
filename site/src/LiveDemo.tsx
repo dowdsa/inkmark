@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 
 const DOCS = [
@@ -78,58 +78,243 @@ open ~/Documents/notes
   },
 ]
 
-const INLINE_TOKEN = /(\*\*[^*]+\*\*|~~[^~]+~~|==[^=]+==|`[^`]+`|\*[^*]+\*|\[[^\]]+\]\([^)]+\))/g
-
 function safeHref(url: string): string | null {
   const trimmed = url.trim()
   if (/^(https?:|mailto:|#)/i.test(trimmed)) return trimmed
   return null
 }
 
+function findBacktickEnd(text: string, start: number): number {
+  let runEnd = start
+  while (runEnd < text.length && text[runEnd] === '`') runEnd += 1
+  const ticks = text.slice(start, runEnd)
+  const close = text.indexOf(ticks, runEnd)
+  return close === -1 ? -1 : close + ticks.length
+}
+
+function findClosingMarker(text: string, from: number, marker: string): number {
+  const char = marker[0]
+  const len = marker.length
+  let i = from
+  while (i < text.length) {
+    if (text[i] === '\\') {
+      i += 2
+      continue
+    }
+    if (text[i] === '`') {
+      const end = findBacktickEnd(text, i)
+      if (end !== -1) {
+        i = end
+        continue
+      }
+      while (i < text.length && text[i] === '`') i += 1
+      continue
+    }
+    if (text[i] === char) {
+      let runEnd = i
+      while (runEnd < text.length && text[runEnd] === char) runEnd += 1
+      const runLen = runEnd - i
+      const prev = i > 0 ? text[i - 1] : ''
+      const next = text[runEnd] ?? ''
+      if (prev && !/\s/.test(prev) && next !== char && runLen >= len && runLen < len * 2) {
+        return runEnd - len
+      }
+      i = runEnd
+      continue
+    }
+    i += 1
+  }
+  return -1
+}
+
 function renderInline(text: string): ReactNode[] {
   const nodes: ReactNode[] = []
-  let last = 0
+  let plain = ''
+  let i = 0
   let key = 0
-  for (const match of text.matchAll(INLINE_TOKEN)) {
-    const index = match.index ?? 0
-    if (index > last) nodes.push(text.slice(last, index))
-    const token = match[0]
-    if (token.startsWith('**')) {
-      nodes.push(<strong key={key++}>{renderInline(token.slice(2, -2))}</strong>)
-    } else if (token.startsWith('~~')) {
-      nodes.push(<del key={key++}>{renderInline(token.slice(2, -2))}</del>)
-    } else if (token.startsWith('==')) {
-      nodes.push(<mark key={key++}>{renderInline(token.slice(2, -2))}</mark>)
-    } else if (token.startsWith('`')) {
-      nodes.push(<code key={key++}>{token.slice(1, -1)}</code>)
-    } else if (token.startsWith('*')) {
-      nodes.push(<em key={key++}>{renderInline(token.slice(1, -1))}</em>)
-    } else {
-      const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/)
-      const href = link ? safeHref(link[2]) : null
-      if (link && href) {
-        nodes.push(
-          <a key={key++} href={href} target={href.startsWith('#') ? undefined : '_blank'} rel="noreferrer">
-            {renderInline(link[1])}
-          </a>,
-        )
-      } else {
-        nodes.push(token)
+
+  const flushPlain = () => {
+    if (!plain) return
+    nodes.push(plain)
+    plain = ''
+  }
+
+  while (i < text.length) {
+    const char = text[i]
+
+    if (char === '\\' && i + 1 < text.length) {
+      const next = text[i + 1]
+      if ('\\`*~=[]()'.includes(next)) {
+        plain += next
+        i += 2
+        continue
       }
     }
-    last = index + token.length
+
+    if (char === '`') {
+      const end = findBacktickEnd(text, i)
+      if (end !== -1) {
+        let openEnd = i
+        while (text[openEnd] === '`') openEnd += 1
+        const closeStart = end - (openEnd - i)
+        flushPlain()
+        nodes.push(<code key={key++}>{text.slice(openEnd, closeStart)}</code>)
+        i = end
+        continue
+      }
+      let runEnd = i
+      while (text[runEnd] === '`') runEnd += 1
+      plain += text.slice(i, runEnd)
+      i = runEnd
+      continue
+    }
+
+    if (char === '*' || char === '~' || char === '=') {
+      let runEnd = i
+      while (text[runEnd] === char) runEnd += 1
+      const runLen = runEnd - i
+      let markerLen = 0
+      if (char === '*') {
+        if (runLen >= 1 && runLen <= 3) markerLen = runLen
+      } else if (runLen === 2) {
+        markerLen = 2
+      }
+      if (markerLen > 0) {
+        const marker = char.repeat(markerLen)
+        const afterOpen = text[runEnd] ?? ''
+        const close = afterOpen && !/\s/.test(afterOpen) ? findClosingMarker(text, runEnd, marker) : -1
+        if (close > runEnd) {
+          const inner = text.slice(runEnd, close)
+          flushPlain()
+          if (char === '*') {
+            if (markerLen === 3) {
+              nodes.push(
+                <strong key={key++}>
+                  <em>{renderInline(inner)}</em>
+                </strong>,
+              )
+            } else if (markerLen === 2) {
+              nodes.push(<strong key={key++}>{renderInline(inner)}</strong>)
+            } else {
+              nodes.push(<em key={key++}>{renderInline(inner)}</em>)
+            }
+          } else if (char === '~') {
+            nodes.push(<del key={key++}>{renderInline(inner)}</del>)
+          } else {
+            nodes.push(<mark key={key++}>{renderInline(inner)}</mark>)
+          }
+          i = close + markerLen
+          continue
+        }
+      }
+      plain += text.slice(i, runEnd)
+      i = runEnd
+      continue
+    }
+
+    if (char === '[') {
+      let depth = 0
+      let close = -1
+      for (let j = i; j < text.length; j += 1) {
+        if (text[j] === '\\') {
+          j += 1
+          continue
+        }
+        if (text[j] === '[') depth += 1
+        else if (text[j] === ']') {
+          depth -= 1
+          if (depth === 0) {
+            close = j
+            break
+          }
+        }
+      }
+      if (close !== -1 && text[close + 1] === '(') {
+        let parenDepth = 0
+        let end = -1
+        for (let j = close + 1; j < text.length; j += 1) {
+          if (text[j] === '\\') {
+            j += 1
+            continue
+          }
+          if (text[j] === '(') parenDepth += 1
+          else if (text[j] === ')') {
+            parenDepth -= 1
+            if (parenDepth === 0) {
+              end = j
+              break
+            }
+          }
+        }
+        if (end !== -1) {
+          const label = text.slice(i + 1, close)
+          const href = safeHref(text.slice(close + 2, end))
+          if (href && label) {
+            flushPlain()
+            nodes.push(
+              <a key={key++} href={href} target={href.startsWith('#') ? undefined : '_blank'} rel="noopener noreferrer">
+                {renderInline(label)}
+              </a>,
+            )
+            i = end + 1
+            continue
+          }
+        }
+      }
+    }
+
+    plain += char
+    i += 1
   }
-  if (last < text.length) nodes.push(text.slice(last))
+
+  flushPlain()
   return nodes
 }
 
 function splitRow(line: string): string[] {
-  return line
-    .trim()
-    .replace(/^\|/, '')
-    .replace(/\|$/, '')
-    .split('|')
-    .map((cell) => cell.trim())
+  let trimmed = line.trim()
+  if (trimmed.startsWith('|')) trimmed = trimmed.slice(1)
+  if (trimmed.endsWith('|') && !trimmed.endsWith('\\|')) trimmed = trimmed.slice(0, -1)
+  const cells: string[] = []
+  let current = ''
+  let inCode = false
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const char = trimmed[i]
+    if (char === '\\' && trimmed[i + 1] === '|') {
+      current += '|'
+      i += 1
+      continue
+    }
+    if (char === '`') {
+      inCode = !inCode
+      current += char
+      continue
+    }
+    if (char === '|' && !inCode) {
+      cells.push(current.trim())
+      current = ''
+      continue
+    }
+    current += char
+  }
+  cells.push(current.trim())
+  return cells
+}
+
+function collectList<T>(
+  lines: string[],
+  start: number,
+  parse: (line: string) => T | null,
+): { items: T[]; next: number } {
+  const items: T[] = []
+  let i = start
+  while (i < lines.length) {
+    const item = parse(lines[i])
+    if (item === null) break
+    items.push(item)
+    i += 1
+  }
+  return { items, next: i }
 }
 
 function renderMarkdown(source: string): ReactNode[] {
@@ -137,9 +322,16 @@ function renderMarkdown(source: string): ReactNode[] {
   const nodes: ReactNode[] = []
   let i = 0
   let key = 0
-  const isTableSep = (line: string | undefined) => Boolean(line && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(line))
-  const isBlockStart = (line: string) =>
-    /^(#{1,6}\s|>\s?|```|---+\s*$|[-*+]\s|\d+\.\s)/.test(line) || line.includes('|')
+  const isTableSep = (line: string | undefined) =>
+    Boolean(line && line.includes('|') && /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line))
+  const isTableRow = (line: string | undefined): line is string => Boolean(line && /^\s*\|/.test(line))
+  const isBlockStart = (index: number) => {
+    const candidate = lines[index] ?? ''
+    return (
+      /^(#{1,6}\s|>\s?|```|---+\s*$|[-*+]\s|\d+\.\s)/.test(candidate) ||
+      (isTableRow(lines[index]) && isTableSep(lines[index + 1]))
+    )
+  }
 
   while (i < lines.length) {
     const line = lines[i]
@@ -193,13 +385,11 @@ function renderMarkdown(source: string): ReactNode[] {
     }
 
     if (/^\s*[-*+]\s+\[[ xX]\]\s+/.test(line)) {
-      const items: { checked: boolean; text: string }[] = []
-      while (i < lines.length) {
-        const item = lines[i].match(/^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/)
-        if (!item) break
-        items.push({ checked: item[1].toLowerCase() === 'x', text: item[2] })
-        i += 1
-      }
+      const { items, next } = collectList(lines, i, (candidate) => {
+        const item = candidate.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/)
+        return item ? { checked: item[1].toLowerCase() === 'x', text: item[2] } : null
+      })
+      i = next
       nodes.push(
         <ul className="demo-task-list" key={key++}>
           {items.map((item, index) => (
@@ -214,13 +404,11 @@ function renderMarkdown(source: string): ReactNode[] {
     }
 
     if (/^\s*[-*+]\s+/.test(line)) {
-      const items: string[] = []
-      while (i < lines.length) {
-        const item = lines[i].match(/^\s*[-*+]\s+(.*)$/)
-        if (!item) break
-        items.push(item[1])
-        i += 1
-      }
+      const { items, next } = collectList(lines, i, (candidate) => {
+        const item = candidate.match(/^\s*[-*+]\s+(.*)$/)
+        return item ? item[1] : null
+      })
+      i = next
       nodes.push(
         <ul key={key++}>
           {items.map((item, index) => (
@@ -232,13 +420,11 @@ function renderMarkdown(source: string): ReactNode[] {
     }
 
     if (/^\s*\d+\.\s+/.test(line)) {
-      const items: string[] = []
-      while (i < lines.length) {
-        const item = lines[i].match(/^\s*\d+\.\s+(.*)$/)
-        if (!item) break
-        items.push(item[1])
-        i += 1
-      }
+      const { items, next } = collectList(lines, i, (candidate) => {
+        const item = candidate.match(/^\s*\d+\.\s+(.*)$/)
+        return item ? item[1] : null
+      })
+      i = next
       nodes.push(
         <ol key={key++}>
           {items.map((item, index) => (
@@ -249,12 +435,17 @@ function renderMarkdown(source: string): ReactNode[] {
       continue
     }
 
-    if (line.includes('|') && isTableSep(lines[i + 1])) {
+    if (isTableRow(line) && isTableSep(lines[i + 1])) {
       const head = splitRow(line)
+      const normalizeRow = (cells: string[]): string[] => {
+        const normalized = cells.slice(0, head.length)
+        while (normalized.length < head.length) normalized.push('')
+        return normalized
+      }
       i += 2
       const rows: string[][] = []
-      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) {
-        rows.push(splitRow(lines[i]))
+      while (i < lines.length && isTableRow(lines[i])) {
+        rows.push(normalizeRow(splitRow(lines[i])))
         i += 1
       }
       nodes.push(
@@ -282,7 +473,7 @@ function renderMarkdown(source: string): ReactNode[] {
 
     const paragraph: string[] = [line]
     i += 1
-    while (i < lines.length && lines[i].trim() && !isBlockStart(lines[i])) {
+    while (i < lines.length && lines[i].trim() && !isBlockStart(i)) {
       paragraph.push(lines[i])
       i += 1
     }
@@ -292,17 +483,57 @@ function renderMarkdown(source: string): ReactNode[] {
   return nodes
 }
 
+const DRAFT_STORAGE_KEY = 'inkmark-site-demo-drafts'
+const DOC_IDS = new Set(DOCS.map((doc) => doc.id))
+const DEFAULT_TEXTS: Record<string, string> = Object.fromEntries(DOCS.map((doc) => [doc.id, doc.text]))
+
+function readDrafts(): Record<string, string> | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY)
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    const drafts: Record<string, string> = {}
+    for (const [id, value] of Object.entries(parsed)) {
+      if (DOC_IDS.has(id) && typeof value === 'string') drafts[id] = value
+    }
+    return Object.keys(drafts).length ? drafts : null
+  } catch {
+    return null
+  }
+}
+
 export default function LiveDemo() {
   const [activeId, setActiveId] = useState(DOCS[0].id)
   const activeDoc = DOCS.find((doc) => doc.id === activeId) ?? DOCS[0]
-  const [text, setText] = useState(DOCS[0].text)
+  // 每篇文档各自保留草稿：切换文档与刷新页面都不应丢掉用户已经输入的内容
+  const [texts, setTexts] = useState<Record<string, string>>(() => ({ ...DEFAULT_TEXTS }))
+  const [hydrated, setHydrated] = useState(false)
+  const text = texts[activeDoc.id] ?? activeDoc.text
   const preview = useMemo(() => renderMarkdown(text), [text])
+  const setText = (value: string) => {
+    setTexts((prev) => ({ ...prev, [activeDoc.id]: value }))
+  }
+
+  useEffect(() => {
+    const drafts = readDrafts()
+    if (drafts) setTexts((prev) => ({ ...prev, ...drafts }))
+    setHydrated(true)
+  }, [])
+
+  useEffect(() => {
+    if (!hydrated) return
+    try {
+      localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(texts))
+    } catch {
+      /* 隐私模式下无法写入时只保留当前会话 */
+    }
+  }, [hydrated, texts])
 
   const selectDoc = (id: string) => {
-    const doc = DOCS.find((item) => item.id === id)
-    if (!doc) return
+    if (id === activeId) return
+    if (!DOCS.some((item) => item.id === id)) return
     setActiveId(id)
-    setText(doc.text)
   }
 
   return (

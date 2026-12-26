@@ -7,37 +7,37 @@
 //
 // 它验的是「行为」而不是「像素」：菜单事件→动作、编辑器命令、查找替换、各面板能不能打开、
 // 导出有没有真的调后端命令。像素级的对照（标题栏 24px、侧栏 270px 之类）看 docs/TYPORA_PARITY.md。
-const path = require('path')
-
-/** playwright 可能装在项目里，也可能只在 npx 缓存里（本机验 UI 时一直用后者） */
-function loadPlaywright() {
-  const candidates = ['playwright']
-  try {
-    const { execSync } = require('child_process')
-    const out = execSync('ls -d ~/.npm/_npx/*/node_modules 2>/dev/null || true').toString()
-    for (const d of out.split('\n').filter(Boolean)) candidates.push(path.join(d, 'playwright'))
-  } catch {
-    /* 没有 npx 缓存就算了 */
-  }
-  for (const c of candidates) {
-    try {
-      return require(c)
-    } catch {
-      /* 试下一个 */
-    }
-  }
-  throw new Error('没找到 playwright。装一个：npm i -D playwright（浏览器已经在 ~/.cache/ms-playwright）')
-}
+const { loadPlaywright } = require('./playwright.cjs')
 
 const { chromium } = loadPlaywright()
-const { openApp, checker } = require('./harness.cjs')
+const { openApp, checker, DEFAULT_SYSTEM_INFO, FIXTURES } = require('./harness.cjs')
+const pkg = require('../../package.json')
+
+const OS_LABELS = { windows: 'Windows', linux: 'Linux', macos: 'macOS', darwin: 'macOS', android: 'Android', ios: 'iOS' }
+const ARCH_LABELS = { x86_64: 'x64', x86: 'x86', aarch64: 'ARM64', arm: 'ARM' }
+const EXPECTED_VERSION = String(pkg.version)
+const EXPECTED_PLATFORM = `${OS_LABELS[DEFAULT_SYSTEM_INFO.os] ?? DEFAULT_SYSTEM_INFO.os} · ${ARCH_LABELS[DEFAULT_SYSTEM_INFO.arch] ?? DEFAULT_SYSTEM_INFO.arch}`
+const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\d+\\.md$`
 
 ;(async () => {
   const c = checker()
-  const app = await openApp({ chromium })
-  const { page } = app
-
+  let app
   try {
+    app = await openApp({ chromium })
+    const { page } = app
+    const blurColor = () =>
+      page.evaluate(() => {
+        const probe = document.createElement('span')
+        probe.style.color = 'var(--blur-text-color)'
+        document.body.appendChild(probe)
+        const blur = getComputedStyle(probe).color
+        probe.remove()
+        return blur
+      })
+    const lastTitle = async () =>
+      page.evaluate(() =>
+        (window.__calls.filter((c) => c[0] === 'plugin:window|set_title').map((c) => c[1]?.value ?? c[1]?.title ?? '').pop() ?? ''),
+      )
     // ① 外壳
     c.ok('窗口外壳：侧边栏/状态栏/编辑区都在', (await app.has('#typora-sidebar')) && (await app.has('.ty-footer')) && (await app.has('#write')))
     c.ok('启动：界面挂载后前端调 window.show()（visible:false 隐藏启动，不露空白窗口）', await page.evaluate(() =>
@@ -48,8 +48,11 @@ const { openApp, checker } = require('./harness.cjs')
       if (!nav || !tabbar) return false
       const nr = nav.getBoundingClientRect()
       const tr = tabbar.getBoundingClientRect()
-      const side = document.querySelector('#typora-sidebar').getBoundingClientRect()
-      const tabWrap = document.querySelector('.info-panel-tab-wrapper').getBoundingClientRect()
+      const sideEl = document.querySelector('#typora-sidebar')
+      const tabWrapEl = document.querySelector('.info-panel-tab-wrapper')
+      if (!sideEl || !tabWrapEl) return false
+      const side = sideEl.getBoundingClientRect()
+      const tabWrap = tabWrapEl.getBoundingClientRect()
       const menus = ['file', 'edit', 'paragraph', 'format', 'view', 'theme', 'help']
       const okMenus = menus.every((m) => !!nav.querySelector(`#menu-${m}`))
       const okBtns = ['#tb-search', '#tb-source', '#tb-min', '#tb-max', '#tb-close'].every((sel) => !!nav.querySelector(sel))
@@ -63,19 +66,27 @@ const { openApp, checker } = require('./harness.cjs')
         !!tabbar.querySelector('.tab-strip') && !document.querySelector('#toc-fab')
     }))
     c.ok('除白卡片外底色统一；卡片贴侧栏、右缝减半(10px)、与底部留缝、滚动条在卡片里、状态栏在卡片底部', await page.evaluate(() => {
-      const bgOf = (sel) => getComputedStyle(document.querySelector(sel)).backgroundColor
+      const bgOf = (sel) => {
+        const el = document.querySelector(sel)
+        return el ? getComputedStyle(el).backgroundColor : ''
+      }
       const canvas = bgOf('.typora-content')
       const card = bgOf('#write')
       const footer = bgOf('#ty-footer')
-      const side = document.querySelector('#typora-sidebar').getBoundingClientRect()
-      const cardR = document.querySelector('#write').getBoundingClientRect()
-      const footR = document.querySelector('#ty-footer').getBoundingClientRect()
-      const radius = parseFloat(getComputedStyle(document.querySelector('#write')).borderTopLeftRadius)
-      const cardCs = getComputedStyle(document.querySelector('#write'))
+      const sideEl = document.querySelector('#typora-sidebar')
+      const cardEl = document.querySelector('#write')
+      const footEl = document.querySelector('#ty-footer')
+      const contentEl = document.querySelector('.typora-content')
       const scroller = document.querySelector('.write-scroll')
-      const scrollerCs = scroller ? getComputedStyle(scroller) : null
-      const contentCs = getComputedStyle(document.querySelector('.typora-content'))
-      const scrollTop = scroller ? parseFloat(scrollerCs.marginTop) : 0
+      if (!sideEl || !cardEl || !footEl || !contentEl || !scroller) return false
+      const side = sideEl.getBoundingClientRect()
+      const cardR = cardEl.getBoundingClientRect()
+      const footR = footEl.getBoundingClientRect()
+      const radius = parseFloat(getComputedStyle(cardEl).borderTopLeftRadius)
+      const cardCs = getComputedStyle(cardEl)
+      const scrollerCs = getComputedStyle(scroller)
+      const contentCs = getComputedStyle(contentEl)
+      const scrollTop = parseFloat(scrollerCs.marginTop)
       return canvas !== card && footer === card &&
         bgOf('#app-navbar') === canvas && bgOf('#app-tabbar') === canvas && bgOf('#typora-sidebar') === canvas &&
         Math.abs(cardR.left - side.right) <= 1.5 &&
@@ -100,10 +111,12 @@ const { openApp, checker } = require('./harness.cjs')
       if (!popup) return false
       const cs = getComputedStyle(popup)
       const text = popup.textContent ?? ''
+      const writeEl = document.querySelector('#write')
+      const writeBg = writeEl ? getComputedStyle(writeEl).backgroundColor : ''
       return document.querySelector('#menu-file')?.getAttribute('aria-expanded') === 'true' &&
         ['新建', '保存', '导出', '偏好设置…', 'Ctrl+N'].every((t) => text.includes(t)) &&
         parseFloat(cs.borderTopLeftRadius) >= 8 &&
-        cs.backgroundColor === getComputedStyle(document.querySelector('#write')).backgroundColor
+        cs.backgroundColor === writeBg
     }))
     await page.hover('.menu-li-sub:has-text("导出")')
     await page.waitForTimeout(150)
@@ -118,6 +131,7 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('鼠标移进二级菜单并悬停普通条目后，二级菜单仍保持展开', await page.evaluate(() => !!document.querySelector('.menu-subpanel')?.textContent?.includes('PDF…')))
     const subBox = await page.locator('.menu-subpanel .menu-item:has-text("PDF…")').boundingBox()
     const parentBox = await page.locator('.menu-li-sub:has-text("导出") > .menu-item').boundingBox()
+    c.ok('导出二级菜单条目可测量（子菜单/父条目都存在）', Boolean(subBox && parentBox), JSON.stringify({ subBox, parentBox }))
     if (subBox && parentBox) {
       // 沿真实路径（经过 4px 间隙）移动到子项上
       await page.mouse.move(parentBox.x + parentBox.width - 8, parentBox.y + parentBox.height / 2)
@@ -135,7 +149,10 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('点菜单项「偏好设置…」→ 走 onMenu 打开偏好设置', await app.has('.panel-modal'))
     await page.keyboard.press('Escape')
     await page.waitForTimeout(300)
-    c.ok('侧栏 tab 有键盘可达性', (await app.style('#info-panel-tab-file', 'tabIndex')) === '0' || (await app.has('#info-panel-tab-file')))
+    c.ok('侧栏 tab 有键盘可达性', await page.evaluate(() => {
+      const el = document.querySelector('#info-panel-tab-file')
+      return !!el && el.tabIndex === 0 && el.getAttribute('role') === 'tab'
+    }))
     c.ok('侧栏底部 footer（打开文件夹 / 新建 +）已移除', await page.evaluate(() => {
       return !document.querySelector('.sidebar-footer') && !document.querySelector('#sidebar-new-file-btn')
     }))
@@ -153,24 +170,25 @@ const { openApp, checker } = require('./harness.cjs')
     // ② 菜单事件 → 动作（id 清单见 src-tauri/src/menu.rs 的 mod id）
     await app.loadDemo()
     c.ok('打开文档：正文已渲染', (await page.evaluate(() => document.querySelector('#write')?.innerText.length ?? 0)) > 200)
-    c.ok('状态栏在卡片底部：目录位置紧挨侧栏按钮、与卡片同底色同宽贴合', await page.evaluate(() => {
+    c.ok('状态栏在卡片底部：目录位置紧挨侧栏按钮、与卡片同底色同宽贴合', await page.evaluate(({ demoDir, demoRe }) => {
       const folder = document.querySelector('#footer-folder-location')
       const btn = document.querySelector('#outline-btn-wrapper')
-      const footer = document.querySelector('#ty-footer')?.getBoundingClientRect()
-      const write = document.querySelector('#write')?.getBoundingClientRect()
+      const footerEl = document.querySelector('#ty-footer')
+      const writeEl = document.querySelector('#write')
+      const footer = footerEl?.getBoundingClientRect()
+      const write = writeEl?.getBoundingClientRect()
       const fr = folder?.getBoundingClientRect()
       const br = btn?.getBoundingClientRect()
       const pathSpan = folder?.querySelector('.footer-folder-path')
-      return !!folder && /^\/tmp\/demo-\d+\.md$/.test(folder.textContent?.trim() ?? '') &&
+      return !!folder && !!pathSpan && new RegExp(demoRe).test(folder.textContent?.trim() ?? '') &&
         getComputedStyle(pathSpan).direction === 'ltr' &&
-        folder.getAttribute('data-tip')?.includes('/tmp') && !!fr && !!br && !!footer && !!write &&
+        folder.getAttribute('data-tip')?.includes(demoDir) && !!fr && !!br && !!footer && !!write &&
         fr.left - br.right >= 0 && fr.left - br.right <= 8 && Math.abs(fr.top - br.top) < 2 &&
         Math.round(footer.height) === 32 &&
         Math.abs(footer.left - write.left) <= 1.5 && Math.abs(footer.right - write.right) <= 1.5 &&
         Math.abs(footer.top - write.bottom) <= 1.5 &&
-        getComputedStyle(document.querySelector('#ty-footer')).backgroundColor ===
-          getComputedStyle(document.querySelector('#write')).backgroundColor
-    }))
+        getComputedStyle(footerEl).backgroundColor === getComputedStyle(writeEl).backgroundColor
+    }, { demoDir: FIXTURES.demoDir, demoRe: DEMO_PATH_RE }))
     await page.evaluate(() => { window.__calls.length = 0 })
     await page.click('#footer-folder-location')
     await page.waitForTimeout(150)
@@ -269,24 +287,23 @@ const { openApp, checker } = require('./harness.cjs')
       catProbe[cat] = labels.every((t) => text.includes(t))
     }
     c.ok('偏好设置分类内容齐全（编辑器/图像/Markdown/导出/文件）', Object.values(catProbe).every(Boolean), JSON.stringify(catProbe))
-    const closePinned = await page.evaluate(() => {
-      // 用最长的「编辑器」页滚到底：左导航固定，关闭按钮仍钉在右上角
-      return true
-    })
     await page.click('#pref-nav-editor')
     await page.waitForTimeout(150)
     const pinned = await page.evaluate(() => {
       const scroller = document.querySelector('.pref-content')
       const nav = document.querySelector('.pref-nav')
+      const btnEl = document.querySelector('.panel-modal-close')
+      const modalEl = document.querySelector('.panel-modal')
+      if (!scroller || !nav || !btnEl || !modalEl) return false
       const navTop = nav.getBoundingClientRect().top
       scroller.scrollTop = scroller.scrollHeight
-      const btn = document.querySelector('.panel-modal-close').getBoundingClientRect()
-      const modal = document.querySelector('.panel-modal').getBoundingClientRect()
+      const btn = btnEl.getBoundingClientRect()
+      const modal = modalEl.getBoundingClientRect()
       const navAfter = nav.getBoundingClientRect().top
       return scroller.scrollHeight >= scroller.clientHeight && Math.abs(navAfter - navTop) < 1 &&
         btn.top >= modal.top && btn.bottom <= modal.bottom && btn.right <= modal.right && btn.top - modal.top < 40
     })
-    c.ok('偏好设置：仅右侧内容区滚动（左导航固定），关闭按钮仍固定在弹窗右上角', pinned && closePinned)
+    c.ok('偏好设置：仅右侧内容区滚动（左导航固定），关闭按钮仍固定在弹窗右上角', pinned)
     c.ok('偏好设置：当前分类名（编辑器）在关闭按钮同一行、靠右侧内容区左边框，切换分类同步更新', await page.evaluate(() => {
       const t1 = document.querySelector('#pref-cat-title')
       const c = document.querySelector('.panel-modal-close')?.getBoundingClientRect()
@@ -313,12 +330,16 @@ const { openApp, checker } = require('./harness.cjs')
     await page.waitForTimeout(150)
     const prefLayout = await page.evaluate(() => {
       const content = document.querySelector('.pref-content')
+      const modalEl = document.querySelector('.panel-modal')
+      if (!content || !modalEl) {
+        return { gap: 999, scrollbar: '', bodyScrollbar: '', button: '', topInset: 0, rightInset: 0 }
+      }
       const cs = getComputedStyle(content)
       const innerRight = content.getBoundingClientRect().right - parseFloat(cs.paddingRight) - (content.offsetWidth - content.clientWidth)
       const control = document.querySelector('.pref-row .pref-row-value select, .pref-row .pref-row-value input, .pref-row .pref-row-value button, .pref-row .pref-row-value .pref-toggle')
       const r = control?.getBoundingClientRect()
       const body = document.querySelector('.write-scroll')
-      const modal = document.querySelector('.panel-modal').getBoundingClientRect()
+      const modal = modalEl.getBoundingClientRect()
       const cr = content.getBoundingClientRect()
       return {
         gap: r ? Math.round((innerRight - r.right) * 10) / 10 : 999,
@@ -337,29 +358,32 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('Esc 关掉弹窗（keydown 闭包必须拿到最新的 dialog 状态）', !(await app.has('.panel-modal')))
     await app.menu('about')
     c.ok('菜单「关于」→ 弹窗', (await app.text('.panel-modal h1')) === '关于')
-    c.ok('关于面板内容居中：平台(当前系统)与版本胶囊同一行，已去掉许可/框架/编辑器/许可说明', await page.evaluate(async () => {
-      const panel = document.querySelector('.about-panel')
-      if (!panel) return false
-      await new Promise((r) => setTimeout(r, 100))
-      const h1 = panel.querySelector('h1')
-      const text = panel.textContent ?? ''
-      const platform = panel.querySelector('#about-platform')
-      const ver = panel.querySelector('.about-version')
-      const icon = panel.querySelector('.about-icon')?.getBoundingClientRect()
-      const pr = panel.getBoundingClientRect()
-      const prR = platform?.getBoundingClientRect()
-      const vrR = ver?.getBoundingClientRect()
-      return getComputedStyle(panel).textAlign === 'center' &&
-        getComputedStyle(h1).textAlign === 'center' &&
-        !!icon && Math.abs((icon.left + icon.right) / 2 - (pr.left + pr.right) / 2) <= 4 &&
-        text.includes('inkmark') && platform?.textContent === 'Linux · x64' &&
-        ver?.textContent === '版本 0.2.1' &&
-        parseFloat(getComputedStyle(ver).borderTopLeftRadius) >= 20 &&
-        !!prR && !!vrR && Math.abs((prR.top + prR.bottom) / 2 - (vrR.top + vrR.bottom) / 2) <= 2 &&
-        vrR.left >= prR.right && vrR.left - prR.right <= 20 &&
-        !text.includes('许可') && !text.includes('Tauri 2') && !text.includes('CodeMirror 6') &&
-        !text.includes('第三方组件') && !text.includes('界面与主题为自写')
-    }))
+    c.ok('关于面板内容居中：平台(当前系统)与版本胶囊同一行，已去掉许可/框架/编辑器/许可说明', await page.evaluate(
+      async ({ expectedPlatform, expectedVersion }) => {
+        const panel = document.querySelector('.about-panel')
+        if (!panel) return false
+        await new Promise((r) => setTimeout(r, 100))
+        const h1 = panel.querySelector('h1')
+        const text = panel.textContent ?? ''
+        const platform = panel.querySelector('#about-platform')
+        const ver = panel.querySelector('.about-version')
+        const icon = panel.querySelector('.about-icon')?.getBoundingClientRect()
+        const pr = panel.getBoundingClientRect()
+        const prR = platform?.getBoundingClientRect()
+        const vrR = ver?.getBoundingClientRect()
+        return getComputedStyle(panel).textAlign === 'center' &&
+          getComputedStyle(h1).textAlign === 'center' &&
+          !!icon && Math.abs((icon.left + icon.right) / 2 - (pr.left + pr.right) / 2) <= 4 &&
+          text.includes('inkmark') && platform?.textContent === expectedPlatform &&
+          ver?.textContent === `版本 ${expectedVersion}` &&
+          parseFloat(getComputedStyle(ver).borderTopLeftRadius) >= 20 &&
+          !!prR && !!vrR && Math.abs((prR.top + prR.bottom) / 2 - (vrR.top + vrR.bottom) / 2) <= 2 &&
+          vrR.left >= prR.right && vrR.left - prR.right <= 20 &&
+          !text.includes('许可') && !text.includes('Tauri 2') && !text.includes('CodeMirror 6') &&
+          !text.includes('第三方组件') && !text.includes('界面与主题为自写')
+      },
+      { expectedPlatform: EXPECTED_PLATFORM, expectedVersion: EXPECTED_VERSION },
+    ))
     await page.keyboard.press('Escape')
     await page.waitForTimeout(200)
     await page.click('#menu-help')
@@ -388,21 +412,36 @@ const { openApp, checker } = require('./harness.cjs')
         !!circle && getComputedStyle(circle).display !== 'none' &&
         !!dot && getComputedStyle(dot).display === 'none'
     }))
-    c.ok('侧栏收起后正文铺满（left 0，不再留侧栏空白）', await page.evaluate(() =>
-      getComputedStyle(document.querySelector('.typora-content')).left === '0px'),
-      await page.evaluate(() => getComputedStyle(document.querySelector('.typora-content')).left))
+    c.ok('侧栏收起后正文铺满（left 0，不再留侧栏空白）',
+      await page.evaluate(() => {
+        const el = document.querySelector('.typora-content')
+        return el ? getComputedStyle(el).left === '0px' : false
+      }),
+      await page.evaluate(() => {
+        const el = document.querySelector('.typora-content')
+        return el ? getComputedStyle(el).left : ''
+      }))
     c.ok('侧栏收起时正文卡片左右画布缝相等（左=右=--canvas-right-gap）', await page.evaluate(() => {
-      const cardR = document.querySelector('#write').getBoundingClientRect()
-      const footR = document.querySelector('#ty-footer').getBoundingClientRect()
+      const cardEl = document.querySelector('#write')
+      const footEl = document.querySelector('#ty-footer')
+      if (!cardEl || !footEl) return false
+      const cardR = cardEl.getBoundingClientRect()
+      const footR = footEl.getBoundingClientRect()
       const left = cardR.left
       const right = window.innerWidth - cardR.right
       return left > 0 && Math.abs(left - right) <= 0.6 && Math.abs(right - 10) <= 0.6 &&
         Math.abs(footR.left - left) <= 0.6 && Math.abs(window.innerWidth - footR.right - right) <= 0.6
     }))
     await app.menu('toggle-sidebar')
-    c.ok('侧栏展开后正文让出侧栏宽度', await page.evaluate(() =>
-      parseFloat(getComputedStyle(document.querySelector('.typora-content')).left) > 100),
-      await page.evaluate(() => getComputedStyle(document.querySelector('.typora-content')).left))
+    c.ok('侧栏展开后正文让出侧栏宽度',
+      await page.evaluate(() => {
+        const el = document.querySelector('.typora-content')
+        return el ? parseFloat(getComputedStyle(el).left) > 100 : false
+      }),
+      await page.evaluate(() => {
+        const el = document.querySelector('.typora-content')
+        return el ? getComputedStyle(el).left : ''
+      }))
     await page.evaluate(() => document.querySelector('#info-panel-tab-file')?.click())
     await page.waitForTimeout(300)
     c.ok('侧栏内容区铺到侧栏底部（不再为 footer 留 30px）', await page.evaluate(() => {
@@ -420,16 +459,12 @@ const { openApp, checker } = require('./harness.cjs')
     await app.menu('focus-mode')
     c.ok('「专注模式」→ 根类 on-focus-mode 且当前块带 md-focus', (await page.evaluate(() => document.getElementById('root').firstElementChild.className.includes('on-focus-mode'))) && (await app.has('.md-focus')))
     // 压暗要真的量得出来：许可拆除时这条规则漏搬过一次（AGENTS.md 6.5.20），只断言类名抓不到
-    c.ok('「专注模式」→ 非当前块压暗到 --blur-text-color、当前块不变', await page.evaluate(() => {
-      const probe = document.createElement('span')
-      probe.style.color = 'var(--blur-text-color)'
-      document.body.appendChild(probe)
-      const blur = getComputedStyle(probe).color
-      probe.remove()
+    const focusedBlur = await blurColor()
+    c.ok('「专注模式」→ 非当前块压暗到 --blur-text-color、当前块不变', await page.evaluate((blur) => {
       const dim = document.querySelector('#write .md-end-block:not(.md-focus):not(.md-focus-container)')
       const on = document.querySelector('#write .md-focus, #write .md-focus-container')
       return !!dim && !!on && getComputedStyle(dim).color === blur && getComputedStyle(on).color !== blur
-    }))
+    }, focusedBlur))
     // 角标：光标进 h4 才出现（AGENTS.md 6.5.21 —— 这条样式曾经「类打了、样式没写」）
     await page.click('#write h4')
     await page.waitForTimeout(150)
@@ -443,15 +478,10 @@ const { openApp, checker } = require('./harness.cjs')
       return !!h3 && /^(none|normal)$/.test(getComputedStyle(h3, '::before').content)
     }))
     await app.menu('focus-mode')
-    c.ok('关掉专注模式 → 正文色恢复', await page.evaluate(() => {
+    c.ok('关掉专注模式 → 正文色恢复', await page.evaluate((blur) => {
       const first = document.querySelector('#write .ProseMirror > *')
-      const probe = document.createElement('span')
-      probe.style.color = 'var(--blur-text-color)'
-      document.body.appendChild(probe)
-      const blur = getComputedStyle(probe).color
-      probe.remove()
       return !!first && getComputedStyle(first).color !== blur
-    }))
+    }, await blurColor()))
 
     // ④ 查找/替换
     await app.menu('find')
@@ -464,7 +494,7 @@ const { openApp, checker } = require('./harness.cjs')
     await page.waitForTimeout(300)
     await page.click('#search-panel-replaceall-btn')
     await page.waitForTimeout(600)
-    c.ok('「全部替换」生效', (await page.evaluate(() => document.querySelector('#write').textContent.includes('ZZ'))))
+    c.ok('「全部替换」生效', await page.evaluate(() => document.querySelector('#write')?.textContent?.includes('ZZ') ?? false))
     await page.keyboard.press('Escape')
     await page.waitForTimeout(200)
 
@@ -479,7 +509,11 @@ const { openApp, checker } = require('./harness.cjs')
       const input = document.querySelector('#search-panel-input')?.getBoundingClientRect()
       const btns = [...document.querySelectorAll('#md-searchpanel .searchpanel-search-option-btn')].filter((b) => b.getBoundingClientRect().width > 0).map((b) => b.getBoundingClientRect())
       const btn = document.querySelector('#tb-search')
-      const contentTop = parseFloat(getComputedStyle(document.querySelector('.typora-content')).top)
+      const contentEl = document.querySelector('.typora-content')
+      const contentTop = contentEl ? parseFloat(getComputedStyle(contentEl).top) : -1
+      const navEl = document.querySelector('#app-navbar')
+      const tabbarEl = document.querySelector('#app-tabbar')
+      const chromeH = (navEl?.getBoundingClientRect().height ?? 0) + (tabbarEl?.getBoundingClientRect().height ?? 0)
       const pcs = panel ? getComputedStyle(panel) : null
       const ccs = card ? getComputedStyle(card) : null
       return {
@@ -504,6 +538,7 @@ const { openApp, checker } = require('./harness.cjs')
         btnsInside: btns.length >= 6 && btns.every((r) => r.left >= (pr?.left ?? 0) && r.right <= (pr?.right ?? 0) && r.top >= (pr?.top ?? 0) && r.bottom <= (pr?.bottom ?? 0)),
         btnH: btns[0]?.height ?? 0,
         contentTop,
+        chromeH,
         noOverlap: btns.every((r, i) => i === 0 || r.left >= btns[i - 1].right),
       }
     })
@@ -514,14 +549,20 @@ const { openApp, checker } = require('./harness.cjs')
         Math.abs(searchUi.panelBottom - searchUi.cardTop) <= 1 && searchUi.cardRadiusTop === 0 &&
         searchUi.radiusTop >= 10 && searchUi.radiusBottom === 0 && searchUi.bg === searchUi.cardBg &&
         searchUi.inputH >= 28 && searchUi.btnH >= 26 && searchUi.btnsInside && searchUi.noOverlap &&
-        searchUi.contentTop === 76,
+        Math.abs(searchUi.contentTop - searchUi.chromeH) <= 1,
       JSON.stringify(searchUi),
     )
     await page.click('#tb-search')
     await page.waitForTimeout(250)
     c.ok(
       '再次点击搜索图标关闭查找面板，按钮取消高亮；正文卡片恢复上圆角',
-      await page.evaluate(() => !document.querySelector('#md-searchpanel') && document.querySelector('#tb-search')?.getAttribute('aria-pressed') === 'false' && !document.querySelector('#tb-search')?.classList.contains('on') && parseFloat(getComputedStyle(document.querySelector('#write')).borderTopLeftRadius) >= 10),
+      await page.evaluate(() => {
+        const writeEl = document.querySelector('#write')
+        return !document.querySelector('#md-searchpanel') &&
+          document.querySelector('#tb-search')?.getAttribute('aria-pressed') === 'false' &&
+          !document.querySelector('#tb-search')?.classList.contains('on') &&
+          !!writeEl && parseFloat(getComputedStyle(writeEl).borderTopLeftRadius) >= 10
+      }),
     )
     // ④b 多标签页：标题栏始终显示当前文档的标签胶囊；打开第二个文档变两个；切换；脏点；关闭脏标签要确认
     c.ok('单标签时标题栏显示 1 个标签胶囊（参考界面）', await page.evaluate(() =>
@@ -544,9 +585,7 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('脏标签带 ● 标记', tabTitles.some((t) => t.includes('●')), JSON.stringify(tabTitles))
     await page.click('.tab-item:not(.tab-new):first-child')
     await page.waitForTimeout(1000)
-    const switchTitle = await page.evaluate(() =>
-      (window.__calls.filter((c) => c[0] === 'plugin:window|set_title').map((c) => c[1]?.value ?? '').pop() ?? ''),
-    )
+    const switchTitle = await lastTitle()
     c.ok('点标签切换 → 标题换回第一个文档', switchTitle.includes('demo-'), switchTitle)
     // 关掉脏的那个（悬停才会露出 ✕）
     await page.hover('.tab-item:has-text("todo.md")')
@@ -584,10 +623,6 @@ const { openApp, checker } = require('./harness.cjs')
       window.__calls.some((c) => c[0] === 'clear_snapshot')))
 
     // ⑤c 脏标记：这一步把「文档一变就置脏」加了一路 O(1) 信号，两种边界都必须锁住
-    const lastTitle = async () =>
-      page.evaluate(() =>
-        (window.__calls.filter((c) => c[0] === 'plugin:window|set_title').map((c) => c[1]?.value ?? c[1]?.title ?? '').pop() ?? ''),
-      )
     await app.loadDemo()
     c.ok('刚打开的文档不脏（标题无 *）', !(await lastTitle()).includes('*'), await lastTitle())
     await page.click('#write p:has-text("普通段落")')
@@ -683,7 +718,7 @@ const { openApp, checker } = require('./harness.cjs')
       return { raw: el?.getAttribute('data-md-src') ?? null, src: el?.getAttribute('src') ?? null }
     })
     const copied = await page.evaluate(() => window.__calls.some((c) => c[0] === 'copy_image'))
-    c.ok('优先相对路径：插图直接引用、不复制到 assets/', img.raw === 'demo.md' && img.src === '/tmp/demo.md' && !copied, `raw=${img.raw} src=${img.src} copied=${copied}`)
+    c.ok('优先相对路径：插图直接引用、不复制到 assets/', img.raw === 'demo.md' && img.src === FIXTURES.demoFile && !copied, `raw=${img.raw} src=${img.src} copied=${copied}`)
 
     // 偏好设置「编辑器」分类：拼写检查 / 相对路径 / 行号 / 缩进控件
     await app.menu('preferences')
@@ -749,9 +784,6 @@ const { openApp, checker } = require('./harness.cjs')
       await app.menu('toggle-sidebar')
       await page.waitForTimeout(500)
     }
-    console.log('⑤h 前侧栏:', await page.evaluate(() => ({
-      sidebarChildren: [...(document.querySelector('#typora-sidebar')?.children ?? [])].map((c) => c.id || c.className).slice(0, 5),
-    })))
     await page.evaluate(() => document.querySelector('#info-panel-tab-file')?.click())
     await page.waitForTimeout(400)
     await app.menu('open-folder')
@@ -832,8 +864,11 @@ const { openApp, checker } = require('./harness.cjs')
       document.querySelectorAll('.file-tree-node').length >= 3 &&
       document.querySelector('#file-view-toggle')?.getAttribute('aria-pressed') === 'false',
     ))
+    const treeRoot = FIXTURES.root
+    const todoPath = `${treeRoot}/todo.md`
+    const movedTodo = `${FIXTURES.notes}/todo.md`
     await page.evaluate(() => (window.__calls.length = 0))
-    await page.dispatchEvent('.file-tree-node[data-path="/tmp/folder/todo.md"] .file-node-content', 'contextmenu')
+    await page.dispatchEvent(`.file-tree-node[data-path="${todoPath}"] .file-node-content`, 'contextmenu')
     await page.waitForTimeout(300)
     c.ok('右键 → 上下文菜单出现（重命名/删除）', await app.has('.context-menu'))
     await page.click('.context-menu a:has-text("重命名")')
@@ -843,31 +878,36 @@ const { openApp, checker } = require('./harness.cjs')
     await page.keyboard.type('renamed.md')
     await page.keyboard.press('Enter')
     await page.waitForTimeout(500)
-    const renamed = await page.evaluate(() =>
-      window.__calls.some((c) => c[0] === 'rename_path' && c[1]?.old === '/tmp/folder/todo.md' && c[1]?.new === '/tmp/folder/renamed.md'),
+    const renamed = await page.evaluate(
+      (todo) => window.__calls.some((c) => c[0] === 'rename_path' && c[1]?.old === todo && c[1]?.new === todo.replace(/[^/]+$/, 'renamed.md')),
+      todoPath,
     )
     c.ok('重命名提交 → rename_path(old, new)', renamed)
 
     await page.evaluate(() => (window.__calls.length = 0))
-    await page.dispatchEvent('.file-tree-node[data-path="/tmp/folder/todo.md"] .file-node-content', 'contextmenu')
+    await page.dispatchEvent(`.file-tree-node[data-path="${todoPath}"] .file-node-content`, 'contextmenu')
     await page.waitForTimeout(300)
     await page.click('.context-menu a:has-text("删除")')
     await page.waitForTimeout(300)
     c.ok('删除 → 确认弹窗（可从回收站恢复）', await page.evaluate(() => document.body.textContent?.includes('回收站') ?? false))
     await page.click('.modal-overlay button:has-text("删除")')
     await page.waitForTimeout(500)
-    c.ok('确认删除 → delete_path（回收站）', await page.evaluate(() =>
-      window.__calls.some((c) => c[0] === 'delete_path' && c[1]?.path === '/tmp/folder/todo.md')))
+    c.ok('确认删除 → delete_path（回收站）', await page.evaluate(
+      (todo) => window.__calls.some((c) => c[0] === 'delete_path' && c[1]?.path === todo),
+      todoPath,
+    ))
 
     // 拖拽移动：todo.md 拖进 notes 目录 → rename_path(移动)
     await page.evaluate(() => (window.__calls.length = 0))
     await page.dragAndDrop(
-      '.file-tree-node[data-path="/tmp/folder/todo.md"] .file-node-content',
-      '.file-tree-node[data-path="/tmp/folder/notes"] .file-node-content',
+      `.file-tree-node[data-path="${todoPath}"] .file-node-content`,
+      `.file-tree-node[data-path="${FIXTURES.notes}"] .file-node-content`,
     )
     await page.waitForTimeout(500)
-    c.ok('拖拽移动 → rename_path(移动进目录)', await page.evaluate(() =>
-      window.__calls.some((c) => c[0] === 'rename_path' && c[1]?.old === '/tmp/folder/todo.md' && c[1]?.new === '/tmp/folder/notes/todo.md')))
+    c.ok('拖拽移动 → rename_path(移动进目录)', await page.evaluate(
+      ({ todo, moved }) => window.__calls.some((c) => c[0] === 'rename_path' && c[1]?.old === todo && c[1]?.new === moved),
+      { todo: todoPath, moved: movedTodo },
+    ))
 
 
     // ⑤i Markdown 扩展语法开关（图表默认开——Typora 出厂即渲染图表；其余默认关）
@@ -891,6 +931,9 @@ const { openApp, checker } = require('./harness.cjs')
     await page.waitForSelector('#write .ProseMirror', { timeout: 5000 }).catch(() => {})
     await page.waitForTimeout(1000)
     c.ok('高亮开：==标记一下== → <mark>', await app.has('#write mark'))
+    // 语法开关变更会重挂编辑器；旧编辑器卸载序列化时会把字面 ~ 规范化为 \~（转义写法不再当语法），
+    // 所以重新载入原始 demo 文本再验证下标/上标/公式解析
+    await app.loadDemo()
     c.ok('下标开：H~2~O → <sub>', await app.has('#write sub'))
     c.ok('上标开：X^2^ → <sup>', await app.has('#write sup'))
     c.ok('内联公式开：$E=mc^2$ → KaTeX 渲染', await app.has('#write .math-inline .katex'))
@@ -1042,6 +1085,7 @@ const { openApp, checker } = require('./harness.cjs')
     //     所以不能靠 :focus-visible 区分，只能压掉 .ProseMirror 自己的 outline）
     const writeOutline = await page.evaluate(() => {
       const pm = document.querySelector('#write .ProseMirror')
+      if (!pm) return ''
       pm.focus()
       return getComputedStyle(pm).outlineStyle
     })
@@ -1070,7 +1114,7 @@ const { openApp, checker } = require('./harness.cjs')
         window.__calls.filter((c) => c[0] === 'write_file').map((c) => c[1].path).pop() ?? '')
       c.ok(
         '另存为失败后路径不被改坏，Ctrl+S 仍写回原文件',
-        saveErr.includes('失败') && savePath.startsWith('/tmp/demo-'),
+        saveErr.includes('失败') && savePath.startsWith(FIXTURES.demoPrefix),
         JSON.stringify({ saveErr, savePath }),
       )
     } finally {
@@ -1375,7 +1419,9 @@ const { openApp, checker } = require('./harness.cjs')
       const up = uiApp.page
       await uiApp.loadDemo()
       const dragStart = await up.evaluate(() => {
-        const r = document.querySelector('#typora-sidebar-resizer').getBoundingClientRect()
+        const el = document.querySelector('#typora-sidebar-resizer')
+        if (!el) return { x: -1, y: -1 }
+        const r = el.getBoundingClientRect()
         return { x: r.left + r.width / 2, y: 200 }
       })
       await up.mouse.move(dragStart.x, dragStart.y)
@@ -1385,6 +1431,7 @@ const { openApp, checker } = require('./harness.cjs')
       const duringResize = await up.evaluate(() => {
         const root = document.documentElement
         const sidebar = document.querySelector('#typora-sidebar')
+        if (!sidebar) return { resizing: false, transition: '', cssVar: '', sidebarW: 0, contentL: -1, footerL: -1, tabbarL: -1 }
         const content = document.querySelector('.typora-content')?.getBoundingClientRect()
         const footer = document.querySelector('#ty-footer')?.getBoundingClientRect()
         const tabbar = document.querySelector('#app-tabbar')?.getBoundingClientRect()
@@ -1400,12 +1447,16 @@ const { openApp, checker } = require('./harness.cjs')
       })
       await up.mouse.up()
       await up.waitForTimeout(150)
-      const afterResize = await up.evaluate(() => ({
-        resizing: document.documentElement.classList.contains('sidebar-resizing'),
-        stored: Number(localStorage.getItem('inkmark.sidebarWidth')),
-        sidebarW: Math.round(document.querySelector('#typora-sidebar').getBoundingClientRect().width),
-        contentL: Math.round(document.querySelector('.typora-content').getBoundingClientRect().left),
-      }))
+      const afterResize = await up.evaluate(() => {
+        const sidebar = document.querySelector('#typora-sidebar')
+        const content = document.querySelector('.typora-content')
+        return {
+          resizing: document.documentElement.classList.contains('sidebar-resizing'),
+          stored: Number(localStorage.getItem('inkmark.sidebarWidth')),
+          sidebarW: sidebar ? Math.round(sidebar.getBoundingClientRect().width) : 0,
+          contentL: content ? Math.round(content.getBoundingClientRect().left) : -1,
+        }
+      })
       c.ok(
         '拖宽侧栏：直接改 CSS 变量、正文/状态栏同步贴合、无宽度过渡且松手才持久化',
         duringResize.resizing && duringResize.transition === '0s' &&
@@ -1417,9 +1468,13 @@ const { openApp, checker } = require('./harness.cjs')
         JSON.stringify({ duringResize, afterResize }),
       )
       c.ok('侧栏 文件/大纲 tab 随侧栏宽度自适应（两等分）', await up.evaluate(() => {
-        const sb = document.querySelector('#typora-sidebar').getBoundingClientRect()
-        const f = document.querySelector('#info-panel-tab-file').getBoundingClientRect()
-        const o = document.querySelector('#info-panel-tab-outline').getBoundingClientRect()
+        const sbEl = document.querySelector('#typora-sidebar')
+        const fEl = document.querySelector('#info-panel-tab-file')
+        const oEl = document.querySelector('#info-panel-tab-outline')
+        if (!sbEl || !fEl || !oEl) return false
+        const sb = sbEl.getBoundingClientRect()
+        const f = fEl.getBoundingClientRect()
+        const o = oEl.getBoundingClientRect()
         const expect = (sb.width - 20 - 4) / 2
         return Math.abs(f.width - expect) <= 2 && Math.abs(o.width - expect) <= 2 && o.left >= f.right
       }))
@@ -1640,13 +1695,15 @@ const { openApp, checker } = require('./harness.cjs')
       // 光标在粗体里 → 显示 ** 标记
       await pp.evaluate(() => {
         const strong = document.querySelector('#write strong')
+        const pm = document.querySelector('#write .ProseMirror')
+        if (!strong?.firstChild || !pm) return
         const range = document.createRange()
         range.setStart(strong.firstChild, 1)
         range.collapse(true)
         const sel = getSelection()
         sel.removeAllRanges()
         sel.addRange(range)
-        document.querySelector('#write .ProseMirror').focus()
+        pm.focus()
       })
       await pp.waitForTimeout(250)
       c.ok(
@@ -1662,14 +1719,16 @@ const { openApp, checker } = require('./harness.cjs')
       )
       // 选中粗体 → 格式条出现且粗体按钮 active（先模拟一次编辑器内 pointerdown，重置全局收起标记）
       await pp.evaluate(() => {
-        document.querySelector('#write .ProseMirror')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+        const pm = document.querySelector('#write .ProseMirror')
         const strong = document.querySelector('#write strong')
+        if (!pm || !strong) return
+        pm.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
         const range = document.createRange()
         range.selectNodeContents(strong)
         const sel = getSelection()
         sel.removeAllRanges()
         sel.addRange(range)
-        document.querySelector('#write .ProseMirror').focus()
+        pm.focus()
       })
       await pp.waitForTimeout(250)
       const bubble = await pp.evaluate(() => {
@@ -1862,7 +1921,7 @@ const { openApp, checker } = require('./harness.cjs')
       await ip.waitForTimeout(200)
       await i18nApp.menu('about')
       const aboutEn = await ip.evaluate(() => document.querySelector('.pref-content, .about-panel')?.textContent ?? '')
-      c.ok('English 关于面板文案（关于 / 版本 / 标语）', (await i18nApp.text('.about-panel h1')) === 'About' && aboutEn.includes('Version 0.2.1'))
+      c.ok('English 关于面板文案（关于 / 版本 / 标语）', (await i18nApp.text('.about-panel h1')) === 'About' && aboutEn.includes(`Version ${EXPECTED_VERSION}`))
       await ip.keyboard.press('Escape')
       await ip.waitForTimeout(200)
       // 搜索/快速打开/更新弹窗等浮层也用当前语言
@@ -2252,7 +2311,7 @@ const { openApp, checker } = require('./harness.cjs')
     c.ok('探针自身无异常', false, String(e).slice(0, 300))
   } finally {
     const failed = c.done()
-    await app.close()
+    if (app) await app.close().catch(() => {})
     process.exit(failed ? 1 : 0)
   }
 })()

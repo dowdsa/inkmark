@@ -27,6 +27,11 @@ interface CompletionEntry {
 }
 
 function placePopup(el: HTMLElement, rect: { left: number; top: number; bottom: number }) {
+  // 编辑器重挂/隐藏时 coordsAtPos 可能给出 NaN，直接写 style 会触发浏览器报错
+  if (![rect.left, rect.top, rect.bottom].every(Number.isFinite)) {
+    el.hidden = true
+    return
+  }
   el.hidden = false
   const w = el.offsetWidth
   const h = el.offsetHeight
@@ -57,6 +62,11 @@ class CompletionPopup {
     this.hide()
     e.apply(view)
     view.focus()
+  }
+
+  reposition(rect: { left: number; top: number; bottom: number }) {
+    if (!this.visible) return
+    placePopup(this.el, rect)
   }
 
   render(view: EditorView, entries: CompletionEntry[], active: number, rect: { left: number; top: number; bottom: number }) {
@@ -131,21 +141,38 @@ function makeCompletionPlugin(opts: {
   return $prose(() => {
     const popup = new CompletionPopup(opts.className)
     let signature = ''
+    let renderedRect = ''
     let active = 0
+    let dismissed = false
+    const clearPopup = () => {
+      signature = ''
+      renderedRect = ''
+      popup.hide()
+    }
     const refresh = (view: EditorView) => {
+      if (dismissed || !view.hasFocus() || view.composing) {
+        clearPopup()
+        return
+      }
       const res = opts.find(view)
       if (!res || !res.entries.length) {
-        signature = ''
-        popup.hide()
+        clearPopup()
         return
       }
       const sig = `${res.from}:${res.to}:${res.query}:${res.entries.map((e) => e.id).join(',')}`
+      const rect = view.coordsAtPos(view.state.selection.from)
+      const rectSig = `${Math.round(rect.left)}:${Math.round(rect.top)}:${Math.round(rect.bottom)}`
       if (sig !== signature) {
         signature = sig
+        renderedRect = rectSig
         active = 0
+        popup.render(view, res.entries, active, rect)
+        return
       }
-      const rect = view.coordsAtPos(view.state.selection.from)
-      popup.render(view, res.entries, active, rect)
+      if (rectSig !== renderedRect) {
+        renderedRect = rectSig
+        popup.reposition(rect)
+      }
     }
     return new Plugin({
       key: new PluginKey(opts.key),
@@ -184,7 +211,13 @@ function makeCompletionPlugin(opts: {
         },
         handleDOMEvents: {
           blur() {
-            popup.hide()
+            dismissed = true
+            clearPopup()
+            return false
+          },
+          focus(view) {
+            dismissed = false
+            refresh(view)
             return false
           },
         },
@@ -208,6 +241,28 @@ function makeCompletionPlugin(opts: {
       },
     })
   })
+}
+
+const EMOJI_KEYS = Object.keys(EMOJI_SHORTCODES)
+const emojiQueryCache = new Map<string, string[]>()
+
+function emojiCandidates(query: string): string[] {
+  const cached = emojiQueryCache.get(query)
+  if (cached) return cached
+  const keys = EMOJI_KEYS.filter((k) => k.startsWith(query) || k.includes(query))
+    .sort(
+      (a, b) =>
+        Number(b.startsWith(query)) - Number(a.startsWith(query)) ||
+        a.length - b.length ||
+        a.localeCompare(b),
+    )
+    .slice(0, 8)
+  if (emojiQueryCache.size >= 64) {
+    const oldest = emojiQueryCache.keys().next().value
+    if (oldest !== undefined) emojiQueryCache.delete(oldest)
+  }
+  emojiQueryCache.set(query, keys)
+  return keys
 }
 
 const SLASH_ITEMS: { id: string; label: string; detail?: string; keys: string }[] = [
@@ -282,10 +337,7 @@ export function emojiAutocompletePlugin() {
       const m = /:([a-z0-9_+-]{1,30})$/i.exec(text)
       if (!m) return null
       const query = m[1].toLowerCase()
-      const keys = Object.keys(EMOJI_SHORTCODES)
-        .filter((k) => k.startsWith(query) || k.includes(query))
-        .sort((a, b) => Number(b.startsWith(query)) - Number(a.startsWith(query)) || a.length - b.length || a.localeCompare(b))
-        .slice(0, 8)
+      const keys = emojiCandidates(query)
       if (!keys.length) return null
       const from = $head.pos - (query.length + 1)
       return {
@@ -400,11 +452,11 @@ export function syntaxHintsPlugin() {
                   key: `hint-open-${markName}-${a}`,
                   ignoreSelection: true,
                 }),
-                Decoration.widget(b, () => hintEl(close), {
-                  side: 1,
-                  key: `hint-close-${markName}-${b}`,
-                  ignoreSelection: true,
-                }),
+                  Decoration.widget(b, () => hintEl(close), {
+                    side: 1,
+                    key: `hint-close-${markName}-${b}-${close}`,
+                    ignoreSelection: true,
+                  }),
               )
             }
             return decos.length ? DecorationSet.create(state.doc, decos) : null
@@ -422,13 +474,12 @@ const BUBBLE_BUTTONS: { mark: string; text: string; title: string }[] = [
   { mark: 'mark', text: '==', title: '高亮' },
 ]
 
-// 全局收起标记：点过编辑器外部/失焦/换文档后，新挂载的编辑器也不能凭程序性选区把格式条弹出来，
-// 必须等用户再次在编辑器内按下鼠标或键盘才恢复。
-let bubbleSuppressed = true
-
 /** 选中文字时显示格式条（固定在选区上方；点击不丢选区） */
 export function bubbleMenuPlugin() {
   return $prose(() => {
+    // 每个编辑器实例独立维护收起标记：分栏时一个编辑器失焦/点外部不能影响另一个的格式条；
+    // 新挂载的编辑器初始收起，必须等用户再次在本编辑器内按下鼠标或键盘才恢复。
+    let bubbleSuppressed = true
     let panel: HTMLDivElement | null = null
     let currentView: EditorView | null = null
     let buttons: HTMLButtonElement[] = []
@@ -488,7 +539,11 @@ export function bubbleMenuPlugin() {
       }
       const a = view.coordsAtPos(sel.from)
       const b = view.coordsAtPos(sel.to)
-      el.style.left = `${(a.left + (b.left ?? a.left)) / 2}px`
+      if (![a.left, a.top, a.bottom, b.left, b.top, b.bottom].every(Number.isFinite)) {
+        el.hidden = true
+        return
+      }
+      el.style.left = `${(a.left + b.left) / 2}px`
       el.style.top = `${Math.min(a.top, b.top) - 42}px`
       el.hidden = false
       const w = el.offsetWidth
@@ -584,22 +639,39 @@ export function copyMarkdownPlugin(
               if (!temp) return false
               try {
                 const out = serializer(temp)
-                const apply = (md: string) => {
+                const serializedHtml = () => {
                   const { dom } = view.serializeForClipboard(slice)
                   const box = document.createElement('div')
                   box.appendChild(dom)
+                  return box.innerHTML
+                }
+                const apply = (md: string) => {
                   event.clipboardData?.setData('text/plain', md)
-                  event.clipboardData?.setData('text/html', box.innerHTML)
+                  event.clipboardData?.setData('text/html', serializedHtml())
                   event.preventDefault()
                 }
                 if (typeof out === 'string') {
                   apply(out)
                   return true
                 }
-                // serializer 返回 Promise 时仍先阻止默认复制，解析完成后用 Clipboard API 写纯文本
-                event.preventDefault()
-                void out.then((md) => navigator.clipboard?.writeText(md).catch(() => {})).catch(() => {})
-                return true
+                // serializer 返回 Promise 时不取消默认复制（先保住系统默认的富文本复制，
+                // Clipboard API 不可用/失败时用户仍有内容）；解析完成后尽量同时写入 Markdown 纯文本与 HTML
+                const html = serializedHtml()
+                void Promise.resolve(out)
+                  .then((md) => {
+                    const clipboard = navigator.clipboard
+                    if (!clipboard) return
+                    if (typeof ClipboardItem !== 'undefined' && typeof clipboard.write === 'function') {
+                      const item = new ClipboardItem({
+                        'text/plain': new Blob([md], { type: 'text/plain' }),
+                        'text/html': new Blob([html], { type: 'text/html' }),
+                      })
+                      return clipboard.write([item]).catch(() => clipboard.writeText(md).catch(() => {}))
+                    }
+                    return clipboard.writeText(md).catch(() => {})
+                  })
+                  .catch(() => {})
+                return false
               } catch {
                 return false
               }

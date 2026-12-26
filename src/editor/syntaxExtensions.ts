@@ -7,7 +7,9 @@
 import { $inputRule, $markSchema, $nodeSchema, $prose, $remark, $view } from '@milkdown/kit/utils'
 import { markRule } from '@milkdown/kit/prose'
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
-import type { Node as PMNode } from '@milkdown/kit/prose/model'
+import type { Mark, MarkType, Node as PMNode, NodeType } from '@milkdown/kit/prose/model'
+import type { MarkdownNode, ParserState, SerializerState } from '@milkdown/kit/transformer'
+import type { SequenceDiagramModule } from '@rokt33r/js-sequence-diagrams'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import { NodeSelection } from '@milkdown/kit/prose/state'
 // 重库（mermaid ~1MB、katex、flowchart.js）全部改成按需动态 import：编辑器 chunk 本身已经拆出首屏，
@@ -21,16 +23,13 @@ import { t } from '../i18n.ts'
 
 export type { SyntaxSwitches }
 
-/** 下标/上标 transformer 需要的 mdast 节点形状（由 syntaxRemark 导出） */
-type MdastNode = { type: string; value?: string; children?: MdastNode[] }
-
 /** 按开关组装的 remark 插件（真正的实现在 syntaxRemark.ts，那边能被单测直接跑）。
     同时无条件补全图片缺失的 title：Milkdown imageSchema 只接受 string，remark 的 null 会让整张图丢失。 */
 export function remarkSyntax(switches: SyntaxSwitches) {
   return $remark('inkmarkSyntax', () => {
-    const [register] = syntaxRemarkPlugins(switches)
+    const [register, transformFactory] = syntaxRemarkPlugins(switches)
     // 解析后：补图片缺失 title + 下标/上标 + 表情短代码（都在 syntaxTransformer 里，按开关走）
-    const transform = syntaxRemarkPlugins(switches)[1]()
+    const transform = transformFactory()
     return function (this: ThisParameterType<typeof register>) {
       register.call(this)
       return transform
@@ -45,15 +44,15 @@ export const highlightSchema = $markSchema('mark', () => ({
   toDOM: () => ['mark', 0] as const,
   parseMarkdown: {
     match: (node: { type: string }) => node.type === 'mark',
-    runner: (state: any, node: MdastNode, markType: any) => {
+    runner: (state: ParserState, node: MarkdownNode, markType: MarkType) => {
       state.openMark(markType)
       state.next(node.children)
       state.closeMark(markType)
     },
   },
   toMarkdown: {
-    match: (mark: any) => mark.type.name === 'mark',
-    runner: (state: any, mark: any) => {
+    match: (mark: Mark) => mark.type.name === 'mark',
+    runner: (state: SerializerState, mark: Mark) => {
       state.withMark(mark, 'mark')
     },
   },
@@ -66,15 +65,15 @@ export const subscriptSchema = $markSchema('subscript', () => ({
   toDOM: () => ['sub', 0] as const,
   parseMarkdown: {
     match: (node: { type: string }) => node.type === 'subscript',
-    runner: (state: any, node: MdastNode, markType: any) => {
+    runner: (state: ParserState, node: MarkdownNode, markType: MarkType) => {
       state.openMark(markType)
       state.next(node.children)
       state.closeMark(markType)
     },
   },
   toMarkdown: {
-    match: (mark: any) => mark.type.name === 'subscript',
-    runner: (state: any, mark: any) => {
+    match: (mark: Mark) => mark.type.name === 'subscript',
+    runner: (state: SerializerState, mark: Mark) => {
       state.withMark(mark, 'subscript')
     },
   },
@@ -87,15 +86,15 @@ export const superscriptSchema = $markSchema('superscript', () => ({
   toDOM: () => ['sup', 0] as const,
   parseMarkdown: {
     match: (node: { type: string }) => node.type === 'superscript',
-    runner: (state: any, node: MdastNode, markType: any) => {
+    runner: (state: ParserState, node: MarkdownNode, markType: MarkType) => {
       state.openMark(markType)
       state.next(node.children)
       state.closeMark(markType)
     },
   },
   toMarkdown: {
-    match: (mark: any) => mark.type.name === 'superscript',
-    runner: (state: any, mark: any) => {
+    match: (mark: Mark) => mark.type.name === 'superscript',
+    runner: (state: SerializerState, mark: Mark) => {
       state.withMark(mark, 'superscript')
     },
   },
@@ -122,17 +121,20 @@ export const mathInlineSchema = $nodeSchema('math_inline', () => ({
   selectable: true,
   attrs: { value: { default: '' } },
   parseDOM: [],
-  toDOM: (node: any) => ['span', { class: 'math-inline', 'data-value': node.attrs.value }],
+  toDOM: (node: PMNode) => [
+    'span',
+    { class: 'math-inline', 'data-value': String(node.attrs.value ?? '') },
+  ],
   parseMarkdown: {
     match: (node: { type: string }) => node.type === 'inlineMath',
-    runner: (state: any, node: MdastNode, type: any) => {
-      state.addNode(type, { value: node.value ?? '' })
+    runner: (state: ParserState, node: MarkdownNode, type: NodeType) => {
+      state.addNode(type, { value: String(node.value ?? '') })
     },
   },
   toMarkdown: {
-    match: (node: any) => node.type.name === 'math_inline',
-    runner: (state: any, node: any) => {
-      state.addNode('inlineMath', undefined, undefined, { value: node.attrs.value })
+    match: (node: PMNode) => node.type.name === 'math_inline',
+    runner: (state: SerializerState, node: PMNode) => {
+      state.addNode('inlineMath', undefined, undefined, { value: String(node.attrs.value ?? '') })
     },
   },
 }))
@@ -144,17 +146,20 @@ export const mathBlockSchema = $nodeSchema('math_block', () => ({
   selectable: true,
   attrs: { value: { default: '' } },
   parseDOM: [],
-  toDOM: (node: any) => ['div', { class: 'math-block', 'data-value': node.attrs.value }],
+  toDOM: (node: PMNode) => [
+    'div',
+    { class: 'math-block', 'data-value': String(node.attrs.value ?? '') },
+  ],
   parseMarkdown: {
     match: (node: { type: string }) => node.type === 'math',
-    runner: (state: any, node: MdastNode, type: any) => {
-      state.addNode(type, { value: node.value ?? '' })
+    runner: (state: ParserState, node: MarkdownNode, type: NodeType) => {
+      state.addNode(type, { value: String(node.value ?? '') })
     },
   },
   toMarkdown: {
-    match: (node: any) => node.type.name === 'math_block',
-    runner: (state: any, node: any) => {
-      state.addNode('math', undefined, undefined, { value: node.attrs.value })
+    match: (node: PMNode) => node.type.name === 'math_block',
+    runner: (state: SerializerState, node: PMNode) => {
+      state.addNode('math', undefined, undefined, { value: String(node.attrs.value ?? '') })
     },
   },
 }))
@@ -165,23 +170,32 @@ export const metaBlockSchema = $nodeSchema('meta_block', () => ({
   atom: true,
   selectable: true,
   attrs: { value: { default: '' } },
-  parseDOM: [{ tag: 'pre.md-meta-block' }],
-  toDOM: () => ['pre', { class: 'md-meta-block' }],
+  parseDOM: [
+    {
+      tag: 'pre.md-meta-block',
+      getAttrs: (dom: HTMLElement) => ({ value: dom.textContent ?? '' }),
+    },
+  ],
+  toDOM: (node: { attrs: { value?: unknown } }) => [
+    'pre',
+    { class: 'md-meta-block' },
+    String(node.attrs.value ?? ''),
+  ],
   parseMarkdown: {
     match: (node: { type: string }) => node.type === 'yaml',
-    runner: (state: any, node: MdastNode, type: any) => {
-      state.addNode(type, { value: node.value ?? '' })
+    runner: (state: ParserState, node: MarkdownNode, type: NodeType) => {
+      state.addNode(type, { value: String(node.value ?? '') })
     },
   },
   toMarkdown: {
-    match: (node: any) => node.type.name === 'meta_block',
-    runner: (state: any, node: any) => {
-      state.addNode('yaml', undefined, undefined, { value: node.attrs.value })
+    match: (node: PMNode) => node.type.name === 'meta_block',
+    runner: (state: SerializerState, node: PMNode) => {
+      state.addNode('yaml', undefined, undefined, { value: String(node.attrs.value ?? '') })
     },
   },
 }))
 
-export const metaBlockView = $view(metaBlockSchema.node, () => (initialNode: any) => {
+export const metaBlockView = $view(metaBlockSchema.node, () => (initialNode: PMNode) => {
   let node = initialNode
   const dom = document.createElement('pre')
   dom.className = 'md-meta-block'
@@ -192,7 +206,7 @@ export const metaBlockView = $view(metaBlockSchema.node, () => (initialNode: any
   sync()
   return {
     dom,
-    update(next: any) {
+    update(next: PMNode) {
       if (next.type.name !== node.type.name) return false
       if (next.attrs.value !== node.attrs.value) {
         node = next
@@ -208,7 +222,12 @@ type KatexModule = { render: (value: string, el: HTMLElement, opts: Record<strin
 let katexPromise: Promise<KatexModule> | null = null
 function loadKatex(): Promise<KatexModule> {
   if (!katexPromise) {
-    katexPromise = import('katex').then((m) => ((m as { default?: unknown }).default ?? m) as KatexModule)
+    katexPromise = import('katex')
+      .then((m) => ((m as { default?: unknown }).default ?? m) as KatexModule)
+      .catch((err) => {
+        katexPromise = null
+        throw err
+      })
   }
   return katexPromise
 }
@@ -216,29 +235,40 @@ function loadKatex(): Promise<KatexModule> {
 /** KaTeX 渲染的 node view（渲染失败就显示源码，不炸编辑器）。
     katex 模块异步加载：加载期间先显示原始 TeX，到了再渲染；重渲只保留最后一次的值 */
 function katexView(displayMode: boolean) {
-  return (initialNode: any) => {
+  return (initialNode: PMNode) => {
     let node = initialNode
     let disposed = false
     const dom = document.createElement(displayMode ? 'div' : 'span')
     dom.className = displayMode ? 'math-block' : 'math-inline'
+    const markError = (err: unknown) => {
+      dom.classList.add('math-error')
+      dom.title = t('公式渲染失败：{message}', { message: String(err).slice(0, 120) })
+    }
     const render = () => {
       const value = String(node.attrs.value ?? '')
+      dom.classList.remove('math-error')
+      dom.removeAttribute('title')
       dom.textContent = value
       void loadKatex()
         .then((katex) => {
           if (disposed || String(node.attrs.value ?? '') !== value) return
           try {
             katex.render(value, dom, { throwOnError: false, displayMode })
-          } catch {
+          } catch (err) {
             dom.textContent = value
+            markError(err)
           }
         })
-        .catch(() => {})
+        .catch((err: unknown) => {
+          if (disposed) return
+          dom.textContent = value
+          markError(err)
+        })
     }
     render()
     return {
       dom,
-      update(next: any) {
+      update(next: PMNode) {
         if (next.type.name !== node.type.name) return false
         if (next.attrs.value !== node.attrs.value) {
           node = next
@@ -272,28 +302,158 @@ let mermaidPromise: Promise<MermaidModule> | null = null
 /** mermaid 按需加载（文档里有 ```mermaid 围栏才拉它）并初始化一次 */
 function loadMermaid(): Promise<MermaidModule> {
   if (!mermaidPromise) {
-    mermaidPromise = import('mermaid').then((m) => {
-      const mod = ((m as { default?: unknown }).default ?? m) as MermaidModule
-      if (!mermaidReady) {
-        mermaidReady = true
-        // Typora 的 diagram/css/mermaid.css 定义的四个变量：default 主题（经典紫节点）、
-        // 流程图曲线 linear、序列图 simple
-        mod.initialize({
-          startOnLoad: false,
-          theme: 'default',
-          flowchart: { curve: 'linear' },
-        })
-      }
-      return mod
-    })
+    mermaidPromise = import('mermaid')
+      .then((m) => {
+        const mod = ((m as { default?: unknown }).default ?? m) as MermaidModule
+        if (!mermaidReady) {
+          // Typora 的 diagram/css/mermaid.css 定义的四个变量：default 主题（经典紫节点）、
+          // 流程图曲线 linear、序列图 simple
+          mod.initialize({
+            startOnLoad: false,
+            theme: 'default',
+            flowchart: { curve: 'linear' },
+            securityLevel: 'strict',
+          })
+          mermaidReady = true
+        }
+        return mod
+      })
+      .catch((err) => {
+        mermaidPromise = null
+        throw err
+      })
   }
   return mermaidPromise
 }
 
 function simpleHash(s: string): string {
-  let h = 0
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0
-  return h.toString(36)
+  let h1 = 0x811c9dc5
+  let h2 = 0x9e3779b9
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 0x01000193)
+    h2 = Math.imul(h2 ^ c, 0x85ebca6b)
+  }
+  return `${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`
+}
+
+/** 图表 SVG 里危险的标签（会执行脚本/加载外部文档/全局改样式或改属性） */
+const BLOCKED_DIAGRAM_TAGS: Record<string, true> = {
+  script: true,
+  style: true,
+  iframe: true,
+  object: true,
+  embed: true,
+  link: true,
+  meta: true,
+  base: true,
+  form: true,
+  input: true,
+  textarea: true,
+  select: true,
+  option: true,
+  button: true,
+  audio: true,
+  video: true,
+  source: true,
+  track: true,
+  canvas: true,
+  template: true,
+  animate: true,
+  animatemotion: true,
+  animatetransform: true,
+  set: true,
+}
+/** foreignObject 里 mermaid 的 HTML 标签只保留排版用的安全子集 */
+const SAFE_FOREIGN_HTML_TAGS: Record<string, true> = {
+  div: true,
+  span: true,
+  p: true,
+  br: true,
+  strong: true,
+  em: true,
+  b: true,
+  i: true,
+  u: true,
+  s: true,
+  code: true,
+  pre: true,
+  sub: true,
+  sup: true,
+  small: true,
+}
+const SAFE_DATA_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|bmp);base64,[a-z0-9+/=]+$/i
+
+function isSafeDiagramUrl(el: Element, value: string): boolean {
+  // 去掉控制字符/空白后再判协议，防 `java\nscript:` 之类绕过
+  const normalized = value.replace(/[\u0000-\u0020]/g, '').toLowerCase()
+  if (normalized.startsWith('#')) return true
+  const tag = el.localName.toLowerCase()
+  if ((tag === 'use' || tag === 'feimage') && !normalized.startsWith('#')) return false
+  if (normalized.startsWith('http://') || normalized.startsWith('https://')) return true
+  if (SAFE_DATA_IMAGE.test(normalized)) return true
+  return false
+}
+
+function sanitizeDiagramAttributes(el: Element): void {
+  for (const attr of Array.from(el.attributes)) {
+    const name = attr.name.toLowerCase()
+    const value = attr.value
+    if (name.startsWith('on') || name === 'srcdoc') {
+      el.removeAttribute(attr.name)
+      continue
+    }
+    if (name === 'style') {
+      // 去掉表达式/脚本协议与指向外部的 CSS url()；内部 url(#渐变) 保留
+      if (
+        /expression\s*\(|javascript:|vbscript:/i.test(value) ||
+        /url\s*\(\s*['"]?(?!#)/i.test(value)
+      ) {
+        el.removeAttribute(attr.name)
+      }
+      continue
+    }
+    if (
+      name === 'href' ||
+      name === 'xlink:href' ||
+      name === 'src' ||
+      name === 'action' ||
+      name === 'formaction'
+    ) {
+      if (!isSafeDiagramUrl(el, value)) el.removeAttribute(attr.name)
+    }
+  }
+}
+
+function sanitizeForeignHtml(el: Element): void {
+  if (!SAFE_FOREIGN_HTML_TAGS[el.localName.toLowerCase()]) {
+    el.remove()
+    return
+  }
+  sanitizeDiagramAttributes(el)
+  for (const child of Array.from(el.children)) sanitizeForeignHtml(child)
+}
+
+function sanitizeDiagramElement(el: Element): void {
+  const name = el.localName.toLowerCase()
+  if (BLOCKED_DIAGRAM_TAGS[name]) {
+    el.remove()
+    return
+  }
+  sanitizeDiagramAttributes(el)
+  if (name === 'foreignobject') {
+    // foreignObject 保留（mermaid 的 HTML 标签需要它），但只允许白名单里的安全 HTML 子集
+    for (const child of Array.from(el.children)) sanitizeForeignHtml(child)
+    return
+  }
+  for (const child of Array.from(el.children)) sanitizeDiagramElement(child)
+}
+
+/** 对图表 SVG 做白名单/危险属性清洗：实时预览与导出 HTML 都要过这里 */
+function sanitizeDiagramSvg(root: Element): Element {
+  if (root.localName.toLowerCase() !== 'svg') return root
+  sanitizeDiagramElement(root)
+  return root
 }
 
 /**
@@ -301,7 +461,7 @@ function simpleHash(s: string): string {
  * 不能只用 image/svg+xml：mermaid 的 htmlLabels（标签里有 `<br>` 时走这条路）输出的是
  * **HTML 写法**，`<br>` 不闭合，严格 XML 解析会报 "Opening and ending tag mismatch: br"，
  * 于是所有带换行标签的图都退化成源码。所以 XML 失败就按 HTML 再解析一次。
- * DOMParser 本身不执行脚本，但摘掉 `<script>` 再入文档，免得把字符串当 HTML 解析时留下隐患。
+ * DOMParser 本身不执行脚本，但解析后仍要清洗掉脚本/事件处理器/危险 URL 等再入文档。
  */
 function parseDiagramSvg(svg: string): Element | null {
   const xml = new DOMParser().parseFromString(svg, 'image/svg+xml')
@@ -310,8 +470,7 @@ function parseDiagramSvg(svg: string): Element | null {
       ? xml.documentElement
       : new DOMParser().parseFromString(svg, 'text/html').querySelector('svg')
   if (!el) return null
-  for (const script of el.querySelectorAll('script')) script.remove()
-  return el
+  return sanitizeDiagramSvg(el)
 }
 
 /** ```mermaid → 渲染成 <svg> 元素（解析不出 SVG 返回 null，真报错则 throw）。
@@ -330,17 +489,22 @@ export async function renderMermaidSvg(code: string): Promise<Element | null> {
   }
 }
 
-function mermaidDeco(nodeStart: number, after: number, code: string): Decoration {
+function mermaidDeco(after: number, code: string): Decoration {
   return Decoration.widget(
     after,
-    (view) => {
+    (view, getPos) => {
       const div = document.createElement('div')
       div.className = 'mermaid-diagram'
       // Typora 行为：点图进入代码编辑（选中该代码块，编辑器会显示出来）
+      // 位置在点击时从当前 widget 位置反推，别用创建 widget 时捕获的旧坐标
       div.addEventListener('mousedown', (e) => {
         e.preventDefault()
         try {
-          if (!view.state.doc.nodeAt(nodeStart)) return
+          const at = getPos()
+          if (at === undefined) return
+          const node = view.state.doc.resolve(at).nodeBefore
+          if (!node || node.type.name !== 'code_block') return
+          const nodeStart = at - node.nodeSize
           view.dispatch(
             view.state.tr
               .setSelection(NodeSelection.create(view.state.doc, nodeStart))
@@ -376,7 +540,7 @@ function mermaidDeco(nodeStart: number, after: number, code: string): Decoration
         })
       return div
     },
-    { key: `mermaid-${simpleHash(code)}`, side: 1 },
+    { key: `mermaid-${simpleHash(code)}`, side: -1 },
   )
 }
 
@@ -386,27 +550,31 @@ function mermaidDeco(nodeStart: number, after: number, code: string): Decoration
 /** ```flow / ```sequence → 渲染成 <svg> 元素（失败返回 null）。实时预览与导出共用 */
 type FenceDiagramLib = { parse: (s: string) => { drawSVG: (el: HTMLElement) => void } }
 
-let sequenceLibReady: Promise<FenceDiagramLib> | null = null
+let sequenceLibReady: Promise<SequenceDiagramModule> | null = null
 
 /**
  * js-sequence-diagrams 的 dist 是老式 bundle：**用全局 `_` 和 `Raphael`**（包声明了依赖却没 require）。
  * 所以必须先把全局装好、再动态 import —— 静态 import 会被提升到模块顶部求值，那时全局还没设 ✗
  * （踩过：直接静态 import 会报 `_ is not defined`，并且因为模块图报错，整个编辑器都挂不上）
  */
-function loadSequenceLib(): Promise<FenceDiagramLib> {
+function loadSequenceLib(): Promise<SequenceDiagramModule> {
   if (!sequenceLibReady) {
     sequenceLibReady = (async () => {
       const underscore = (await import('underscore')) as { default?: unknown }
       const raphael = (await import('raphael')) as { default?: unknown }
-      // SAFETY: 需要把 underscore/raphael 挂到全局给老式 UMD bundle 用
+      // SAFETY: 该 UMD bundle 在 parse/drawSVG 时直接引用全局 `_` / `Raphael`，
+      // 无法在 import 后还原；仅在全局未占用时挂载，尽量不覆盖其他库的同名变量
       const g = globalThis as unknown as Record<string, unknown>
-      g._ = underscore.default ?? underscore
-      g.Raphael = raphael.default ?? raphael
+      if (g._ === undefined) g._ = underscore.default ?? underscore
+      if (g.Raphael === undefined) g.Raphael = raphael.default ?? raphael
       const mod = (await import('@rokt33r/js-sequence-diagrams')) as { default?: unknown }
-      // SAFETY: 该 bundle 在老式 CJS 分支里 `module.exports = Diagram`，
-      // 经 Vite 的 CJS 互操作后默认导出就是 Diagram 对象（只有 parse 这个方法我们要用）
-      return (mod.default ?? mod) as FenceDiagramLib
-    })()
+      // 该 bundle 在老式 CJS 分支里 `module.exports = Diagram`，
+      // 经 Vite 的 CJS 互操作后默认导出就是 Diagram 对象
+      return (mod.default ?? mod) as SequenceDiagramModule
+    })().catch((err) => {
+      sequenceLibReady = null
+      throw err
+    })
   }
   return sequenceLibReady
 }
@@ -415,9 +583,12 @@ let flowchartLibPromise: Promise<FenceDiagramLib> | null = null
 /** flowchart.js 按需加载（文档里有 ```flow 围栏才拉） */
 function loadFlowchartLib(): Promise<FenceDiagramLib> {
   if (!flowchartLibPromise) {
-    flowchartLibPromise = import('flowchart.js').then(
-      (m) => ((m as { default?: unknown }).default ?? m) as FenceDiagramLib,
-    )
+    flowchartLibPromise = import('flowchart.js')
+      .then((m) => ((m as { default?: unknown }).default ?? m) as FenceDiagramLib)
+      .catch((err) => {
+        flowchartLibPromise = null
+        throw err
+      })
   }
   return flowchartLibPromise
 }
@@ -426,10 +597,12 @@ function loadFlowchartLib(): Promise<FenceDiagramLib> {
 export async function renderFenceSvg(lang: string, code: string): Promise<Element | null> {
   const host = document.createElement('div')
   // flowchart.js 的 API 是 flowchart.parse(code).drawSVG(el)（不是 new Chart）
-  const lib = lang === 'flow' ? await loadFlowchartLib() : await loadSequenceLib()
+  const lib: FenceDiagramLib =
+    lang === 'flow' ? await loadFlowchartLib() : await loadSequenceLib()
   lib.parse(code).drawSVG(host)
-  // drawSVG 的输出里可能有 <script>（raphael 的旧用法），只取 svg
-  return host.querySelector('svg')
+  // drawSVG 的输出里可能有 <script>（raphael 的旧用法），只取 svg 并走同一套净化
+  const svg = host.querySelector('svg')
+  return svg ? sanitizeDiagramSvg(svg) : null
 }
 
 function fenceDiagramDeco(pos: number, code: string, lang: string): Decoration {
@@ -449,7 +622,7 @@ function fenceDiagramDeco(pos: number, code: string, lang: string): Decoration {
         })
       return div
     },
-    { key: `diagram-${lang}-${simpleHash(code)}`, side: 1 },
+    { key: `diagram-${lang}-${simpleHash(code)}`, side: -1 },
   )
 }
 
@@ -460,7 +633,7 @@ function scanMermaid(doc: PMNode): DecorationSet {
     const lang = String(node.attrs.language ?? '')
     const after = pos + node.nodeSize
     if (lang === 'mermaid') {
-      decos.push(mermaidDeco(pos, after, node.textContent))
+      decos.push(mermaidDeco(after, node.textContent))
       return false
     }
     if (lang === 'flow' || lang === 'sequence') {
@@ -502,7 +675,9 @@ export const mermaidPlugin = $prose(
             const stale = decos.find(from, to)
             if (stale.length) decos = decos.remove(stale)
             const add: Decoration[] = []
-            newState.doc.nodesBetween(from, to, (node, pos) => {
+            // 边界插入（from === to 且正好在块尾）时 nodesBetween 不会下钻到结束于 from 的块，
+            // 往左多扫一位；widget 用 side: -1 才不会随文档插入漂到下一段
+            newState.doc.nodesBetween(Math.max(0, from - 1), to, (node, pos) => {
               if (node.type.name === 'code_block') {
                 const lang = String(node.attrs.language ?? '')
                 if (lang === 'mermaid' || lang === 'flow' || lang === 'sequence') {
@@ -511,7 +686,7 @@ export const mermaidPlugin = $prose(
                   if (olds.length) decos = decos.remove(olds)
                   add.push(
                     lang === 'mermaid'
-                      ? mermaidDeco(pos, pos + node.nodeSize, node.textContent)
+                      ? mermaidDeco(pos + node.nodeSize, node.textContent)
                       : fenceDiagramDeco(pos + node.nodeSize, node.textContent, lang),
                   )
                 }

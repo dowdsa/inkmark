@@ -130,17 +130,23 @@ func (s *MySQLStore) FindAdmin(ctx context.Context, username string) (AdminUser,
 }
 
 func (s *MySQLStore) UpsertAdmin(ctx context.Context, username, passwordHash string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE admin_users SET password_hash = ? WHERE username = ?`, passwordHash, username)
-	if err != nil {
-		return err
-	}
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected > 0 {
-		return nil
-	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO admin_users (username, password_hash) VALUES (?, ?)`, username, passwordHash)
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO admin_users (username, password_hash) VALUES (?, ?)
+		 ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash)`,
+		username, passwordHash)
 	return err
+}
+
+func (s *MySQLStore) CountAdminsExcept(ctx context.Context, username string) (int, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM admin_users WHERE username <> ?`, username).Scan(&count)
+	return count, err
+}
+
+func (s *MySQLStore) DeleteAdminsExcept(ctx context.Context, username string) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM admin_users WHERE username <> ?`, username)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }

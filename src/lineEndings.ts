@@ -10,5 +10,6 @@ export function normalizeLineEndings(text: string): string {
 }
 
 export function applyLineEnding(text: string, ending: LineEnding): string {
-  return ending === 'crlf' ? text.replace(/\n/g, '\r\n') : text
+  const lf = normalizeLineEndings(text)
+  return ending === 'crlf' ? lf.replace(/\n/g, '\r\n') : lf
 }

@@ -223,7 +223,6 @@
 .outline-content {
   padding: 2px 6px 8px;
   overflow-x: hidden;
-  overflow-y: auto;
   max-width: 100%;
 }
 
@@ -375,12 +374,12 @@
   color: var(--control-text-color);
 }
 
-.dropdown-menu table {
+#footer-word-count-info table {
   width: 100%;
   border: none;
 }
 
-.dropdown-menu td {
+#footer-word-count-info td {
   border: none;
   padding: 3px 14px;
 }
@@ -443,7 +442,7 @@
 #outline-btn .outline-dot {
   display: none;
 }
-#outline-btn:hover .outline-dot {
+#outline-btn:not(.sidebar-open):hover .outline-dot {
   display: inline;
 }
 #outline-btn.sidebar-open .outline-circle {
@@ -458,7 +457,13 @@
   display: inline-flex;
   align-items: center;
   min-width: 0;
-  max-width: max(0px, min(520px, calc(100vw - 226px)));
+  max-width: max(
+    0px,
+    min(
+      var(--footer-folder-max-width, 520px),
+      calc(100vw - var(--footer-right-reserve, 226px))
+    )
+  );
   box-sizing: border-box;
   height: 30px;
   margin-left: 0;
@@ -469,15 +474,35 @@
 }
 
 .sidebar-open #footer-folder-location {
-  max-width: max(0px, min(520px, calc(100vw - var(--sidebar-width, 248px) - 226px)));
+  max-width: max(
+    0px,
+    min(
+      var(--footer-folder-max-width, 520px),
+      calc(100vw - var(--sidebar-width, 248px) - var(--footer-right-reserve, 226px))
+    )
+  );
 }
 
 .typora-sourceview-on #footer-folder-location {
-  max-width: max(0px, min(520px, calc(100vw - 331px)));
+  max-width: max(
+    0px,
+    min(
+      var(--footer-folder-max-width, 520px),
+      calc(100vw - var(--footer-right-reserve-source, 331px))
+    )
+  );
 }
 
 .sidebar-open.typora-sourceview-on #footer-folder-location {
-  max-width: max(0px, min(520px, calc(100vw - var(--sidebar-width, 248px) - 331px)));
+  max-width: max(
+    0px,
+    min(
+      var(--footer-folder-max-width, 520px),
+      calc(
+        100vw - var(--sidebar-width, 248px) - var(--footer-right-reserve-source, 331px)
+      )
+    )
+  );
 }
 
 #footer-folder-location .footer-folder-icon {
@@ -537,7 +562,7 @@
   margin-right: 10px;
   padding: 0 8px;
   border-radius: 6px;
-  font-family: var(--mono);
+  font-family: var(--monospace, monospace);
   font-size: 11.5px;
   letter-spacing: 0.03em;
   color: var(--control-text-color);
@@ -561,7 +586,7 @@
 /* 字符集切换菜单（从右下角在最右侧按钮上方展开） */
 #footer-encoding-info {
   right: 4px;
-  bottom: 32px;
+  bottom: var(--statusbar-h, 32px);
   min-width: 184px;
 }
 
@@ -628,7 +653,7 @@
 /* 字数统计弹出面板（点状态栏的 N 词 弹出的那个） */
 #footer-word-count-info {
   right: 4px;
-  bottom: 32px;
+  bottom: var(--statusbar-h, 32px);
   min-width: 180px;
 }
 
@@ -643,11 +668,15 @@
   letter-spacing: 0.03em;
 }
 
-/* ── 侧栏搜索（文件夹全文搜索）── */
+/* ── 表单控件底子 ──
+   查找/替换面板、链接弹窗、侧栏搜索共用；尺寸走变量，侧栏搜索自己的外观在
+   App.css 的 #file-library-search-input 里，不要在这里塞侧栏专用的值。 */
 .form-control {
+  --form-control-padding: 6px 10px;
+  --form-control-font-size: 14px;
   width: 100%;
-  padding: 6px 10px;
-  font-size: 14px;
+  padding: var(--form-control-padding);
+  font-size: var(--form-control-font-size);
   color: var(--text-color);
   background: var(--bg-color);
   border: 1px solid color-mix(in srgb, var(--window-border) 88%, transparent);
@@ -734,22 +763,8 @@
   margin: 0 auto;
 }
 
-/* 侧栏藏起来时把内容区顶满（Typora 的 .sidebar-open 逻辑反过来） */
-.typora-content {
-  position: absolute;
-  top: var(--chrome-h, 76px);
-  bottom: var(--statusbar-h, 32px);
-  left: 0;
-  right: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  transition: 0.2s;
-  background-color: var(--canvas-bg, #e7ecf4);
-}
-
-.sidebar-open .typora-content {
-  left: var(--sidebar-width, 248px);
-}
+/* `.typora-content` 的外壳布局（画布 + 悬浮卡片列）统一由 App.css 的「画布 + 悬浮卡片」段负责；
+   这里不再重复声明，避免导入顺序变化时回退成第二个滚动容器。 */
 
 
 /* 侧栏、正文与偏好设置内容滚动条：隐藏上下箭头按钮，缩窄为 6px（Chromium/WebView2 伪元素） */
@@ -757,7 +772,6 @@
 .sidebar-content::-webkit-scrollbar,
 .write-scroll::-webkit-scrollbar,
 .source-scroll::-webkit-scrollbar,
-.outline-content::-webkit-scrollbar,
 .pref-content::-webkit-scrollbar,
 .pref-nav::-webkit-scrollbar {
   width: 6px;
@@ -767,7 +781,6 @@
 .sidebar-content::-webkit-scrollbar-button,
 .write-scroll::-webkit-scrollbar-button,
 .source-scroll::-webkit-scrollbar-button,
-.outline-content::-webkit-scrollbar-button,
 .pref-content::-webkit-scrollbar-button,
 .pref-nav::-webkit-scrollbar-button {
   display: none;
@@ -778,13 +791,11 @@
 .sidebar-content::-webkit-scrollbar-track,
 .write-scroll::-webkit-scrollbar-track,
 .source-scroll::-webkit-scrollbar-track,
-.outline-content::-webkit-scrollbar-track,
 .pref-content::-webkit-scrollbar-track,
 .pref-nav::-webkit-scrollbar-track,
 .sidebar-content::-webkit-scrollbar-corner,
 .write-scroll::-webkit-scrollbar-corner,
 .source-scroll::-webkit-scrollbar-corner,
-.outline-content::-webkit-scrollbar-corner,
 .pref-content::-webkit-scrollbar-corner,
 .pref-nav::-webkit-scrollbar-corner {
   background: transparent;
@@ -793,7 +804,6 @@
 .sidebar-content::-webkit-scrollbar-thumb,
 .write-scroll::-webkit-scrollbar-thumb,
 .source-scroll::-webkit-scrollbar-thumb,
-.outline-content::-webkit-scrollbar-thumb,
 .pref-content::-webkit-scrollbar-thumb,
 .pref-nav::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--control-text-color, #8a8f98) 38%, transparent);
@@ -803,7 +813,6 @@
 .sidebar-content::-webkit-scrollbar-thumb:hover,
 .write-scroll::-webkit-scrollbar-thumb:hover,
 .source-scroll::-webkit-scrollbar-thumb:hover,
-.outline-content::-webkit-scrollbar-thumb:hover,
 .pref-content::-webkit-scrollbar-thumb:hover,
 .pref-nav::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--control-text-color, #8a8f98) 62%, transparent);

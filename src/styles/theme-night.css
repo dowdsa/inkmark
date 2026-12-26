@@ -76,6 +76,12 @@
   --code-tag: #f28b9b;
   --code-punctuation: #9aa3af;
   --code-invalid: #f87171;
+  --mermaid-error-color: #c00;
+  --alert-note-color: #0969da;
+  --alert-tip-color: #1f883d;
+  --alert-important-color: #8250df;
+  --alert-warning-color: #9a6700;
+  --alert-caution-color: #cf222e;
 }
 
 /* ── 内容层微调 ── */
@@ -90,19 +96,19 @@ body {
   padding-bottom: 60px;
 }
 
-h1,
-h2 {
+#write h1,
+#write h2 {
   padding-bottom: 0.3em;
   border-bottom: 1px solid var(--window-border);
   letter-spacing: -0.012em;
 }
 
-h1,
-h2,
-h3,
-h4,
-h5,
-h6 {
+#write h1,
+#write h2,
+#write h3,
+#write h4,
+#write h5,
+#write h6 {
   font-weight: 600;
 }
 
@@ -114,36 +120,36 @@ h6 {
   border-radius: 5px;
 }
 
-.milkdown-code-block {
+#write .milkdown-code-block {
   background: var(--pre-bg);
   border-radius: 10px;
 }
 
-blockquote {
+#write blockquote {
   border-left-width: 3px;
   border-left-color: color-mix(in srgb, var(--primary-color) 32%, var(--window-border));
   border-radius: 2px;
   color: var(--control-text-color);
 }
 
-hr {
+#write hr {
   height: 1px;
   border-top: none;
   background: var(--window-border);
 }
 
-thead {
+#write thead {
   background: var(--pre-bg);
 }
 
-th {
+#write th {
   font-weight: 600;
   color: var(--text-color);
 }
 
-mark {
-  background: #8a671f;
-  color: #f8fafc;
+#write mark {
+  background: var(--search-select-bg-color, #7d5f1e);
+  color: var(--search-select-text-color, #f8fafc);
   border-radius: 3px;
   padding: 0 2px;
 }

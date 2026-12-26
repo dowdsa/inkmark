@@ -127,7 +127,7 @@ read_dir_tree(root) -> FileNode[]        // 二期文件树
 - `syntaxRemark.ts`（remark/mdast 层，**不 import katex/mermaid/CSS/milkdown**）+ `syntaxExtensions.ts`（界面/渲染层）。
   拆开是为了能被单测直接跑：`test/parse.test.ts` 用 node 内置 runner（`npm test`，零新增依赖），
   走的是 `syntaxRemarkPlugins()` —— 线上完全同一条注册路径，避免「测试跑副本」的漂移。
-- 单测锁：高亮/上下标/公式的 parse + stringify round-trip、GFM 单波浪线补丁、字面 `~`/`^` 不误配、幂等。
+- 单测锁：高亮/上下标/公式的 parse + stringify round-trip、受控 GFM（单波浪线/autoLink 开关）、字面 `~`/`^` 不误配、幂等。
 - **单测第一天就抓出两个真 bug**（都在 `splitSubSup`）：① 护栏写成 `if (!pattern.source)`，
   但 `new RegExp('').source === '(?:)'`（真值）→ 两个开关都关时会把每个 text 节点切成一堆空 superscript；
   ② 靠 `m[1] != null` 猜类型 → 只开上标时 `^x^` 被误判成 subscript，App 里会整篇解析失败。均已修。

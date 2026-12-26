@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
+	"sort"
 	"time"
 )
 
@@ -59,80 +62,110 @@ func (s *MySQLStore) AddDownload(ctx context.Context, day, platform, variant str
 	return err
 }
 
+type analyticsQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
 func (s *MySQLStore) GetAnalyticsStats(ctx context.Context, today time.Time, days int) (AnalyticsStats, error) {
+	if days < 1 {
+		days = 1
+	}
 	start := today.AddDate(0, 0, -(days - 1)).Format("2006-01-02")
 	todayKey := today.Format("2006-01-02")
 	stats := AnalyticsStats{
 		Pageviews: PageviewStats{},
 		Downloads: DownloadStats{},
 	}
-	var err error
 
-	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(count), 0) FROM page_views`).Scan(&stats.Pageviews.Total); err != nil {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
 		return stats, err
 	}
-	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(count), 0) FROM page_views WHERE day = ?`, todayKey).Scan(&stats.Pageviews.Today); err != nil {
+	defer tx.Rollback()
+
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(count), 0) FROM page_views`).Scan(&stats.Pageviews.Total); err != nil {
 		return stats, err
 	}
-	stats.Pageviews.Days, err = s.dailyStats(ctx, "page_views", start)
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(count), 0) FROM page_views WHERE day = ?`, todayKey).Scan(&stats.Pageviews.Today); err != nil {
+		return stats, err
+	}
+	stats.Pageviews.Days, err = dailyStats(ctx, tx, "page_views", start)
 	if err != nil {
 		return stats, err
 	}
 
-	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(count), 0) FROM downloads`).Scan(&stats.Downloads.Total); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(count), 0) FROM downloads`).Scan(&stats.Downloads.Total); err != nil {
 		return stats, err
 	}
-	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(count), 0) FROM downloads WHERE day = ?`, todayKey).Scan(&stats.Downloads.Today); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(count), 0) FROM downloads WHERE day = ?`, todayKey).Scan(&stats.Downloads.Today); err != nil {
 		return stats, err
 	}
-	stats.Downloads.Days, err = s.dailyStats(ctx, "downloads", start)
+	stats.Downloads.Days, err = dailyStats(ctx, tx, "downloads", start)
 	if err != nil {
 		return stats, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT platform, COALESCE(SUM(count), 0) FROM downloads GROUP BY platform ORDER BY SUM(count) DESC, platform`)
+	rows, err := tx.QueryContext(ctx, `SELECT platform, COALESCE(SUM(count), 0) FROM downloads GROUP BY platform ORDER BY SUM(count) DESC, platform`)
 	if err != nil {
 		return stats, err
 	}
-	defer rows.Close()
 	stats.Downloads.Platforms = make([]PlatformStat, 0)
 	for rows.Next() {
 		var item PlatformStat
 		if err := rows.Scan(&item.Platform, &item.Count); err != nil {
+			rows.Close()
 			return stats, err
 		}
 		stats.Downloads.Platforms = append(stats.Downloads.Platforms, item)
 	}
 	if err := rows.Err(); err != nil {
+		rows.Close()
+		return stats, err
+	}
+	if err := rows.Close(); err != nil {
 		return stats, err
 	}
 
-	seriesRows, err := s.db.QueryContext(ctx,
+	seriesRows, err := tx.QueryContext(ctx,
 		`SELECT DATE_FORMAT(day, '%Y-%m-%d'), platform, COALESCE(SUM(count), 0)
 		 FROM downloads WHERE day >= ? GROUP BY day, platform ORDER BY platform, day`, start)
 	if err != nil {
 		return stats, err
 	}
-	defer seriesRows.Close()
 	series := make(map[string][]DayStat)
 	for seriesRows.Next() {
 		var date, platform string
 		var count int64
 		if err := seriesRows.Scan(&date, &platform, &count); err != nil {
+			seriesRows.Close()
 			return stats, err
 		}
 		series[platform] = append(series[platform], DayStat{Date: date, Count: count})
 	}
 	if err := seriesRows.Err(); err != nil {
+		seriesRows.Close()
+		return stats, err
+	}
+	if err := seriesRows.Close(); err != nil {
 		return stats, err
 	}
 	stats.Downloads.Series = make([]PlatformSeries, 0, len(series))
 	for platform, days := range series {
 		stats.Downloads.Series = append(stats.Downloads.Series, PlatformSeries{Platform: platform, Days: days})
 	}
+	sort.Slice(stats.Downloads.Series, func(i, j int) bool {
+		return stats.Downloads.Series[i].Platform < stats.Downloads.Series[j].Platform
+	})
+	if err := tx.Commit(); err != nil {
+		return stats, err
+	}
 	return stats, nil
 }
 
 func fillDayStats(existing []DayStat, today time.Time, days int) []DayStat {
+	if days <= 0 {
+		return []DayStat{}
+	}
 	byDate := make(map[string]int64, len(existing))
 	for _, item := range existing {
 		byDate[item.Date] = item.Count
@@ -145,10 +178,15 @@ func fillDayStats(existing []DayStat, today time.Time, days int) []DayStat {
 	return result
 }
 
-func (s *MySQLStore) dailyStats(ctx context.Context, table, start string) ([]DayStat, error) {
+func dailyStats(ctx context.Context, q analyticsQuerier, table, start string) ([]DayStat, error) {
+	switch table {
+	case "page_views", "downloads":
+	default:
+		return nil, fmt.Errorf("dailyStats: unsupported table %q", table)
+	}
 	query := `SELECT DATE_FORMAT(day, '%Y-%m-%d'), COALESCE(SUM(count), 0)
 		FROM ` + table + ` WHERE day >= ? GROUP BY day ORDER BY day`
-	rows, err := s.db.QueryContext(ctx, query, start)
+	rows, err := q.QueryContext(ctx, query, start)
 	if err != nil {
 		return nil, err
 	}

@@ -1,9 +1,14 @@
 [package]
 name = "inkmark"
 version = "0.2.1"
-description = "A Tauri App"
-authors = ["you"]
+description = "Inkmark — 对标 Typora 的自用桌面 Markdown 编辑器（WYSIWYG）"
+authors = ["lian-haoxiong"]
+repository = "https://gitee.com/lian-haoxiong/inkmark"
+# 闭源专有项目，仓库没有 LICENSE 文件，不发布到 crates.io
+publish = false
 edition = "2021"
+# Tauri 2.12 / tauri-build 等固定依赖要求 Rust >= 1.90（见 Cargo.lock）
+rust-version = "1.90"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -26,7 +31,9 @@ tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
-# 应用内更新：校验下载安装包的 MD5
+# 应用内更新：仅用于校验下载安装包是否损坏（与远端 JSON 清单里的 MD5 比对）。
+# MD5 不是安全控制：清单与下载包来自同一远端，能篡改下载的人也能篡改清单和 MD5；
+# 这里只防传输/磁盘意外损坏，不防恶意更新。
 md-5 = "0.11"
 encoding_rs = "0.8"
 # 侧栏「删除」移到回收站（Typora：可以从回收站恢复），不是直接抹掉

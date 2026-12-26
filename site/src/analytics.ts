@@ -1,31 +1,56 @@
 const PAGEVIEW_API = '/api/track/pageview'
 const DOWNLOAD_API = '/api/track/download'
 
-let pageviewSent = false
+let lastPageviewPath: string | null = null
 
-function send(path: string, payload: Record<string, string>) {
+function logDeliveryFailure(message: string, error?: unknown) {
+  if (import.meta.env?.DEV) console.debug(`[analytics] ${message}`, error)
+}
+
+function send(path: string, payload: Record<string, string>, onFailure?: () => void): boolean {
   const body = JSON.stringify(payload)
   try {
-    if (typeof navigator.sendBeacon === 'function') {
+    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
       const blob = new Blob([body], { type: 'application/json' })
-      if (navigator.sendBeacon(path, blob)) return
+      if (navigator.sendBeacon(path, blob)) return true
     }
-  } catch {
+  } catch (error) {
     /* 回退到 fetch keepalive */
+    logDeliveryFailure(`sendBeacon failed for ${path}`, error)
+  }
+  if (typeof fetch !== 'function') {
+    logDeliveryFailure(`no fetch fallback for ${path}`)
+    onFailure?.()
+    return false
   }
   void fetch(path, {
     method: 'POST',
     keepalive: true,
     headers: { 'Content-Type': 'application/json' },
     body,
-  }).catch(() => {})
+  }).then(
+    (response) => {
+      if (!response.ok) {
+        logDeliveryFailure(`${path} responded ${response.status}`)
+        onFailure?.()
+      }
+    },
+    (error: unknown) => {
+      logDeliveryFailure(`fetch failed for ${path}`, error)
+      onFailure?.()
+    },
+  )
+  return true
 }
 
 export function trackPageview(path: string) {
-  if (pageviewSent) return
-  pageviewSent = true
   const normalized = path === '/index.html' ? '/' : path
-  send(PAGEVIEW_API, { path: normalized })
+  if (lastPageviewPath === normalized) return
+  lastPageviewPath = normalized
+  const delivered = send(PAGEVIEW_API, { path: normalized }, () => {
+    if (lastPageviewPath === normalized) lastPageviewPath = null
+  })
+  if (!delivered && lastPageviewPath === normalized) lastPageviewPath = null
 }
 
 export function trackDownload(platform: string, variant: string) {

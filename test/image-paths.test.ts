@@ -24,6 +24,30 @@ test('pendingImageName 识别 ./ 前缀和 %20 空格转义，拒绝非 assets �
   assert.equal(pendingImageName('assets/%E0%A4%A.png'), '%E0%A4%A.png')
 })
 
+test('remapPendingImagePaths 按完整转义匹配、只改 Markdown 目标地址且不误伤更长文件名', () => {
+  const md = [
+    '正文 assets/a.png 与 `assets/a.png`',
+    '![x](assets/a.png.bak) ![y](https://host/assets/a.png) ![z](../assets/a.png)',
+    '![ok](./assets/%E5%9B%BE.png) ![angle](<assets/img 1.png>)',
+  ].join('\n')
+  const out = remapPendingImagePaths(
+    md,
+    new Map([
+      ['a.png', 'assets/a-2.png'],
+      ['图.png', 'assets/图-2.png'],
+      ['img 1.png', 'assets/img 1-2.png'],
+    ]),
+  )
+  assert.equal(
+    out,
+    [
+      '正文 assets/a.png 与 `assets/a.png`',
+      '![x](assets/a.png.bak) ![y](https://host/assets/a.png) ![z](../assets/a.png)',
+      '![ok](./assets/%E5%9B%BE-2.png) ![angle](<assets/img 1-2.png>)',
+    ].join('\n'),
+  )
+})
+
 test('remapPendingImagePaths 同时改写 %20 引用，且不会链式改写多个重名目标', () => {
   const md = '![a](./assets/img%201.png) ![b](assets/img%201.png) ![c](assets/a.png) ![d](assets/a-2.png)'
   const out = remapPendingImagePaths(

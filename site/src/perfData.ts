@@ -5,9 +5,15 @@
  *   3922 → 3433 → 785 → 220 ms/键，出处 commit 3667d68 与 scripts/ui-probe/perf.cjs。
  *   复跑：npm run dev 之后 `node scripts/ui-probe/perf.cjs 30`。
  */
-export const DATA = [
-  { ms: 3922, tag: '起点', note: '每键全量序列化 markdown' },
-  { ms: 3433, tag: '①', note: 'O(1) 变化通知 + 去抖序列化' },
-  { ms: 785, tag: '②', note: '只给当前块挂 node decoration' },
-  { ms: 220, tag: '③', note: '勾选框装饰集改增量映射' },
+export const PERF_DATA = [
+  { msPerKey: 3922, tag: '起点' },
+  { msPerKey: 3433, tag: '①' },
+  { msPerKey: 785, tag: '②' },
+  { msPerKey: 220, tag: '③' },
 ] as const
+
+export const BENCH_DOC_SIZE = '746KB'
+export const BENCH_KEYS = 30
+export const PERF_BEFORE_MS = Math.max(...PERF_DATA.map((item) => item.msPerKey))
+export const PERF_AFTER_MS = Math.min(...PERF_DATA.map((item) => item.msPerKey))
+export const PERF_SPEEDUP = Math.max(1, Math.floor(PERF_BEFORE_MS / PERF_AFTER_MS))

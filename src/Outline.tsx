@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { parseHeadings, type Heading } from './headings.ts'
 
 export type { Heading } from './headings.ts'
@@ -11,6 +11,11 @@ interface OutlineProps {
 export function Outline({ content, onJump }: OutlineProps) {
   const headings = useMemo(() => parseHeadings(content), [content])
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set())
+
+  // collapsed 是 headings 的位置下标，换文档/正文变化后必须清空，否则会折叠到另一份内容的下标
+  useEffect(() => {
+    setCollapsed(new Set())
+  }, [content])
 
   if (headings.length === 0) return null
 
@@ -41,50 +46,61 @@ export function Outline({ content, onJump }: OutlineProps) {
 
   return (
     <div className="outline-list">
-        {visible.map(({ heading, index }) => (
+      {visible.map(({ heading, index }) => {
+        const next = headings[index + 1]
+        const hasChildren = heading.level < 6 && next !== undefined && next.level > heading.level
+        const isCollapsed = collapsed.has(index)
+        return (
           <div
             key={index}
-            role="button"
-            tabIndex={0}
             className={`outline-item outline-level-${heading.level}`}
             style={{ paddingLeft: (heading.level - 1) * 12 + 8 }}
             onClick={() => onJump(index)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault()
-                onJump(index)
-              }
-            }}
           >
-            <span
-              role="button"
-              tabIndex={0}
-              className={`outline-toggle ${
-                heading.level < 6 &&
-                headings[index + 1] &&
-                headings[index + 1].level > heading.level
-                  ? 'has-children'
-                  : ''
-              } ${collapsed.has(index) ? 'closed' : ''}`}
+            <button
+              type="button"
+              tabIndex={hasChildren ? 0 : -1}
+              aria-hidden={hasChildren ? undefined : true}
+              aria-expanded={hasChildren ? !isCollapsed : undefined}
+              aria-label={heading.text}
+              className={`outline-toggle ${hasChildren ? 'has-children' : ''} ${isCollapsed ? 'closed' : ''}`}
               onClick={(e) => {
                 e.stopPropagation()
                 toggle(index)
               }}
               onKeyDown={(e) => {
-                e.stopPropagation()
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  toggle(index)
-                }
+                // 只拦下本按钮真正消费的键，Ctrl+S / Ctrl+P 等全局快捷键仍需冒泡
+                if (e.key === 'Enter' || e.key === ' ') e.stopPropagation()
               }}
             >
               <svg viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M6 3.5 10.5 8 6 12.5" />
               </svg>
-            </span>
-            <span className="outline-text">{heading.text}</span>
+            </button>
+            <button
+              type="button"
+              className="outline-text"
+              style={{
+                flex: 1,
+                minWidth: 0,
+                padding: 0,
+                border: 0,
+                background: 'transparent',
+                color: 'inherit',
+                font: 'inherit',
+                textAlign: 'left',
+                cursor: 'pointer',
+              }}
+              onClick={(e) => {
+                e.stopPropagation()
+                onJump(index)
+              }}
+            >
+              {heading.text}
+            </button>
           </div>
-      ))}
+        )
+      })}
     </div>
   )
 }

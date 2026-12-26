@@ -7,7 +7,9 @@ export const ENCODINGS: { id: TextEncoding; label: string; menuLabel: string }[]
 ]
 
 export function normalizeEncoding(value: unknown): TextEncoding {
-  return value === 'utf8-bom' || value === 'gb18030' ? value : 'utf8'
+  if (value === 'gb18030' || value === 'gbk') return 'gb18030'
+  if (value === 'utf8-bom' || value === 'utf-8-bom') return 'utf8-bom'
+  return 'utf8'
 }
 
 export function encodingLabel(value: TextEncoding): string {

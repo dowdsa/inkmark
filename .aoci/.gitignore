@@ -5,10 +5,14 @@
 
 *
 
+# 先把目录放行，嵌套白名单（如 .aoci/curation/xxx.json）才可能生效；
+# 目录内的文件仍受上面的 `*` 忽略，只有下方显式白名单会进入 Git。
+!*/
+
 # 本边界文件自身必须进入 Git。
 !.gitignore
 
-# AOCI 正式认知与治理资产。
+# AOCI 正式认知与治理资产（新增官方资产时必须在此显式加一行）。
 !baseline.json
 !database-baseline.json
 !config.json

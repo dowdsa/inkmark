@@ -21,7 +21,11 @@ import { $prose } from '@milkdown/kit/utils'
 const key = new PluginKey<DecorationSet>('inkmarkTaskCheckbox')
 
 function isTaskItem(node: PMNode): boolean {
-  return node.type.name === 'list_item' && node.attrs.checked != null
+  return (
+    node.type.name === 'list_item' &&
+    node.attrs.checked !== null &&
+    node.attrs.checked !== undefined
+  )
 }
 
 function checkboxDeco(pos: number, node: PMNode): Decoration {
@@ -51,10 +55,10 @@ export const taskCheckboxPlugin = $prose(
         init: (_, { doc }) => scanAll(doc),
         apply(tr, set, _old, newState) {
           if (!tr.docChanged) return set
-          // 先整体映射：没被动过的装饰保持原对象，widget DOM 才能复用
-          let decos = set.map(tr.mapping, tr.doc)
           // 多步事务（replaceAll/undo）坐标换算容易错，直接全量重扫（一次也就十几毫秒）
           if (tr.mapping.maps.length > 8) return scanAll(newState.doc)
+          // 先整体映射：没被动过的装饰保持原对象，widget DOM 才能复用
+          let decos = set.map(tr.mapping, tr.doc)
           // 只重扫被这次事务碰过的区间；每步的新坐标要先穿过后续的 stepMap 才是最终文档坐标
           const maps = tr.mapping.maps
           const ranges: Array<[number, number]> = []
@@ -69,6 +73,8 @@ export const taskCheckboxPlugin = $prose(
               ranges.push([from, to])
             })
           }
+          // 空 map 的 step（如 setNodeAttribute）产不出范围，退化到全量重扫，别留旧装饰
+          if (!ranges.length) return scanAll(newState.doc)
           for (const [from, to] of ranges) {
             // 清掉区间内的旧装饰（已不再是任务项的，或已删掉的）
             const stale = decos.find(from, to)
@@ -81,7 +87,7 @@ export const taskCheckboxPlugin = $prose(
                 const olds = decos.find(pos, pos + node.nodeSize)
                 if (olds.length) decos = decos.remove(olds)
                 add.push(checkboxDeco(pos, node))
-                return false // 任务项段落里不会再嵌任务项
+                // 继续下钻：任务项里可能嵌套子任务列表，上面的范围清理已经把子任务装饰一起删掉了
               }
               return true
             })
@@ -111,9 +117,9 @@ function makeCheckbox(
   input.addEventListener('mousedown', (e) => e.preventDefault())
   input.addEventListener('change', () => {
     const at = getPos()
-    if (at == null) return
+    if (at === undefined) return
     const node = view.state.doc.nodeAt(at - 1)
-    if (!node || node.attrs.checked == null) return
+    if (!node || node.attrs.checked === null || node.attrs.checked === undefined) return
     view.dispatch(
       view.state.tr.setNodeMarkup(at - 1, undefined, {
         ...node.attrs,

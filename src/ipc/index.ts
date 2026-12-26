@@ -1,8 +1,18 @@
 // Tauri IPC 封装层：所有跨端调用收口在这里，前端其余代码不直接碰 invoke
-import { invoke } from '@tauri-apps/api/core'
+import { invoke as invokeRaw } from '@tauri-apps/api/core'
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
 import type { TextEncoding } from '../encoding.ts'
-import { t } from '../i18n.ts'
+import { localizeError, t } from '../i18n.ts'
+
+/** 所有 IPC 调用统一从这里走：把 Rust 后端的错误文本本地化后再抛给调用方 */
+async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invokeRaw<T>(cmd, args)
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    throw new Error(localizeError(message))
+  }
+}
 
 const MD_FILTERS = [{ name: 'Markdown', extensions: ['md', 'markdown'] }]
 /** 导出 HTML 用；saveFileDialog 默认还是 Markdown 过滤器 */
@@ -140,11 +150,13 @@ export function pushRecentFile(path: string): Promise<void> {
   return invoke('push_recent_file', { path })
 }
 
+function singlePath(result: string | string[] | null): string | null {
+  return typeof result === 'string' ? result : null
+}
+
 /** 返回选中文件的绝对路径，取消返回 null */
 export function openFileDialog(): Promise<string | null> {
-  return openDialog({ multiple: false, directory: false, filters: MD_FILTERS }) as Promise<
-    string | null
-  >
+  return openDialog({ multiple: false, directory: false, filters: MD_FILTERS }).then(singlePath)
 }
 
 const IMAGE_FILTERS = [
@@ -153,9 +165,11 @@ const IMAGE_FILTERS = [
 
 /** 菜单「格式 → 图片…」选图片用 */
 export function openImageDialog(): Promise<string | null> {
-  return openDialog({ multiple: false, directory: false, filters: IMAGE_FILTERS }) as Promise<
-    string | null
-  >
+  return openDialog({
+    multiple: false,
+    directory: false,
+    filters: IMAGE_FILTERS,
+  }).then(singlePath)
 }
 
 /** 返回导出的保存路径（图片导出用），取消返回 null */
@@ -165,7 +179,7 @@ export function saveImageDialog(): Promise<string | null> {
 
 /** 返回选中的文件夹路径，取消返回 null */
 export function openFolderDialog(): Promise<string | null> {
-  return openDialog({ multiple: false, directory: true }) as Promise<string | null>
+  return openDialog({ multiple: false, directory: true }).then(singlePath)
 }
 
 /** 返回保存路径，取消返回 null；导出 HTML 时传 HTML_FILTERS */
@@ -289,7 +303,7 @@ export const IMPORT_FILTERS = {
 export function openFileWithFilters(
   filters: { name: string; extensions: string[] }[],
 ): Promise<string | null> {
-  return openDialog({ multiple: false, directory: false, filters }) as Promise<string | null>
+  return openDialog({ multiple: false, directory: false, filters }).then(singlePath)
 }
 
 /** 导入：让 Pandoc 把 source 转成 markdown 文本返回。错误含 PANDOC_MISSING = 没装 pandoc */
@@ -320,6 +334,18 @@ export interface UpdateInfo {
   downloads?: Record<string, UpdateDownload>
 }
 
+function isSafeUpdateFileName(name: unknown): name is string | null | undefined {
+  if (name === null || name === undefined) return true
+  if (typeof name !== 'string') return false
+  return (
+    name.length > 0 &&
+    name !== '.' &&
+    name !== '..' &&
+    !/[\\/]/.test(name) &&
+    !name.includes('..')
+  )
+}
+
 function isUpdateDownload(v: unknown): v is UpdateDownload {
   if (typeof v !== 'object' || v === null) return false
   const o = v as Record<string, unknown>
@@ -327,9 +353,10 @@ function isUpdateDownload(v: unknown): v is UpdateDownload {
   return (
     url === url.trim() &&
     /^https:\/\//i.test(url) &&
-    (o.fileName == null || typeof o.fileName === 'string') &&
+    isSafeUpdateFileName(o.fileName) &&
     typeof o.md5 === 'string' &&
-    /^[0-9a-f]{32}$/i.test(o.md5.trim()) &&
+    o.md5 === o.md5.trim() &&
+    /^[0-9a-f]{32}$/i.test(o.md5) &&
     typeof o.size === 'number' &&
     Number.isSafeInteger(o.size) &&
     o.size > 0
@@ -344,20 +371,24 @@ function isUpdateInfo(v: unknown): v is UpdateInfo {
     o.version.length === 0 ||
     typeof o.url !== 'string' ||
     o.url.length === 0 ||
-    (o.notes != null && typeof o.notes !== 'string')
+    o.url !== o.url.trim() ||
+    !/^https:\/\//i.test(o.url) ||
+    (o.notes !== null && o.notes !== undefined && typeof o.notes !== 'string')
   ) {
     return false
   }
-  if (o.downloads == null) return true
+  if (o.downloads === null || o.downloads === undefined) return true
   if (typeof o.downloads !== 'object' || Array.isArray(o.downloads)) return false
   return Object.values(o.downloads as Record<string, unknown>).every(isUpdateDownload)
 }
 
-export function checkUpdate(url: string): Promise<UpdateInfo> {
-  return invoke<unknown>('check_update', { url }).then((v) => {
-    if (!isUpdateInfo(v)) throw new Error(t('检查更新失败：返回的版本信息格式不正确'))
-    return v
-  })
+export async function checkUpdate(url: string): Promise<UpdateInfo> {
+  if (url !== url.trim() || !/^https:\/\//i.test(url)) {
+    throw new Error(t('检查更新失败：更新地址无效'))
+  }
+  const v = await invoke<unknown>('check_update', { url })
+  if (!isUpdateInfo(v)) throw new Error(t('检查更新失败：返回的版本信息格式不正确'))
+  return v
 }
 
 /** 当前平台/架构对应的更新包键（与 latest.json 的 downloads 对应） */
@@ -372,6 +403,10 @@ export function downloadUpdate(
   size: number,
   fileName?: string | null,
 ): Promise<string> {
+  // 入口再校验一次：下载参数可能来自调用方而非只经过 isUpdateDownload 的清单
+  if (!isUpdateDownload({ url, md5, size, fileName: fileName ?? undefined })) {
+    return Promise.reject(new Error(t('更新包信息格式不正确')))
+  }
   return invoke<string>('download_update', {
     url,
     fileName: fileName ?? null,
@@ -440,7 +475,10 @@ export function exportPdfNative(path: string, options?: PdfExportOptions): Promi
 
 /** Windows 支持直接写 PDF；Linux/macOS 回退系统打印对话框（不先让用户选不存在的输出路径） */
 export function pdfExportNativeSupported(): Promise<boolean> {
-  return invoke<boolean>('pdf_export_native').catch(() => false)
+  return invoke<boolean>('pdf_export_native').catch((err) => {
+    console.warn('[ipc] pdf_export_native failed', err)
+    return false
+  })
 }
 
 // ── 侧栏「查找」tab 的全局搜索 ──

@@ -18,8 +18,13 @@ class ErrorBoundary extends React.Component<
     return { error };
   }
 
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    console.error('[inkmark] 渲染崩溃：', error, info.componentStack);
+  }
+
   render() {
     if (this.state.error) {
+      // 崩溃场景下样式表可能未加载/失效，这里保留内联样式保证错误信息可读
       return (
         <div style={{ padding: 24, fontFamily: "monospace", whiteSpace: "pre-wrap" }}>
           <h2>{t('inkmark 出错了')}</h2>
@@ -38,7 +43,11 @@ applyThemeTransient(currentThemeId())
 // 启动骨架的深色类用完撤掉：之后 html 背景走主题变量（--canvas-bg），不再被 index.html 的内联规则压住
 document.documentElement.classList.remove('boot-dark')
 
-ReactDOM.createRoot(document.querySelector("#root") as HTMLElement).render(
+const container = document.querySelector('#root')
+if (!container) {
+  throw new Error('main.tsx: 找不到 #root 挂载点，请检查 index.html')
+}
+ReactDOM.createRoot(container).render(
   <React.StrictMode>
     <ErrorBoundary>
       <App />

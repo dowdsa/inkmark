@@ -9,31 +9,21 @@
 // 改构图就改下面 OG_HTML 那段，重跑即可。
 const path = require('path')
 const fs = require('fs')
-
-/** playwright 可能装在项目里，也可能只在 npx 缓存里（本机验 UI 时一直用后者）——同 checks.cjs */
-function loadPlaywright() {
-  const candidates = ['playwright']
-  try {
-    const { execSync } = require('child_process')
-    const out = execSync('ls -d ~/.npm/_npx/*/node_modules 2>/dev/null || true').toString()
-    for (const d of out.split('\n').filter(Boolean)) candidates.push(path.join(d, 'playwright'))
-  } catch {
-    /* 没有 npx 缓存就算了 */
-  }
-  for (const c of candidates) {
-    try {
-      return require(c)
-    } catch {
-      /* 试下一个 */
-    }
-  }
-  throw new Error('没找到 playwright。装一个：npm i -D playwright（浏览器已经在 ~/.cache/ms-playwright）')
-}
+const { loadPlaywright } = require('./playwright.cjs')
 
 const ROOT = path.resolve(__dirname, '..', '..')
-const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
+const version = pkg.version || '0.0.0'
 const W = 1200
 const H = 630
+// 营销数字与站点域名统一在这里维护，改数字/域名只需改这一处
+const SITE_DOMAIN = 'inkmark.lhaox.com'
+const OG_STATS = [
+  { value: '220 ms', label: '每键延迟' },
+  { value: '17×', label: '大文档提速' },
+  { value: '~ 5 MB', label: '安装包' },
+]
+const OG_MAX_KB = 200
 
 const OG_HTML = `<!doctype html>
 <html lang="zh-Hans">
@@ -89,11 +79,9 @@ const OG_HTML = `<!doctype html>
     </div>
     <div class="bottom">
       <div class="stats">
-        <div class="stat"><strong>220 ms</strong><span>每键延迟</span></div>
-        <div class="stat"><strong>17×</strong><span>大文档提速</span></div>
-        <div class="stat"><strong>~ 5 MB</strong><span>安装包</span></div>
+${OG_STATS.map((s) => `        <div class="stat"><strong>${s.value}</strong><span>${s.label}</span></div>`).join('\n')}
       </div>
-      <div class="repo">inkmark.lhaox.com</div>
+      <div class="repo">${SITE_DOMAIN}</div>
     </div>
   </div>
 </body>
@@ -114,7 +102,10 @@ const OG_HTML = `<!doctype html>
     await page.screenshot({ path: outPath, type: 'png' })
     const kb = fs.statSync(outPath).size / 1024
     console.log(`${outPath}  ${kb.toFixed(1)} KB`)
-    if (kb > 200) console.warn('警告：超过 200KB，需要处理')
+    if (kb > OG_MAX_KB) {
+      console.error(`警告：超过 ${OG_MAX_KB}KB（${kb.toFixed(1)} KB），需要处理`)
+      process.exitCode = 1
+    }
   } finally {
     await browser.close()
   }

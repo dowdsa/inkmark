@@ -4,8 +4,8 @@ import { flushSync } from 'react-dom'
 import { ALL_FEATURES } from './data'
 import { FAQ_ITEMS } from './faq'
 import { PLATFORMS, RELEASE } from './config'
-import type { PlatformId } from './config'
-import { DATA as PERF_DATA } from './perfData'
+import type { Page, PlatformId } from './config'
+import { BENCH_DOC_SIZE, BENCH_KEYS, PERF_AFTER_MS, PERF_BEFORE_MS, PERF_DATA, PERF_SPEEDUP } from './perfData'
 import { CHANGELOG } from './changelog'
 import FeedbackPage from './FeedbackPage'
 import LiveDemo from './LiveDemo'
@@ -13,15 +13,6 @@ import { trackDownload, trackPageview } from './analytics'
 
 const THEME_KEY = 'inkmark-site-theme'
 type SiteTheme = 'dark' | 'light'
-
-function useInitialTheme(): SiteTheme {
-  if (typeof window === 'undefined') return 'light'
-  try {
-    return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'
-  } catch {
-    return 'light'
-  }
-}
 
 function BrandMark() {
   return (
@@ -216,17 +207,22 @@ function Counter({ target, suffix }: { target: number; suffix: string }) {
 }
 
 function PerfCurve() {
-  const max = PERF_DATA[0].ms
+  const max = PERF_BEFORE_MS
   const points = PERF_DATA.map((d, i) => ({
-    ms: d.ms,
+    msPerKey: d.msPerKey,
     x: 52 + i * 122,
-    y: 220 - (d.ms / max) * 172,
+    y: 220 - (d.msPerKey / max) * 172,
   }))
   const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y.toFixed(1)}`).join(' ')
   const area = `${line} L ${points[points.length - 1].x} 220 L ${points[0].x} 220 Z`
 
   return (
-    <svg viewBox="0 0 470 260" className="perf-curve" role="img" aria-label="每键输入延迟从 3922ms 降到 220ms 的实测曲线">
+    <svg
+      viewBox="0 0 470 260"
+      className="perf-curve"
+      role="img"
+      aria-label={`每键输入延迟从 ${PERF_BEFORE_MS}ms 降到 ${PERF_AFTER_MS}ms 的实测曲线`}
+    >
       <defs>
         <linearGradient id="perf-area" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="currentColor" stopOpacity="0.2" />
@@ -239,17 +235,17 @@ function PerfCurve() {
       <path d={area} className="curve-area" />
       <path d={line} pathLength={1} className="curve-line" />
       {points.map((p, i) => (
-        <g key={p.ms} className="curve-point" style={{ animationDelay: `${0.6 + i * 0.16}s` }}>
+        <g key={p.msPerKey} className="curve-point" style={{ animationDelay: `${0.6 + i * 0.16}s` }}>
           <circle cx={p.x} cy={p.y} r="4.5" className="curve-dot" />
           <circle cx={p.x} cy={p.y} r="10" className="curve-ring" />
           <text x={p.x} y={p.y - 16} textAnchor="middle" className="curve-label">
-            {p.ms}
+            {p.msPerKey}
             <tspan className="curve-unit"> ms</tspan>
           </text>
         </g>
       ))}
       <text x="28" y="248" className="curve-caption">
-        每键输入延迟 · 实测 3922 → 220 ms
+        每键输入延迟 · 实测 {PERF_BEFORE_MS} → {PERF_AFTER_MS} ms
       </text>
     </svg>
   )
@@ -408,7 +404,7 @@ function ChangelogSection() {
               <div className="changelog-meta">
                 <div className="changelog-version-row">
                   <span className="changelog-version">v{release.version}</span>
-                  {release.current ? <span className="changelog-tag">当前版本</span> : null}
+                  {release.version === RELEASE.version ? <span className="changelog-tag">当前版本</span> : null}
                 </div>
                 <time className="changelog-date">{release.date}</time>
               </div>
@@ -501,15 +497,23 @@ function FormulaVisual() {
   )
 }
 
-export default function App({ page = 'home' }: { page?: 'home' | 'changelog' | 'feedback' }) {
-  const [theme, setTheme] = useState<SiteTheme>(useInitialTheme)
+export default function App({ page = 'home' }: { page?: Page }) {
+  const [theme, setTheme] = useState<SiteTheme>('light')
   const [activePlatform, setActivePlatform] = useState<PlatformId>('windows')
   const [copyText, setCopyText] = useState('复制')
   const copyTimer = useRef<number | undefined>(undefined)
+  const themeTransition = useRef(0)
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme
-  }, [theme])
+    let stored: SiteTheme = 'light'
+    try {
+      stored = localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'
+    } catch {
+      /* 隐私模式下按浅色启动 */
+    }
+    document.documentElement.dataset.theme = stored
+    setTheme(stored)
+  }, [])
 
   useEffect(() => {
     trackPageview(window.location.pathname)
@@ -533,7 +537,17 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' | '
     const root = document.documentElement
     root.classList.remove('page-leaving')
     let leaving = false
-    const onShow = () => {
+    let navTimer: number | undefined
+    let cancelTimer: number | undefined
+    const resetLeaving = () => {
+      if (navTimer !== undefined) {
+        window.clearTimeout(navTimer)
+        navTimer = undefined
+      }
+      if (cancelTimer !== undefined) {
+        window.clearTimeout(cancelTimer)
+        cancelTimer = undefined
+      }
       leaving = false
       root.classList.remove('page-leaving')
     }
@@ -550,16 +564,23 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' | '
       event.preventDefault()
       leaving = true
       root.classList.add('page-leaving')
-      window.setTimeout(() => {
+      navTimer = window.setTimeout(() => {
+        navTimer = undefined
         // 交给原生链接导航（上面的同源校验已通过），不再手写 location 跳转
         anchor.click()
+        // 合成点击被阻止或导航未发生时恢复页面，避免停在一半淡出状态
+        cancelTimer = window.setTimeout(() => {
+          cancelTimer = undefined
+          if (leaving) resetLeaving()
+        }, 600)
       }, 260)
     }
-    window.addEventListener('pageshow', onShow)
+    window.addEventListener('pageshow', resetLeaving)
     document.addEventListener('click', onClick)
     return () => {
-      window.removeEventListener('pageshow', onShow)
+      window.removeEventListener('pageshow', resetLeaving)
       document.removeEventListener('click', onClick)
+      resetLeaving()
     }
   }, [])
 
@@ -588,7 +609,12 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' | '
       root.style.setProperty('--theme-y', `${y}px`)
       root.style.setProperty('--theme-r', `${radius}px`)
       root.classList.add('theme-transitioning')
-      doc.startViewTransition(() => flushSync(apply)).finished.finally(() => root.classList.remove('theme-transitioning'))
+      const token = ++themeTransition.current
+      const transition = doc.startViewTransition(() => flushSync(apply))
+      const cleanup = () => {
+        if (themeTransition.current === token) root.classList.remove('theme-transitioning')
+      }
+      transition.finished.then(cleanup, cleanup)
     } else {
       apply()
     }
@@ -731,18 +757,21 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' | '
               <div className="wrap stats-grid">
                 <div className="stat rv">
                   <strong>
-                    220<small>ms</small>
+                    {PERF_AFTER_MS}<small>ms</small>
                   </strong>
-                  <p>746KB 文档每键延迟</p>
+                  <p>{BENCH_DOC_SIZE} 文档每键延迟</p>
                 </div>
                 <div className="stat rv" data-delay="1">
                   <strong>
-                    17<small>×</small>
+                    {PERF_SPEEDUP}<small>×</small>
                   </strong>
                   <p>比优化前更快</p>
                 </div>
                 <div className="stat rv" data-delay="2">
-                  <strong>{RELEASE.size.split(' ')[0]}</strong>
+                  <strong>
+                    {RELEASE.size.split(' ')[0]}
+                    <small>{RELEASE.size.split(' ')[1] ?? ''}</small>
+                  </strong>
                   <p>安装包大小</p>
                 </div>
                 <div className="stat rv" data-delay="3">
@@ -843,28 +872,30 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' | '
               <div className="wrap">
                 <div className="perf-head rv">
                   <h2 className="sec-title">快，是量出来的。</h2>
-                  <p className="sec-sub">746KB Markdown 文档，同机同探针，连续输入 30 个字符取平均。</p>
+                  <p className="sec-sub">
+                    {BENCH_DOC_SIZE} Markdown 文档，同机同探针，连续输入 {BENCH_KEYS} 个字符取平均。
+                  </p>
                 </div>
                 <div className="perf-panel rv">
                   <div className="perf-copy">
                     <div className="perf-metrics">
                       <div className="perf-metric">
-                        <Counter target={220} suffix=" ms" />
+                        <Counter target={PERF_AFTER_MS} suffix=" ms" />
                         <span>每键输入延迟</span>
                       </div>
                       <div className="perf-metric">
-                        <Counter target={17} suffix="×" />
+                        <Counter target={PERF_SPEEDUP} suffix="×" />
                         <span>比优化前快</span>
                       </div>
                     </div>
                     <p className="perf-note">
-                      三个隐藏的 O(n) 热点逐个拆掉：每键全量序列化、全量装饰扫描、勾选框装饰重建。剩下约 200ms 来自浏览器排版引擎。
+                      三个隐藏的 O(n) 热点逐个拆掉：每键全量序列化、全量装饰扫描、勾选框装饰重建。剩下约 {PERF_AFTER_MS}ms 来自浏览器排版引擎。
                     </p>
                     <div className="perf-steps" aria-hidden="true">
-                      {PERF_DATA.map((item, index) => (
-                        <div className="perf-step" key={item.ms}>
-                          <span>{item.ms}</span>
-                          <small>{index === 0 ? '起点' : item.tag}</small>
+                      {PERF_DATA.map((item) => (
+                        <div className="perf-step" key={item.msPerKey}>
+                          <span>{item.msPerKey}</span>
+                          <small>{item.tag}</small>
                         </div>
                       ))}
                     </div>
@@ -900,78 +931,69 @@ export default function App({ page = 'home' }: { page?: 'home' | 'changelog' | '
                   ))}
                 </div>
                 <div className="download-panels rv">
-                  {PLATFORMS.map((platform) => (
-                    <article
-                      key={platform.id}
-                      id={`platform-panel-${platform.id}`}
-                      role="tabpanel"
-                      aria-labelledby={`platform-tab-${platform.id}`}
-                      hidden={activePlatform !== platform.id}
-                      className={`platform-card ${platform.available ? 'available' : 'pending'}`}
-                    >
-                      <div className="platform-head">
-                        <span className="platform-icon">
-                          <PlatformIcon id={platform.id} />
-                        </span>
-                        <div className="platform-heading">
-                          <h3>{platform.name}</h3>
-                          <p className="platform-req">{platform.requirement}</p>
-                          <p className="platform-format">{platform.format}</p>
+                  {PLATFORMS.map((platform) => {
+                    const available = platform.variants.some((variant) => variant.available)
+                    return (
+                      <article
+                        key={platform.id}
+                        id={`platform-panel-${platform.id}`}
+                        role="tabpanel"
+                        aria-labelledby={`platform-tab-${platform.id}`}
+                        hidden={activePlatform !== platform.id}
+                        className={`platform-card ${available ? 'available' : 'pending'}`}
+                      >
+                        <div className="platform-head">
+                          <span className="platform-icon">
+                            <PlatformIcon id={platform.id} />
+                          </span>
+                          <div className="platform-heading">
+                            <h3>{platform.name}</h3>
+                            <p className="platform-req">{platform.requirement}</p>
+                            <p className="platform-format">{platform.format}</p>
+                          </div>
+                          <span className={`platform-status ${available ? 'ready' : ''}`}>
+                            {available ? '已提供' : '准备中'}
+                          </span>
                         </div>
-                        <span className={`platform-status ${platform.available ? 'ready' : ''}`}>
-                          {platform.available ? '已提供' : '准备中'}
-                        </span>
-                      </div>
-                      {platform.variants && platform.variants.length > 0 && (
-                        <div className="variant-list">
-                          {platform.variants.map((variant) => (
-                            <div className="variant-row" key={variant.id}>
-                              <div className="variant-info">
-                                <span className="variant-label">{variant.label}</span>
-                                <span className="variant-meta">
-                                  {variant.requirement}
-                                  {variant.size ? ` · ${variant.size}` : ''}
-                                </span>
+                        {platform.variants.length > 0 ? (
+                          <div className="variant-list">
+                            {platform.variants.map((variant) => (
+                              <div className="variant-row" key={variant.id}>
+                                <div className="variant-info">
+                                  <span className="variant-label">{variant.label}</span>
+                                  <span className="variant-meta">
+                                    {variant.requirement}
+                                    {variant.size ? ` · ${variant.size}` : ''}
+                                  </span>
+                                </div>
+                                {variant.available && variant.url && variant.fileName ? (
+                                  <a
+                                    className="variant-btn"
+                                    href={variant.url}
+                                    download={variant.fileName}
+                                    data-download-platform={platform.id}
+                                    data-download-variant={variant.id}
+                                    title={variant.md5 ? `MD5 ${variant.md5}` : undefined}
+                                  >
+                                    下载
+                                  </a>
+                                ) : (
+                                  <button type="button" className="variant-btn" disabled>
+                                    准备中
+                                  </button>
+                                )}
                               </div>
-                              {variant.available && variant.url && variant.fileName ? (
-                                <a
-                                  className="variant-btn"
-                                  href={variant.url}
-                                  download={variant.fileName}
-                                  data-download-platform={platform.id}
-                                  data-download-variant={variant.id}
-                                  title={variant.md5 ? `MD5 ${variant.md5}` : undefined}
-                                >
-                                  下载
-                                </a>
-                              ) : (
-                                <button type="button" className="variant-btn" disabled>
-                                  准备中
-                                </button>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      {(!platform.variants || platform.variants.length === 0) && platform.available && platform.url && platform.fileName && (
-                        <a
-                          className="btn btn-primary platform-btn"
-                          href={platform.url}
-                          download={platform.fileName}
-                          data-download-platform={platform.id}
-                          data-download-variant="default"
-                        >
-                          下载 {platform.name} 安装包
-                        </a>
-                      )}
-                      {(!platform.variants || platform.variants.length === 0) && !(platform.available && platform.url && platform.fileName) && (
-                        <button type="button" className="btn platform-btn" disabled>
-                          暂未提供安装包
-                        </button>
-                      )}
-                      <p className="platform-note">{platform.note}</p>
-                    </article>
-                  ))}
+                            ))}
+                          </div>
+                        ) : (
+                          <button type="button" className="btn platform-btn" disabled>
+                            暂未提供安装包
+                          </button>
+                        )}
+                        <p className="platform-note">{platform.note}</p>
+                      </article>
+                    )
+                  })}
                 </div>
                 <div className="release-meta rv">
                   <span>

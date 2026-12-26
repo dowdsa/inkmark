@@ -66,7 +66,7 @@ src/editor/syntaxExtensions.ts  Markdown 扩展语法的界面/渲染侧（schem
 src/editor/syntaxRemark.ts     同上但只管 remark/mdast 层 —— **刻意浏览器无关**，所以单测能直接跑它
 src/editor/assistPlugins.ts   偏好设置交互插件：语法标记/格式条/斜杠菜单/表情补全/复制为 Markdown
 src/editor/highlightStyle.ts   代码块/源码模式的语法高亮样式（颜色走 --code-* 主题变量，浅深色自动跟随）
-test/*.test.ts               单测（node 内置 runner，npm test）：parse=语法开关 round-trip + GFM 单波浪线补丁；
+test/*.test.ts               单测（node 内置 runner，npm test）：parse=语法开关 round-trip + 受控 GFM（单波浪线/autoLink）；
                             path-separators=按事故命名的 Windows 分隔符回归锁（6.5.1）
 src/editor/taskCheckbox.ts     任务列表勾选框（widget 装饰器，state field 增量映射）
 src/export.ts                  导出 HTML 的装配：把公式/图表渲染进导出文件 + 内联 KaTeX 样式（抄 MarkText 思路）
@@ -104,7 +104,7 @@ Milkdown 变化 → `changeNotifyPlugin`（O(1) 通知）→ 去抖序列化 →
 
 ## 4. 开发环境与命令
 
-Node 版本固定在仓库根 `.nvmrc`（当前最新稳定版 `26.15.1`）；用 nvm 时先 `nvm use`，GitHub Actions 也读取 `.nvmrc`。
+Node 版本固定在仓库根 `.nvmrc`（固定到 minor `26.15`，由 nvm 解析最新补丁；本地当前 `26.15.1`）；用 nvm 时先 `nvm use`，GitHub Actions 也读取 `.nvmrc`。
 
 ```bash
 npm install                       # 依赖（node_modules 曾被环境重置，装不上先看这个）
@@ -221,7 +221,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     保存时在文末添加空行（saveToPath 写盘时补尾换行）；段落首行缩进（根节点类 `inkmark-indent-first-line`，CSS text-indent:2em）。
     图像：插入图片时（none 保持原位 / copyCurrent 文档目录 / copyAssets / copyNamedAssets `${文档名}.assets` / custom `${filename}` 支持）→ Rust `copy_image`/`save_image` 新增 `subdir` 参数；
     优先使用相对路径（沿用旧行为：在文档目录内直接引用不复制）；相对路径以 ./ 开头 / 空格转义为 %20（imageFormatSrc；`paths.ts` 的 resolveImagePath 会 decode %20）；
-    **上传命令 / PicGo 预设**：`upload` 选项调用 Rust `upload_image(command, src|data/name)`（shell 执行用户配置命令并把图片路径追加为最后一个参数，stdout 提取第一个 http(s) URL，粘贴图片先写临时文件后清理），PicGo-Core/PicGo/PicList 按钮填入 `picgo upload` / `piclist upload` 并切到上传。
+    **上传命令 / PicGo 预设**：`upload` 选项调用 Rust `upload_image(command, src|data/name)`（shell 执行用户配置命令并把图片路径追加为最后一个参数，stdout 提取第一个 http(s) URL，粘贴图片先写临时文件后清理），PicGo-Core/PicList 按钮填入 `picgo upload` / `piclist upload` 并切到上传。
     Markdown：内联公式/下标/上标/高亮/图表（旧 5 个开关迁到 settings.markdown）；表情短代码 `:smile:`→😄（`emojiShortcodes.ts` 提取自 Inkora 的 1903 条 gemoji 映射，`transformEmoji`；
     **syntaxRemark 的 remarkSyntax 现在跑完整 syntaxTransformer —— 之前只 normalizeImageTitles，emoji 不生效）；公式块自动编号（CSS counter，根节点类 `inkmark-math-numbering`）；
     **自动把网址转换为链接**（autoLink）：开启时 GFM autolink + `transformAutoLink`（清理中文标点尾巴）+ 输入空格时给 URL 加 link mark；关闭时从 micromark `text`、fromMarkdown transforms、toMarkdown unsafe 规则里移除 autolink 部分，裸网址保持原文且不被转义；
@@ -390,9 +390,12 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 **C. 工程性问题（不影响功能，但会骗人）**
 11. ~~**`read_dir_tree_shows_dirs_first_and_filters_unsupported` 少了 `#[test]`**~~ **已修（2026-10-12）**：
     补上 `#[test]` 后它在跑（现在共 23 个 Rust 单测），目录树排序/过滤真正被验证了。
-12. **`remarkSyntax` 的 GFM 单波浪线补丁依赖 micromark 扩展的内部形状**（`syntaxRemark.ts` 里整体替换
-    `text[126]` 数组槽位）：升级 `micromark-extension-gfm` 可能**静默失效**，失效后 `~2~` 会被保存成 `~~2~~`。
-    **已有单测兜底**（`npm test` 的两条断言：`~2~` 必须是 text、`~~x~~` 必须仍是 delete）—— 升级依赖后跑 npm test。
+12. ~~**`remarkSyntax` 的 GFM 单波浪线补丁依赖 micromark 扩展的内部形状**~~ **已改（2026-12-26，high 修复）**：
+    GFM 基础语法改在 `syntaxRemark.ts` 的 `registerSyntaxExtensions` 里用 `micromark-extension-gfm-*` / `mdast-util-gfm-*`
+    显式注册（删除线直接 `gfmStrikethrough({ singleTilde: false })`；`autoLink` 关闭时根本不注册 autolink 的
+    tokenizer/transform/unsafe），不再依赖 remark-gfm 的内部槽位或函数名匹配做后处理。
+    **`MarkdownEditor.tsx` 必须从 `gfm` preset 里过滤掉 `remarkGFMPlugin`，调用方也不要再单独 `.use(remarkGFM)`。**
+    **已有单测兜底**（`npm test`：`~2~` 必须是 text、`~~x~~` 必须仍是 delete、autoLink 覆盖 http(s)/www/email）。
     **同一轮实测到的两件事**（别再当 bug 修）：
     - 字面 `~` 保存时**仍会**转义成 `\~`：`~` 在 mdast-util-to-markdown 的**内置默认 unsafe 表**里，
       `options.unsafe` 只能增不能减默认项，所以去不掉。语义无损（重新解析回来还是 `~`），单测按现状锁定。
@@ -540,7 +543,8 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 Windows 原生菜单的观感确认（我这边看不到）。
 主题菜单已含内置+用户主题（`src-tauri/src/menu.rs` 启动时扫主题目录，运行中新增的 .css 要重开应用或从偏好设置里选）。
 **GFM 单波浪线删除线被无条件关掉了**（Typora 的删除线只有 ~~x~~；GFM 默认连 ~x~ 也算，
-会把文档里的 ~2~ 保存成 ~~2~~）——补丁在 syntaxExtensions.ts 的 remarkSyntax 里。
+会把文档里的 ~2~ 保存成 ~~2~~）——在 syntaxRemark.ts 的 registerSyntaxExtensions 里用
+`gfmStrikethrough({ singleTilde: false })` 显式注册；MarkdownEditor 已过滤掉 remark-gfm 预设插件。
 代码块的行号/缩进开关改了会重挂编辑器（光标回到开头），同 Typora 的「重启后生效」。
 
 62. **审计修复（2026-12-25）**：①外部改动监听不再 1.5s 忽略所有事件：延迟 200ms 后按 `mtimeRef` 比对，紧跟自己保存的外部写入会弹冲突/跟进；②`read_file` 对含 NUL 或 `GB18030.decode` 出错的文件直接报错，不再缓存 GB18030 后写坏；③pending 图片用 `pendingImageName` 归一 `./`/`%20`，重名落盘后 `remapPendingImagePaths` 同时改写转义引用；`saveToPath` 在路径改写时 `setEditorKey` 重挂编辑器同步实际路径；④更新清单强制 HTTPS + 32 位 MD5 + 正数大小，下载核心抽 `write_and_verify_update` 并用 Rust 单测覆盖校验失败清理；⑤下载期间弹窗禁止关闭并用 ref 防重复下载，Rust part 文件名带 pid+序号；⑥deb/macOS 不再伪装重启：按钮显示「打开安装包」，`restart_update` 打开安装包且不退出应用；⑦admin 反馈列表 effect 仅在 `section==='feedback'` 运行并把 `section` 加入依赖；⑧删除未使用的 `themePreviewDoc`、`subSupTransformer`。

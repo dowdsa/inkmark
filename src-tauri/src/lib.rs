@@ -29,7 +29,9 @@ fn is_launch_markdown(path: &Path) -> bool {
         && path
             .extension()
             .and_then(|e| e.to_str())
-            .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "md" | "markdown" | "txt"))
+            .is_some_and(|ext| {
+                matches!(ext.to_ascii_lowercase().as_str(), "md" | "markdown" | "txt")
+            })
 }
 
 /// 从命令行参数里挑出「用本应用打开」的 Markdown 文件；第一个参数是可执行文件自身
@@ -1219,7 +1221,11 @@ fn list_documents(root: String) -> Result<Vec<DocEntry>, String> {
                 excerpt = markdown_excerpt(&text);
             }
         }
-        out.push(DocEntry { path, excerpt, mtime });
+        out.push(DocEntry {
+            path,
+            excerpt,
+            mtime,
+        });
     }
     Ok(out)
 }
@@ -1397,15 +1403,18 @@ mod tests {
         let exe = "inkmark.exe".to_string();
         let cwd = std::env::temp_dir();
         // 绝对路径、相对 cwd 的路径都能识别；开关参数/不存在的文件忽略
-        let abs = launch_files_from_args(vec![exe.clone(), path.clone()], Path::new("/nonexistent"));
+        let abs =
+            launch_files_from_args(vec![exe.clone(), path.clone()], Path::new("/nonexistent"));
         assert_eq!(abs, vec![path.clone()]);
-        let name = Path::new(&path).file_name().unwrap().to_string_lossy().into_owned();
+        let name = Path::new(&path)
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
         let rel = launch_files_from_args(vec![exe.clone(), name], &cwd);
         assert_eq!(rel, vec![path.clone()]);
-        let ignored = launch_files_from_args(
-            vec![exe, "--flag".into(), "/no/such/file.md".into()],
-            &cwd,
-        );
+        let ignored =
+            launch_files_from_args(vec![exe, "--flag".into(), "/no/such/file.md".into()], &cwd);
         assert!(ignored.is_empty());
         fs::remove_file(&path).unwrap();
     }
@@ -2012,7 +2021,11 @@ mod tests {
         let docs = list_documents(dir.to_string_lossy().into()).unwrap();
         assert_eq!(docs.len(), 2);
         let a = docs.iter().find(|d| d.path.ends_with("a.md")).unwrap();
-        assert!(a.excerpt.contains("这是 第一段，带 链接 和 code。"), "{}", a.excerpt);
+        assert!(
+            a.excerpt.contains("这是 第一段，带 链接 和 code。"),
+            "{}",
+            a.excerpt
+        );
         assert!(a.mtime.is_some());
         let b = docs.iter().find(|d| d.path.ends_with("b.md")).unwrap();
         assert_eq!(b.excerpt, "plain text");

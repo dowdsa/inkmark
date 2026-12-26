@@ -64,8 +64,8 @@
 
   /* 字体与代码 */
   --monospace: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
-  --font-ui: 'Helvetica Neue', Helvetica, Arial, 'Segoe UI Emoji', 'SF Pro', 'PingFang SC',
-    'Microsoft YaHei', sans-serif;
+  --font-ui: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, 'Segoe UI',
+    'Segoe UI Emoji', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --pre-bg: #f4f6fa;
   --code-fg: #252a32;
   --code-keyword: #8a3fb5;
@@ -78,6 +78,12 @@
   --code-tag: #b03a48;
   --code-punctuation: #6b7280;
   --code-invalid: #c0392b;
+  --mermaid-error-color: #c00;
+  --alert-note-color: #0969da;
+  --alert-tip-color: #1f883d;
+  --alert-important-color: #8250df;
+  --alert-warning-color: #9a6700;
+  --alert-caution-color: #cf222e;
 }
 
 /* ── 内容层微调 ── */
@@ -92,29 +98,29 @@ body {
   padding-bottom: 60px;
 }
 
-h1,
-h2 {
+#write h1,
+#write h2 {
   padding-bottom: 0.3em;
   border-bottom: 1px solid var(--window-border);
   letter-spacing: -0.012em;
 }
 
-h1 {
+#write h1 {
   font-weight: 600;
 }
 
-h2 {
+#write h2 {
   font-weight: 600;
 }
 
-h3,
-h4,
-h5,
-h6 {
+#write h3,
+#write h4,
+#write h5,
+#write h6 {
   font-weight: 600;
 }
 
-/* 行内代码：浅底 + 轻微描边（同 GitHub 观感） */
+/* 行内代码：浅底 + 圆角（无描边） */
 #write code {
   padding: 0.16em 0.42em;
   font-size: 0.85em;
@@ -124,30 +130,30 @@ h6 {
 }
 
 /* 代码块容器底色（Milkdown 的代码块组件） */
-.milkdown-code-block {
+#write .milkdown-code-block {
   background: var(--pre-bg);
   border-radius: 10px;
 }
 
-blockquote {
+#write blockquote {
   border-left-width: 3px;
   border-left-color: color-mix(in srgb, var(--primary-color) 28%, var(--window-border));
   border-radius: 2px;
   color: var(--control-text-color);
 }
 
-hr {
+#write hr {
   height: 0.25em;
   border-top: none;
   background: var(--window-border);
 }
 
-/* 表格斑马纹（浅色主题下更易读） */
-thead {
+/* 表头浅底（如需斑马纹请补 #write tbody tr:nth-child(even)） */
+#write thead {
   background: var(--pre-bg);
 }
 
-th {
+#write th {
   font-weight: 600;
   color: var(--text-color);
 }

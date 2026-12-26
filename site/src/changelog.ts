@@ -1,12 +1,15 @@
-type ChangelogGroup = {
-  label: string
+import { BENCH_DOC_SIZE, PERF_AFTER_MS } from './perfData'
+
+export type ChangelogGroupLabel = '新功能' | '改进' | '修复'
+
+export type ChangelogGroup = {
+  label: ChangelogGroupLabel
   items: string[]
 }
 
 export type ChangelogRelease = {
   version: string
   date: string
-  current?: boolean
   groups: ChangelogGroup[]
 }
 
@@ -15,7 +18,6 @@ export const CHANGELOG: ChangelogRelease[] = [
   {
     version: '0.2.1',
     date: '2026-12-25',
-    current: true,
     groups: [
       {
         label: '新功能',
@@ -160,7 +162,7 @@ export const CHANGELOG: ChangelogRelease[] = [
       {
         label: '修复',
         items: [
-          '修复切换多标签后未保存标记和崩溃快照丢失、文件树根目录被当前文件目录替换的问题',
+          '修复切换文件夹时，文件树根目录被当前文件目录替换的问题',
           '修复多标签粘贴图片、本地图片显示、文件编码写回和大文件搜索被截断的问题',
           '修复检查更新失败或返回格式异常时，误提示「已是最新版本」的问题',
         ],
@@ -183,7 +185,7 @@ export const CHANGELOG: ChangelogRelease[] = [
       {
         label: '改进',
         items: [
-          '746KB 大文档连续打字延迟降到约 220ms/键，输入更跟手',
+          `${BENCH_DOC_SIZE} 大文档连续打字延迟降到约 ${PERF_AFTER_MS}ms/键，输入更跟手`,
           '使用系统原生标题栏和菜单栏，界面更接近 Typora 经典模式',
           '支持 GB18030 / UTF-8 BOM 文件按原编码保存',
         ],
