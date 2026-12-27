@@ -315,8 +315,16 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         &[
             &item(SELECT_ALL, l("全选", "Select All"), Some("CmdOrCtrl+A"))?,
             &item(SELECT_WORD, l("选中当前词", "Select Word"), None)?,
-            &item(SELECT_LINE, l("选中当前行或句", "Select Line / Sentence"), None)?,
-            &item(SELECT_BLOCK, l("选中段落或块", "Select Paragraph / Block"), None)?,
+            &item(
+                SELECT_LINE,
+                l("选中当前行或句", "Select Line / Sentence"),
+                None,
+            )?,
+            &item(
+                SELECT_BLOCK,
+                l("选中段落或块", "Select Paragraph / Block"),
+                None,
+            )?,
         ],
     )?;
     let delete_menu = Submenu::with_items(
@@ -325,7 +333,11 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         true,
         &[
             &item(DELETE_WORD, l("删除当前词", "Delete Word"), None)?,
-            &item(DELETE_LINE, l("删除当前行或句", "Delete Line / Sentence"), None)?,
+            &item(
+                DELETE_LINE,
+                l("删除当前行或句", "Delete Line / Sentence"),
+                None,
+            )?,
         ],
     )?;
     let edit = Submenu::with_items(
@@ -341,7 +353,11 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             &sep()?,
             &item(FIND, l("查找…", "Find…"), Some("CmdOrCtrl+F"))?,
             &item(FIND_NEXT, l("查找下一个", "Find Next"), Some("F3"))?,
-            &item(FIND_PREV, l("查找上一个", "Find Previous"), Some("Shift+F3"))?,
+            &item(
+                FIND_PREV,
+                l("查找上一个", "Find Previous"),
+                Some("Shift+F3"),
+            )?,
             &item(
                 FIND_REPLACE,
                 l("查找与替换…", "Find and Replace…"),
@@ -349,11 +365,7 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             )?,
             &item(REPLACE_NEXT, l("替换下一个", "Replace Next"), None)?,
             &sep()?,
-            &item(
-                SPELLCHECK_TOGGLE,
-                l("拼写检查", "Spell Check"),
-                None,
-            )?,
+            &item(SPELLCHECK_TOGGLE, l("拼写检查", "Spell Check"), None)?,
         ],
     )?;
 
@@ -410,7 +422,11 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         &[
             &item(TASK_TOGGLE, l("切换任务状态", "Toggle Task Status"), None)?,
             &item(TASK_COMPLETE, l("标记为已完成", "Mark as Complete"), None)?,
-            &item(TASK_INCOMPLETE, l("标记为未完成", "Mark as Incomplete"), None)?,
+            &item(
+                TASK_INCOMPLETE,
+                l("标记为未完成", "Mark as Incomplete"),
+                None,
+            )?,
         ],
     )?;
     let list_indent = Submenu::with_items(
@@ -430,8 +446,16 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             Some("CmdOrCtrl+0"),
         )?),
         Box::new(sep()?),
-        Box::new(item(HEADING_UP, l("提升标题级别", "Increase Heading Level"), Some("CmdOrCtrl+="))?),
-        Box::new(item(HEADING_DOWN, l("降低标题级别", "Decrease Heading Level"), Some("CmdOrCtrl+-"))?),
+        Box::new(item(
+            HEADING_UP,
+            l("提升标题级别", "Increase Heading Level"),
+            Some("CmdOrCtrl+="),
+        )?),
+        Box::new(item(
+            HEADING_DOWN,
+            l("降低标题级别", "Decrease Heading Level"),
+            Some("CmdOrCtrl+-"),
+        )?),
         Box::new(sep()?),
         Box::new(table_menu),
         Box::new(item(
@@ -464,8 +488,16 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         Box::new(task_status),
         Box::new(list_indent),
         Box::new(sep()?),
-        Box::new(item(PARAGRAPH_BEFORE, l("在上方插入段落", "Insert Paragraph Before"), None)?),
-        Box::new(item(PARAGRAPH_AFTER, l("在下方插入段落", "Insert Paragraph After"), None)?),
+        Box::new(item(
+            PARAGRAPH_BEFORE,
+            l("在上方插入段落", "Insert Paragraph Before"),
+            None,
+        )?),
+        Box::new(item(
+            PARAGRAPH_AFTER,
+            l("在下方插入段落", "Insert Paragraph After"),
+            None,
+        )?),
         Box::new(sep()?),
         Box::new(item(HR, l("水平线", "Horizontal Rule"), None)?),
     ];
@@ -523,12 +555,7 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         false,
         Some("CmdOrCtrl+Shift+1"),
     )?;
-    let v_files = check(
-        SHOW_FILES,
-        l("文件", "File"),
-        true,
-        None,
-    )?;
+    let v_files = check(SHOW_FILES, l("文件", "File"), true, None)?;
     let v_source = check(
         TOGGLE_SOURCE,
         l("源代码模式", "Source Code Mode"),
@@ -556,9 +583,21 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             &v_sidebar,
             &v_outline,
             &v_files,
-            &item(SHOW_DOC_LIST, l("文档列表", "Articles"), Some("CmdOrCtrl+Shift+2"))?,
-            &item(SHOW_FILE_TREE, l("文件树", "File Tree"), Some("CmdOrCtrl+Shift+3"))?,
-            &item(FOCUS_FOLDER_SEARCH, l("搜索", "Search"), Some("CmdOrCtrl+Shift+F"))?,
+            &item(
+                SHOW_DOC_LIST,
+                l("文档列表", "Articles"),
+                Some("CmdOrCtrl+Shift+2"),
+            )?,
+            &item(
+                SHOW_FILE_TREE,
+                l("文件树", "File Tree"),
+                Some("CmdOrCtrl+Shift+3"),
+            )?,
+            &item(
+                FOCUS_FOLDER_SEARCH,
+                l("搜索", "Search"),
+                Some("CmdOrCtrl+Shift+F"),
+            )?,
             &sep()?,
             &v_source,
             &v_split,
@@ -576,13 +615,21 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             &sep()?,
             &item(TOGGLE_STATUSBAR, l("显示状态栏", "Show Status Bar"), None)?,
             &item(WORD_COUNT, l("字数统计窗口", "Word Count"), None)?,
-            &item(TOGGLE_FULLSCREEN, l("切换全屏", "Toggle Fullscreen"), Some("F11"))?,
+            &item(
+                TOGGLE_FULLSCREEN,
+                l("切换全屏", "Toggle Fullscreen"),
+                Some("F11"),
+            )?,
             &item(
                 TOGGLE_ALWAYS_ON_TOP,
                 l("保持窗口在最前端", "Always on Top"),
                 None,
             )?,
-            &item(NEXT_TAB, l("应用内窗口切换", "Switch Between Opened Documents"), Some("Ctrl+Tab"))?,
+            &item(
+                NEXT_TAB,
+                l("应用内窗口切换", "Switch Between Opened Documents"),
+                Some("Ctrl+Tab"),
+            )?,
         ],
     )?;
 
