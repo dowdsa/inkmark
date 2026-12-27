@@ -29,6 +29,10 @@ pub struct MenuState {
     recent: Submenu<Wry>,
     /// 最近一次成功重建的最近文件路径（去重后）；相同则跳过重建
     recent_files: Option<Vec<String>>,
+    /// 依赖当前文档路径是否存在的菜单项（打开文件位置 / 在侧边栏中显示）
+    file_path_items: Vec<MenuItem<Wry>>,
+    /// 依赖 Markdown 语法开关的格式项（高亮/上标/下标）
+    format_marks: Vec<(String, MenuItem<Wry>)>,
     /// 当前菜单语言（zh / en），空最近文件占位文案用
     lang: String,
     /// 最近一次 update_menu 推来的状态；切换语言重建菜单后重放，避免勾选/禁用/最近文件回退
@@ -90,6 +94,65 @@ mod id {
     pub const EXPORT_WORD: &str = "export-word";
     pub const EXPORT_EPUB: &str = "export-epub";
     pub const EXPORT_LATEX: &str = "export-latex";
+    pub const SAVE_ALL: &str = "save-all";
+    pub const MOVE_TO: &str = "move-to";
+    pub const OPEN_FILE_LOCATION: &str = "open-file-location";
+    pub const REVEAL_IN_SIDEBAR: &str = "reveal-in-sidebar";
+    pub const IMPORT_RST: &str = "import-rst";
+    pub const IMPORT_ORG: &str = "import-org";
+    pub const IMPORT_MEDIAWIKI: &str = "import-mediawiki";
+    pub const IMPORT_TEXTILE: &str = "import-textile";
+    pub const IMPORT_OPML: &str = "import-opml";
+    pub const EXPORT_ODT: &str = "export-odt";
+    pub const EXPORT_RTF: &str = "export-rtf";
+    pub const EXPORT_MEDIAWIKI: &str = "export-mediawiki";
+    pub const EXPORT_RST: &str = "export-rst";
+    pub const EXPORT_TEXTILE: &str = "export-textile";
+    pub const EXPORT_OPML: &str = "export-opml";
+    pub const FIND_NEXT: &str = "find-next";
+    pub const FIND_PREV: &str = "find-prev";
+    pub const REPLACE_NEXT: &str = "replace-next";
+    pub const SELECT_WORD: &str = "select-word";
+    pub const SELECT_LINE: &str = "select-line";
+    pub const SELECT_BLOCK: &str = "select-block";
+    pub const DELETE_WORD: &str = "delete-word";
+    pub const DELETE_LINE: &str = "delete-line";
+    pub const SPELLCHECK_TOGGLE: &str = "spellcheck-toggle";
+    pub const HEADING_UP: &str = "heading-up";
+    pub const HEADING_DOWN: &str = "heading-down";
+    pub const TABLE_ROW_BEFORE: &str = "table-row-before";
+    pub const TABLE_ROW_AFTER: &str = "table-row-after";
+    pub const TABLE_ROW_DELETE: &str = "table-row-delete";
+    pub const TABLE_COL_BEFORE: &str = "table-col-before";
+    pub const TABLE_COL_AFTER: &str = "table-col-after";
+    pub const TABLE_COL_DELETE: &str = "table-col-delete";
+    pub const TABLE_ROW_UP: &str = "table-row-up";
+    pub const TABLE_ROW_DOWN: &str = "table-row-down";
+    pub const TABLE_COL_LEFT: &str = "table-col-left";
+    pub const TABLE_COL_RIGHT: &str = "table-col-right";
+    pub const TABLE_COPY: &str = "table-copy";
+    pub const TABLE_DELETE: &str = "table-delete";
+    pub const CODE_COPY: &str = "code-copy";
+    pub const CODE_DELETE: &str = "code-delete";
+    pub const TASK_LIST: &str = "task-list";
+    pub const TASK_TOGGLE: &str = "task-toggle";
+    pub const TASK_COMPLETE: &str = "task-complete";
+    pub const TASK_INCOMPLETE: &str = "task-incomplete";
+    pub const LIST_INDENT: &str = "indent";
+    pub const LIST_OUTDENT: &str = "outdent";
+    pub const PARAGRAPH_BEFORE: &str = "insert-paragraph-before";
+    pub const PARAGRAPH_AFTER: &str = "insert-paragraph-after";
+    pub const HIGHLIGHT: &str = "highlight";
+    pub const SUPERSCRIPT: &str = "superscript";
+    pub const SUBSCRIPT: &str = "subscript";
+    pub const SHOW_DOC_LIST: &str = "show-doc-list";
+    pub const SHOW_FILE_TREE: &str = "show-file-tree";
+    pub const FOCUS_FOLDER_SEARCH: &str = "focus-folder-search";
+    pub const TOGGLE_STATUSBAR: &str = "toggle-statusbar";
+    pub const WORD_COUNT: &str = "word-count";
+    pub const TOGGLE_FULLSCREEN: &str = "toggle-fullscreen";
+    pub const TOGGLE_ALWAYS_ON_TOP: &str = "toggle-always-on-top";
+    pub const NEXT_TAB: &str = "next-tab";
     /// 最近文件的前缀：`recent:<绝对路径>`
     pub const RECENT_PREFIX: &str = "recent:";
 }
@@ -143,8 +206,14 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
     let i_export_image = item(EXPORT_IMAGE, l("图片（PNG）…", "Image (PNG)…"), None)?;
     // 这三个走系统 Pandoc（Typora 的 Word/EPUB/LaTeX 也是 Pandoc）
     let i_export_word = item(EXPORT_WORD, "Word (.docx)…", None)?;
+    let i_export_odt = item(EXPORT_ODT, "OpenOffice (.odt)…", None)?;
+    let i_export_rtf = item(EXPORT_RTF, "RTF (.rtf)…", None)?;
     let i_export_epub = item(EXPORT_EPUB, "EPUB…", None)?;
     let i_export_latex = item(EXPORT_LATEX, "LaTeX (.tex)…", None)?;
+    let i_export_mediawiki = item(EXPORT_MEDIAWIKI, "Media Wiki (.wiki)…", None)?;
+    let i_export_rst = item(EXPORT_RST, "reStructuredText (.rst)…", None)?;
+    let i_export_textile = item(EXPORT_TEXTILE, "Textile (.textile)…", None)?;
+    let i_export_opml = item(EXPORT_OPML, "OPML (.opml)…", None)?;
     let i_print = item(PRINT, l("打印", "Print"), None)?;
     // 「导入」子菜单：这些格式都要系统 Pandoc（同 Typora）
     let import = Submenu::with_items(
@@ -156,6 +225,11 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             &item(IMPORT_LATEX, "LaTeX (.tex)…", None)?,
             &item(IMPORT_HTML, "HTML…", None)?,
             &item(IMPORT_EPUB, "EPUB…", None)?,
+            &item(IMPORT_RST, "reStructuredText (.rst)…", None)?,
+            &item(IMPORT_ORG, "Org (.org)…", None)?,
+            &item(IMPORT_MEDIAWIKI, "Media Wiki (.wiki)…", None)?,
+            &item(IMPORT_TEXTILE, "Textile (.textile)…", None)?,
+            &item(IMPORT_OPML, "OPML (.opml)…", None)?,
         ],
     )?;
     let export = Submenu::with_items(
@@ -170,10 +244,27 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             &i_export_image,
             &sep()?,
             &i_export_word,
+            &i_export_odt,
+            &i_export_rtf,
             &i_export_epub,
             &i_export_latex,
+            &i_export_mediawiki,
+            &i_export_rst,
+            &i_export_textile,
+            &i_export_opml,
         ],
     )?;
+    let i_open_location = item(
+        OPEN_FILE_LOCATION,
+        l("打开文件位置…", "Open File Location…"),
+        None,
+    )?;
+    let i_reveal_sidebar = item(
+        REVEAL_IN_SIDEBAR,
+        l("在侧边栏中显示", "Reveal in Sidebar"),
+        None,
+    )?;
+    let i_move_to = item(MOVE_TO, l("移动到…", "Move To…"), None)?;
     let file = Submenu::with_items(
         app,
         l("文件(&F)", "File(&F)"),
@@ -197,6 +288,11 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             &sep()?,
             &item(SAVE, l("保存", "Save"), Some("CmdOrCtrl+S"))?,
             &item(SAVE_AS, l("另存为…", "Save As…"), Some("CmdOrCtrl+Shift+S"))?,
+            &item(SAVE_ALL, l("保存全部打开的文件", "Save All"), None)?,
+            &i_move_to,
+            &sep()?,
+            &i_open_location,
+            &i_reveal_sidebar,
             &sep()?,
             &export,
             &i_print,
@@ -212,6 +308,26 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
     )?;
 
     // ── 编辑 ──
+    let select_menu = Submenu::with_items(
+        app,
+        l("选择", "Selection"),
+        true,
+        &[
+            &item(SELECT_ALL, l("全选", "Select All"), Some("CmdOrCtrl+A"))?,
+            &item(SELECT_WORD, l("选中当前词", "Select Word"), None)?,
+            &item(SELECT_LINE, l("选中当前行或句", "Select Line / Sentence"), None)?,
+            &item(SELECT_BLOCK, l("选中段落或块", "Select Paragraph / Block"), None)?,
+        ],
+    )?;
+    let delete_menu = Submenu::with_items(
+        app,
+        l("删除", "Delete"),
+        true,
+        &[
+            &item(DELETE_WORD, l("删除当前词", "Delete Word"), None)?,
+            &item(DELETE_LINE, l("删除当前行或句", "Delete Line / Sentence"), None)?,
+        ],
+    )?;
     let edit = Submenu::with_items(
         app,
         l("编辑(&E)", "Edit(&E)"),
@@ -220,13 +336,23 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             &item(UNDO, l("撤销", "Undo"), Some("CmdOrCtrl+Z"))?,
             &item(REDO, l("重做", "Redo"), Some("CmdOrCtrl+Shift+Z"))?,
             &sep()?,
-            &item(SELECT_ALL, l("全选", "Select All"), Some("CmdOrCtrl+A"))?,
+            &select_menu,
+            &delete_menu,
             &sep()?,
             &item(FIND, l("查找…", "Find…"), Some("CmdOrCtrl+F"))?,
+            &item(FIND_NEXT, l("查找下一个", "Find Next"), Some("F3"))?,
+            &item(FIND_PREV, l("查找上一个", "Find Previous"), Some("Shift+F3"))?,
             &item(
                 FIND_REPLACE,
                 l("查找与替换…", "Find and Replace…"),
                 Some("CmdOrCtrl+H"),
+            )?,
+            &item(REPLACE_NEXT, l("替换下一个", "Replace Next"), None)?,
+            &sep()?,
+            &item(
+                SPELLCHECK_TOGGLE,
+                l("拼写检查", "Spell Check"),
+                None,
             )?,
         ],
     )?;
@@ -245,6 +371,57 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             Some(&format!("CmdOrCtrl+{}", n + 1)),
         )?));
     }
+    let table_menu = Submenu::with_items(
+        app,
+        l("表格", "Table"),
+        true,
+        &[
+            &item(TABLE, l("插入表格", "Insert Table"), Some("CmdOrCtrl+T"))?,
+            &sep()?,
+            &item(TABLE_ROW_BEFORE, l("上方插入行", "Add Row Above"), None)?,
+            &item(TABLE_ROW_AFTER, l("下方插入行", "Add Row Below"), None)?,
+            &item(TABLE_ROW_DELETE, l("删除行", "Delete Row"), None)?,
+            &item(TABLE_COL_BEFORE, l("左侧插入列", "Add Column Before"), None)?,
+            &item(TABLE_COL_AFTER, l("右侧插入列", "Add Column After"), None)?,
+            &item(TABLE_COL_DELETE, l("删除列", "Delete Column"), None)?,
+            &sep()?,
+            &item(TABLE_ROW_UP, l("上移该行", "Move Row Up"), None)?,
+            &item(TABLE_ROW_DOWN, l("下移该行", "Move Row Down"), None)?,
+            &item(TABLE_COL_LEFT, l("左移该列", "Move Column Left"), None)?,
+            &item(TABLE_COL_RIGHT, l("右移该列", "Move Column Right"), None)?,
+            &sep()?,
+            &item(TABLE_COPY, l("复制表格", "Copy Table"), None)?,
+            &item(TABLE_DELETE, l("删除表格", "Delete Table"), None)?,
+        ],
+    )?;
+    let code_tools = Submenu::with_items(
+        app,
+        l("代码工具", "Code Tools"),
+        true,
+        &[
+            &item(CODE_COPY, l("复制代码块内容", "Copy Code Content"), None)?,
+            &item(CODE_DELETE, l("删除代码块", "Delete Code Block"), None)?,
+        ],
+    )?;
+    let task_status = Submenu::with_items(
+        app,
+        l("任务状态", "Task Status"),
+        true,
+        &[
+            &item(TASK_TOGGLE, l("切换任务状态", "Toggle Task Status"), None)?,
+            &item(TASK_COMPLETE, l("标记为已完成", "Mark as Complete"), None)?,
+            &item(TASK_INCOMPLETE, l("标记为未完成", "Mark as Incomplete"), None)?,
+        ],
+    )?;
+    let list_indent = Submenu::with_items(
+        app,
+        l("列表缩进", "List Indentation"),
+        true,
+        &[
+            &item(LIST_INDENT, l("增加缩进", "Indent"), None)?,
+            &item(LIST_OUTDENT, l("减少缩进", "Outdent"), None)?,
+        ],
+    )?;
     let p_extra: Vec<Box<dyn IsMenuItem<Wry>>> = vec![
         Box::new(sep()?),
         Box::new(item(
@@ -253,29 +430,43 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             Some("CmdOrCtrl+0"),
         )?),
         Box::new(sep()?),
+        Box::new(item(HEADING_UP, l("提升标题级别", "Increase Heading Level"), Some("CmdOrCtrl+="))?),
+        Box::new(item(HEADING_DOWN, l("降低标题级别", "Decrease Heading Level"), Some("CmdOrCtrl+-"))?),
+        Box::new(sep()?),
+        Box::new(table_menu),
+        Box::new(item(
+            CODE_BLOCK,
+            l("代码块", "Code Block"),
+            Some("CmdOrCtrl+Shift+K"),
+        )?),
+        Box::new(code_tools),
+        Box::new(sep()?),
         Box::new(item(
             BLOCKQUOTE,
             l("引用", "Blockquote"),
             Some("CmdOrCtrl+Shift+Q"),
         )?),
         Box::new(item(
-            CODE_BLOCK,
-            l("代码块", "Code Block"),
-            Some("CmdOrCtrl+Shift+K"),
+            ORDERED_LIST,
+            l("有序列表", "Ordered List"),
+            Some("CmdOrCtrl+Shift+["),
         )?),
-        Box::new(sep()?),
         Box::new(item(
             BULLET_LIST,
             l("无序列表", "Bullet List"),
             Some("CmdOrCtrl+Shift+]"),
         )?),
         Box::new(item(
-            ORDERED_LIST,
-            l("有序列表", "Ordered List"),
-            Some("CmdOrCtrl+Shift+["),
+            TASK_LIST,
+            l("任务列表", "Task List"),
+            Some("CmdOrCtrl+Shift+X"),
         )?),
+        Box::new(task_status),
+        Box::new(list_indent),
         Box::new(sep()?),
-        Box::new(item(TABLE, l("表格", "Table"), Some("CmdOrCtrl+T"))?),
+        Box::new(item(PARAGRAPH_BEFORE, l("在上方插入段落", "Insert Paragraph Before"), None)?),
+        Box::new(item(PARAGRAPH_AFTER, l("在下方插入段落", "Insert Paragraph After"), None)?),
+        Box::new(sep()?),
         Box::new(item(HR, l("水平线", "Horizontal Rule"), None)?),
     ];
     p_items.extend(p_extra);
@@ -283,6 +474,9 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
     let paragraph = Submenu::with_items(app, l("段落(&P)", "Paragraph(&P)"), true, &p_refs)?;
 
     // ── 格式 ──
+    let i_highlight = item(HIGHLIGHT, l("高亮", "Highlight"), None)?;
+    let i_superscript = item(SUPERSCRIPT, l("上标", "Superscript"), None)?;
+    let i_subscript = item(SUBSCRIPT, l("下标", "Subscript"), None)?;
     let format = Submenu::with_items(
         app,
         l("格式(&O)", "Format(&O)"),
@@ -291,15 +485,19 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             &item(STRONG, l("粗体", "Bold"), Some("CmdOrCtrl+B"))?,
             &item(EMPHASIS, l("斜体", "Italic"), Some("CmdOrCtrl+I"))?,
             &item(
-                STRIKETHROUGH,
-                l("删除线", "Strikethrough"),
-                Some("Alt+Shift+5"),
-            )?,
-            &item(
                 INLINE_CODE,
                 l("行内代码", "Inline Code"),
                 Some("CmdOrCtrl+`"),
             )?,
+            &sep()?,
+            &item(
+                STRIKETHROUGH,
+                l("删除线", "Strikethrough"),
+                Some("Alt+Shift+5"),
+            )?,
+            &i_highlight,
+            &i_superscript,
+            &i_subscript,
             &sep()?,
             &item(LINK, l("链接…", "Link…"), Some("CmdOrCtrl+K"))?,
             &item(IMAGE, l("图片…", "Image…"), Some("CmdOrCtrl+Shift+I"))?,
@@ -327,9 +525,9 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
     )?;
     let v_files = check(
         SHOW_FILES,
-        l("文件列表", "File List"),
+        l("文件", "File"),
         true,
-        Some("CmdOrCtrl+Shift+2"),
+        None,
     )?;
     let v_source = check(
         TOGGLE_SOURCE,
@@ -358,6 +556,9 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             &v_sidebar,
             &v_outline,
             &v_files,
+            &item(SHOW_DOC_LIST, l("文档列表", "Articles"), Some("CmdOrCtrl+Shift+2"))?,
+            &item(SHOW_FILE_TREE, l("文件树", "File Tree"), Some("CmdOrCtrl+Shift+3"))?,
+            &item(FOCUS_FOLDER_SEARCH, l("搜索", "Search"), Some("CmdOrCtrl+Shift+F"))?,
             &sep()?,
             &v_source,
             &v_split,
@@ -372,6 +573,16 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
                 l("实际大小", "Actual Size"),
                 Some("CmdOrCtrl+Shift+0"),
             )?,
+            &sep()?,
+            &item(TOGGLE_STATUSBAR, l("显示状态栏", "Show Status Bar"), None)?,
+            &item(WORD_COUNT, l("字数统计窗口", "Word Count"), None)?,
+            &item(TOGGLE_FULLSCREEN, l("切换全屏", "Toggle Fullscreen"), Some("F11"))?,
+            &item(
+                TOGGLE_ALWAYS_ON_TOP,
+                l("保持窗口在最前端", "Always on Top"),
+                None,
+            )?,
+            &item(NEXT_TAB, l("应用内窗口切换", "Switch Between Opened Documents"), Some("Ctrl+Tab"))?,
         ],
     )?;
 
@@ -437,9 +648,21 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             i_export_pdf,
             i_export_image,
             i_export_word,
+            i_export_odt,
+            i_export_rtf,
             i_export_epub,
             i_export_latex,
+            i_export_mediawiki,
+            i_export_rst,
+            i_export_textile,
+            i_export_opml,
             i_print,
+        ],
+        file_path_items: vec![i_move_to, i_open_location, i_reveal_sidebar],
+        format_marks: vec![
+            (HIGHLIGHT.to_string(), i_highlight),
+            (SUPERSCRIPT.to_string(), i_superscript),
+            (SUBSCRIPT.to_string(), i_subscript),
         ],
         themes,
         views: vec![
@@ -496,6 +719,10 @@ pub struct MenuSync {
     pub split_mode: bool,
     pub focus_mode: bool,
     pub typewriter_mode: bool,
+    pub highlight: bool,
+    pub superscript: bool,
+    pub subscript: bool,
+    pub has_path: bool,
     pub recent_files: Vec<String>,
 }
 
@@ -506,6 +733,19 @@ fn apply_sync(app: &AppHandle, state: &mut MenuState, sync: &MenuSync) -> Result
     state.format.set_enabled(sync.can_edit).map_err(e)?;
     for it in &state.export_items {
         it.set_enabled(sync.can_edit).map_err(e)?;
+    }
+    for it in &state.file_path_items {
+        it.set_enabled(sync.has_path).map_err(e)?;
+    }
+    for (name, it) in &state.format_marks {
+        let enabled = sync.can_edit
+            && match name.as_str() {
+                id::HIGHLIGHT => sync.highlight,
+                id::SUPERSCRIPT => sync.superscript,
+                id::SUBSCRIPT => sync.subscript,
+                _ => false,
+            };
+        it.set_enabled(enabled).map_err(e)?;
     }
     for (tid, it) in &state.themes {
         it.set_checked(tid == &sync.theme_id).map_err(e)?;

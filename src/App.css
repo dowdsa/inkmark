@@ -66,7 +66,9 @@ button {
 .errorbar {
   margin: 8px 12px;
   padding: 8px 14px;
+  font: inherit;
   font-size: 14px;
+  text-align: left;
   color: #b42318;
   background: color-mix(in srgb, #fef3f2 86%, var(--bg-color));
   border: 1px solid color-mix(in srgb, #fecdca 80%, transparent);

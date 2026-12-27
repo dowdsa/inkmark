@@ -205,6 +205,10 @@ export function updateMenu(state: {
   splitMode: boolean
   focusMode: boolean
   typewriterMode: boolean
+  highlight: boolean
+  superscript: boolean
+  subscript: boolean
+  hasPath: boolean
   recentFiles: string[]
 }): Promise<void> {
   // Rust 侧收的是一个 MenuSync 结构体（避开 clippy 的 too_many_arguments），所以包一层 sync
@@ -251,7 +255,36 @@ export function uploadImage(
 const DOCX_FILTERS = [{ name: 'Word', extensions: ['docx'] }]
 const EPUB_FILTERS = [{ name: 'EPUB', extensions: ['epub'] }]
 const LATEX_FILTERS = [{ name: 'LaTeX', extensions: ['tex'] }]
-export const PANDOC_FILTERS = { docx: DOCX_FILTERS, epub: EPUB_FILTERS, latex: LATEX_FILTERS } as const
+const ODT_FILTERS = [{ name: 'OpenOffice', extensions: ['odt'] }]
+const RTF_FILTERS = [{ name: 'RTF', extensions: ['rtf'] }]
+const MEDIAWIKI_FILTERS = [{ name: 'Media Wiki', extensions: ['wiki'] }]
+const RST_FILTERS = [{ name: 'reStructuredText', extensions: ['rst'] }]
+const TEXTILE_FILTERS = [{ name: 'Textile', extensions: ['textile'] }]
+const OPML_FILTERS = [{ name: 'OPML', extensions: ['opml'] }]
+export type PandocExportFormat =
+  | 'docx'
+  | 'epub'
+  | 'latex'
+  | 'odt'
+  | 'rtf'
+  | 'mediawiki'
+  | 'rst'
+  | 'textile'
+  | 'opml'
+export const PANDOC_FILTERS: Record<
+  PandocExportFormat,
+  { name: string; extensions: string[] }[]
+> = {
+  docx: DOCX_FILTERS,
+  epub: EPUB_FILTERS,
+  latex: LATEX_FILTERS,
+  odt: ODT_FILTERS,
+  rtf: RTF_FILTERS,
+  mediawiki: MEDIAWIKI_FILTERS,
+  rst: RST_FILTERS,
+  textile: TEXTILE_FILTERS,
+  opml: OPML_FILTERS,
+}
 
 /** 导出 Word/EPUB/LaTeX：调系统 Pandoc。失败错误含 PANDOC_MISSING = 没装 pandoc */
 export function exportPandoc(
@@ -292,11 +325,29 @@ export function listDocuments(root: string): Promise<DocEntry[]> {
 }
 
 /** 「文件 → 导入」：这些格式走系统 Pandoc 转成 markdown */
-export const IMPORT_FILTERS = {
+export type PandocImportFormat =
+  | 'docx'
+  | 'latex'
+  | 'html'
+  | 'epub'
+  | 'rst'
+  | 'org'
+  | 'mediawiki'
+  | 'textile'
+  | 'opml'
+export const IMPORT_FILTERS: Record<
+  PandocImportFormat,
+  { name: string; extensions: string[] }[]
+> = {
   docx: [{ name: 'Word', extensions: ['docx'] }],
   latex: [{ name: 'LaTeX', extensions: ['tex', 'latex'] }],
   html: [{ name: 'HTML', extensions: ['html', 'htm'] }],
   epub: [{ name: 'EPUB', extensions: ['epub'] }],
+  rst: [{ name: 'reStructuredText', extensions: ['rst', 'rest'] }],
+  org: [{ name: 'Org', extensions: ['org'] }],
+  mediawiki: [{ name: 'Media Wiki', extensions: ['wiki', 'dokuwiki'] }],
+  textile: [{ name: 'Textile', extensions: ['textile'] }],
+  opml: [{ name: 'OPML', extensions: ['opml'] }],
 }
 
 /** 按指定过滤器选文件（导入用） */

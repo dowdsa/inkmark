@@ -330,6 +330,54 @@ export function SourceEditor({
         } else if (id === 'select-all') {
           view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } })
           view.focus()
+        } else if (
+          id === 'select-word' ||
+          id === 'select-line' ||
+          id === 'select-block' ||
+          id === 'delete-word' ||
+          id === 'delete-line'
+        ) {
+          const state = view.state
+          const sel = state.selection.main
+          const line = state.doc.lineAt(sel.head)
+          let from = line.from
+          let to = line.to
+          if (id === 'select-word' || id === 'delete-word') {
+            const text = line.text
+            const off = sel.head - line.from
+            const isWord = (ch: string) => /[\p{L}\p{N}_]/u.test(ch)
+            let a = off
+            let b = off
+            if (off < text.length && isWord(text[off])) {
+              while (a > 0 && isWord(text[a - 1])) a--
+              while (b < text.length && isWord(text[b])) b++
+            } else if (off > 0 && isWord(text[off - 1])) {
+              while (a > 0 && isWord(text[a - 1])) a--
+              while (b < text.length && isWord(text[b])) b++
+            } else {
+              a = b = off
+            }
+            from = line.from + a
+            to = line.from + b
+          } else if (id === 'select-block') {
+            let startLine = line.number
+            let endLine = line.number
+            while (startLine > 1 && state.doc.line(startLine - 1).text.trim() !== '') startLine--
+            while (endLine < state.doc.lines && state.doc.line(endLine + 1).text.trim() !== '') endLine++
+            from = state.doc.line(startLine).from
+            to = state.doc.line(endLine).to
+          }
+          if (from === to && id !== 'delete-line') return
+          if (id === 'delete-line') {
+            const end = line.to < state.doc.length ? line.to + 1 : line.to
+            view.dispatch({ changes: { from: line.from, to: end, insert: '' } })
+          } else if (id === 'delete-word') {
+            if (from === to) return
+            view.dispatch({ changes: { from, to, insert: '' } })
+          } else {
+            view.dispatch({ selection: { anchor: from, head: to } })
+          }
+          view.focus()
         }
       },
       getMarkdown: () => {

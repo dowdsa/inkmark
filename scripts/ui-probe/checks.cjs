@@ -2306,6 +2306,207 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       await restoreApp.close()
     }
 
+    // 回归锁：Typora 风格高优先级菜单项（段落/格式/编辑/文件/视图）
+    const featApp = await openApp({
+      chromium,
+      prefs: {
+        'inkmark.settings.v1': JSON.stringify({
+          markdown: { highlight: true, superscript: true, subscript: true, inlineMath: true },
+        }),
+      },
+    })
+    try {
+      const fp = featApp.page
+      const menuText = async (key) => {
+        await fp.click(`#menu-${key}`)
+        await fp.waitForTimeout(120)
+        const text = await fp.evaluate(() => document.querySelector('.menu-popup')?.textContent ?? '')
+        await fp.keyboard.press('Escape')
+        await fp.waitForTimeout(100)
+        return text
+      }
+      const pText = await menuText('paragraph')
+      c.ok(
+        '段落菜单补齐：提升/降低标题、表格操作、代码工具、任务列表/状态、列表缩进、上下插入段落',
+        ['提升标题级别', '降低标题级别', '表格', '代码工具', '任务列表', '任务状态', '列表缩进', '在上方插入段落', '在下方插入段落'].every((s) => pText.includes(s)),
+        pText.slice(0, 120),
+      )
+      const fText = await menuText('format')
+      c.ok('格式菜单补齐：高亮/上标/下标入口可用', ['高亮', '上标', '下标'].every((s) => fText.includes(s)), fText.slice(0, 80))
+      const eText = await menuText('edit')
+      c.ok('编辑菜单补齐：选择/删除子菜单、查找上下一个、替换下一个、拼写检查', ['选择', '删除', '查找下一个', '查找上一个', '替换下一个', '拼写检查'].every((s) => eText.includes(s)), eText.slice(0, 120))
+      const fileText = await menuText('file')
+      c.ok('文件菜单补齐：保存全部、打开文件位置、在侧边栏显示、导入导出入口', ['保存全部打开的文件', '移动到', '打开文件位置', '在侧边栏中显示', '导入', '导出'].every((s) => fileText.includes(s)), fileText.slice(0, 160))
+      const vText = await menuText('view')
+      c.ok('视图菜单补齐：文档列表/文件树/搜索、状态栏、字数窗口、全屏、置顶、窗口切换', ['文档列表', '文件树', '搜索', '显示状态栏', '字数统计窗口', '切换全屏', '保持窗口在最前端', '应用内窗口切换'].every((s) => vText.includes(s)), vText.slice(0, 120))
+
+      await fp.evaluate(() => {
+        window.__copied = []
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: { writeText: async (t) => { window.__copied.push(t) } },
+        })
+      })
+
+      // 语言/标题层级
+      await featApp.loadDemo()
+      await fp.click('#write p:has-text("普通段落")')
+      await fp.waitForTimeout(180)
+      await featApp.menu('heading-up')
+      await fp.waitForTimeout(300)
+      c.ok('提升标题级别：普通段落 → 一级标题', await fp.evaluate(() => [...document.querySelectorAll('#write h1')].some((h) => (h.textContent || '').includes('普通段落'))))
+      await featApp.menu('heading-down')
+      await fp.waitForTimeout(300)
+      c.ok('降低标题级别：一级标题 → 二级标题', await fp.evaluate(() => [...document.querySelectorAll('#write h2')].some((h) => (h.textContent || '').includes('普通段落'))))
+
+      // 任务列表与任务状态
+      await featApp.loadDemo()
+      await fp.click('#write p:has-text("普通段落")')
+      await fp.waitForTimeout(180)
+      await featApp.menu('task-list')
+      await fp.waitForTimeout(300)
+      c.ok('任务列表命令：普通段落变成勾选任务', await fp.evaluate(() => {
+        const item = [...document.querySelectorAll('#write li[data-item-type="task"]')].find((li) => (li.textContent || '').includes('普通段落'))
+        return !!item && item.getAttribute('data-checked') === 'false'
+      }))
+      await featApp.menu('task-complete')
+      await fp.waitForTimeout(250)
+      c.ok('任务状态：标记为已完成', await fp.evaluate(() => {
+        const item = [...document.querySelectorAll('#write li[data-item-type="task"]')].find((li) => (li.textContent || '').includes('普通段落'))
+        return item?.getAttribute('data-checked') === 'true'
+      }))
+      await featApp.menu('task-toggle')
+      await fp.waitForTimeout(250)
+      c.ok('任务状态：切换任务状态（已完成 → 未完成）', await fp.evaluate(() => {
+        const item = [...document.querySelectorAll('#write li[data-item-type="task"]')].find((li) => (li.textContent || '').includes('普通段落'))
+        return item?.getAttribute('data-checked') === 'false'
+      }))
+
+      // 表格操作与代码工具
+      await featApp.loadDemo()
+      const rowCount = () => fp.evaluate(() => document.querySelectorAll('#write table tr').length)
+      const colCount = () => fp.evaluate(() => document.querySelectorAll('#write table tr:first-child th, #write table tr:first-child td').length)
+      await fp.click('#write table td:has-text("中文")')
+      await fp.waitForTimeout(180)
+      await featApp.menu('table-row-after')
+      await fp.waitForTimeout(250)
+      const rowsAfter = await rowCount()
+      await featApp.menu('table-col-after')
+      await fp.waitForTimeout(250)
+      const colsAfter = await colCount()
+      await featApp.menu('table-copy')
+      await fp.waitForTimeout(200)
+      const copiedTable = await fp.evaluate(() => window.__copied.pop() ?? '')
+      c.ok('表格操作：下方插入行 + 右侧插入列 + 复制表格 TSV', rowsAfter === 4 && colsAfter === 4 && copiedTable.includes('中文'), JSON.stringify({ rowsAfter, colsAfter, copiedTable }))
+      await featApp.menu('table-row-delete')
+      await featApp.menu('table-col-delete')
+      await fp.waitForTimeout(250)
+      c.ok('表格操作：删除行/删除列', (await rowCount()) === 3 && (await colCount()) === 3)
+      await featApp.menu('table-delete')
+      await fp.waitForTimeout(250)
+      c.ok('表格操作：删除表格', (await fp.evaluate(() => document.querySelectorAll('#write table').length)) === 0)
+      await featApp.loadDemo()
+      const codeCountBefore = await fp.evaluate(() => document.querySelectorAll('#write .milkdown-code-block').length)
+      await fp.click('#write .milkdown-code-block')
+      await fp.waitForTimeout(200)
+      await featApp.menu('code-copy')
+      await fp.waitForTimeout(200)
+      c.ok('代码工具：复制代码块内容', await fp.evaluate(() => (window.__copied.pop() ?? '').includes('fn main()')))
+      await featApp.menu('code-delete')
+      await fp.waitForTimeout(250)
+      c.ok('代码工具：删除代码块', (await fp.evaluate(() => document.querySelectorAll('#write .milkdown-code-block').length)) === codeCountBefore - 1)
+
+      // 格式标记 / 选择删除
+      await featApp.loadDemo()
+      await fp.click('#write p:has-text("普通段落")')
+      await fp.keyboard.press('Home')
+      await fp.keyboard.press('Shift+End')
+      await fp.waitForTimeout(150)
+      await featApp.menu('highlight')
+      await fp.waitForTimeout(250)
+      c.ok('格式菜单：高亮命令给选中文字加 mark', (await fp.evaluate(() => document.querySelectorAll('#write mark').length)) > 0)
+      await featApp.menu('select-word')
+      await fp.waitForTimeout(150)
+      c.ok('编辑菜单：选中当前词', (await fp.evaluate(() => (window.getSelection()?.toString() ?? '').length > 0)))
+      const beforeDel = await fp.evaluate(() => document.querySelector('#write')?.innerText ?? '')
+      await featApp.menu('delete-word')
+      await fp.waitForTimeout(250)
+      c.ok('编辑菜单：删除当前词', (await fp.evaluate(() => document.querySelector('#write')?.innerText ?? '')) !== beforeDel)
+
+      // 文件动作
+      await featApp.loadDemo()
+      await fp.click('#write p:has-text("普通段落")')
+      await fp.keyboard.type('AB')
+      await fp.waitForTimeout(350)
+      await fp.evaluate(() => (window.__calls.length = 0))
+      await featApp.menu('save-all')
+      await fp.waitForTimeout(900)
+      c.ok('文件菜单：保存全部打开的文件写盘', await fp.evaluate(() => window.__calls.some((c) => c[0] === 'write_file' && String(c[1]?.content).includes('AB'))))
+      await fp.evaluate(() => (window.__calls.length = 0))
+      await featApp.menu('open-file-location')
+      await fp.waitForTimeout(300)
+      c.ok('文件菜单：打开文件位置调用系统打开目录', await fp.evaluate(() => window.__calls.some((c) => c[0] === 'plugin:opener|open_path' && c[1]?.path === '/tmp')))
+      await featApp.menu('reveal-in-sidebar')
+      await fp.waitForTimeout(250)
+      c.ok('文件菜单：在侧边栏中显示切回文件树', await fp.evaluate(() => document.querySelector('.tab-item') !== null && !!document.querySelector('#file-library')))
+      await fp.evaluate(() => (window.__calls.length = 0))
+      await featApp.menu('export-odt')
+      await fp.waitForTimeout(700)
+      c.ok('文件菜单：额外 Pandoc 导出（OpenOffice odt）', await fp.evaluate(() => window.__calls.some((c) => c[0] === 'export_pandoc' && c[1]?.format === 'odt')))
+
+      // 视图动作
+      await featApp.menu('toggle-statusbar')
+      await fp.waitForTimeout(200)
+      c.ok('视图菜单：隐藏状态栏', (await fp.evaluate(() => !!document.querySelector('#ty-footer'))) === false)
+      await featApp.menu('word-count')
+      await fp.waitForTimeout(300)
+      c.ok('视图菜单：字数统计窗口 → 恢复状态栏并展开字数弹窗', await fp.evaluate(() => !!document.querySelector('#ty-footer') && !!document.querySelector('#footer-word-count-info')))
+      await featApp.menu('show-doc-list')
+      await fp.waitForTimeout(350)
+      c.ok('视图菜单：文档列表', await fp.evaluate(() => document.querySelector('#file-view-toggle')?.getAttribute('aria-pressed') === 'true'))
+      await featApp.menu('show-file-tree')
+      await fp.waitForTimeout(350)
+      c.ok('视图菜单：文件树', await fp.evaluate(() => document.querySelector('#file-view-toggle')?.getAttribute('aria-pressed') === 'false'))
+      await featApp.menu('focus-folder-search')
+      await fp.waitForTimeout(250)
+      c.ok('视图菜单：搜索聚焦文件栏搜索框', await fp.evaluate(() => document.activeElement?.id === 'file-library-search-input'))
+      await fp.evaluate(() => (window.__calls.length = 0))
+      await featApp.menu('toggle-fullscreen')
+      await featApp.menu('toggle-always-on-top')
+      await fp.waitForTimeout(300)
+      c.ok('视图菜单：全屏/置顶调用窗口 API', await fp.evaluate(() => window.__calls.some((c) => c[0] === 'plugin:window|set_fullscreen') && window.__calls.some((c) => c[0] === 'plugin:window|set_always_on_top')))
+      await featApp.loadDemo()
+      await featApp.loadDemo()
+      await fp.waitForTimeout(200)
+      const activeBefore = await fp.evaluate(() => document.querySelector('.tab-item.active')?.getAttribute('data-tab-id'))
+      await featApp.menu('next-tab')
+      await fp.waitForTimeout(400)
+      const activeAfter = await fp.evaluate(() => document.querySelector('.tab-item.active')?.getAttribute('data-tab-id'))
+      c.ok('视图菜单：应用内窗口切换（Ctrl+Tab）切到下一个标签', Boolean(activeBefore && activeAfter && activeBefore !== activeAfter), JSON.stringify({ activeBefore, activeAfter }))
+      c.ok('高优先级菜单能力无 pageerror', featApp.realErrors().length === 0, featApp.realErrors().join(' | ').slice(0, 200))
+    } finally {
+      await featApp.close()
+    }
+
+    // 回归锁：已打开一个导航菜单时，直接点另一个导航项，第一下就该无缝切换
+    await page.click('#menu-file')
+    await page.waitForTimeout(120)
+    await page.click('#menu-edit')
+    await page.waitForTimeout(150)
+    c.ok(
+      '打开导航菜单后点另一个导航项，一次点击无缝切换',
+      await page.evaluate(() => {
+        const popup = document.querySelector('.menu-popup')
+        return (
+          popup?.getAttribute('data-menu') === 'edit' &&
+          document.querySelector('#menu-edit')?.getAttribute('aria-expanded') === 'true' &&
+          document.querySelector('#menu-file')?.getAttribute('aria-expanded') === 'false'
+        )
+      }),
+    )
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(150)
+
   } catch (e) {
     // finally 里的 process.exit 会把异常吞掉（曾经 masking 了一个右键点击失败），必须显式记一笔
     c.ok('探针自身无异常', false, String(e).slice(0, 300))

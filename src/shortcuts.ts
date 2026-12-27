@@ -31,6 +31,11 @@ const EDITOR_SHORTCUTS: readonly (readonly [key: string, id: string, accel: stri
   ['mod+k', 'link', 'Ctrl+K'],
   ['mod+shift+i', 'image', 'Ctrl+Shift+I'],
   ['mod+\\', 'clear-format', 'Ctrl+\\'],
+  ['mod+=', 'heading-up', 'Ctrl+='],
+  ['mod+-', 'heading-down', 'Ctrl+-'],
+  ['mod+shift+x', 'task-list', 'Ctrl+Shift+X'],
+  ['f3', 'find-next', 'F3'],
+  ['shift+f3', 'find-prev', 'Shift+F3'],
 ]
 
 export const EDITOR_KEYS: Record<string, string> = {}
@@ -58,6 +63,8 @@ const CODE_KEYS: Record<string, string> = {
   Digit4: '4',
   Digit5: '5',
   Digit6: '6',
+  Equal: '=',
+  Minus: '-',
 }
 
 export function eventKey(e: KeyboardEvent): string {

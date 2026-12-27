@@ -37,7 +37,7 @@
 > - 状态栏移回**正文卡片底部**（`.ty-footer` 是 `.typora-content` flex 列里卡片下方的一条，同卡片底色/边框/下圆角，与卡片是一整张悬浮卡片；底部留 12px 画布缝）
 > - 右侧窗口间隙减半（`--canvas-right-gap: 10px`）；**滚动条进卡片里**：`#write`/`.source-editor` 成为滚动容器（`.typora-content` 不再滚动，`overflow:hidden`），打字机插件 scroller 改 `closest('#write')`
 > - 打开文件的标签栏放到正文卡片上方（`.app-tabbar` left = 侧栏宽），侧栏「文件/大纲」与它在同一带（y 36~76）上下齐平（`#typora-sidebar` top = `--navbar-h`，tab wrapper 高 = `--tabbar-h`）
-> - 导航栏七个菜单的下拉改为**自绘菜单**（`src/menus.ts` 镜像 `menu.rs`；卡片圆角/配色跟随 UI，支持子菜单/勾选/禁用/快捷键文案；点条目走同一个 `onMenu(id)`）；原生菜单仍保留作加速键
+> - 导航栏七个菜单的下拉改为**自绘菜单**（`src/menus.ts` 镜像 `menu.rs`；卡片圆角/配色跟随 UI，支持子菜单/勾选/禁用/快捷键文案；点条目走同一个 `onMenu(id)`）；原生菜单仍保留作加速键；菜单外点击用 document pointerdown 监听（不再用全屏遮罩），已开一个顶层菜单时点另一个顶层项一次点击无缝切换；2026-12-27 已补：段落标题升降/表格操作/代码工具/任务列表状态/列表缩进/上下插入段落，格式高亮/上标/下标，编辑选择删除/查找上下一个/替换下一个/拼写检查，文件保存全部/移动到/打开位置/侧栏显示/额外 Pandoc 导入导出，视图文档列表/文件树/搜索/状态栏/字数窗口/全屏/置顶/Ctrl+Tab
 >
 > 2026-12-24 五次调整：窗口改为 `visible: false` 隐藏启动，前端 React 挂载后 `show()`（+ `setFocus()`，index.html 1.5s 兜底），WebView2 初始化期间不再露空白窗口；编辑器 Suspense fallback 改为空白卡片（去掉骨架条闪动），启动占位同样极简。
 >

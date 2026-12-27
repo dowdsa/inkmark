@@ -25,12 +25,26 @@ import {
   toggleStrongCommand,
   wrapInBlockquoteCommand,
   wrapInBulletListCommand,
-  wrapInHeadingCommand,
   wrapInOrderedListCommand,
+  sinkListItemCommand,
+  liftListItemCommand,
 } from '@milkdown/kit/preset/commonmark'
 import { insertTableCommand, toggleStrikethroughCommand } from '@milkdown/kit/preset/gfm'
 import { redoCommand, undoCommand } from '@milkdown/kit/plugin/history'
-import { selectAll as selectAllCommand } from '@milkdown/kit/prose/commands'
+import { selectAll as selectAllCommand, toggleMark } from '@milkdown/kit/prose/commands'
+import {
+  addRowBefore,
+  addRowAfter,
+  addColumnBefore,
+  addColumnAfter,
+  deleteRow,
+  deleteColumn,
+  deleteTable,
+  isInTable,
+  moveTableRow,
+  moveTableColumn,
+  selectedRect,
+} from '@milkdown/kit/prose/tables'
 import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state'
 import type { EditorState } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
@@ -71,6 +85,106 @@ import {
 } from './assistPlugins.ts'
 import { inkmarkHighlightStyle } from './highlightStyle.ts'
 import { findMatchesInText, type SearchOpts } from '../search.ts'
+
+function setHeadingAtSelection(view: EditorView, level: number): void {
+  const { state } = view
+  const { $from } = state.selection
+  const parent = $from.parent
+  if (!parent.isTextblock) return
+  const pos = $from.before($from.depth)
+  if (level <= 0) {
+    if (parent.type.name === 'paragraph') return
+    view.dispatch(state.tr.setNodeMarkup(pos, state.schema.nodes.paragraph, null))
+  } else {
+    const type = state.schema.nodes.heading
+    if (!type) return
+    const lv = Math.max(1, Math.min(6, level))
+    view.dispatch(
+      state.tr.setNodeMarkup(pos, type, {
+        ...(parent.type.name === 'heading' ? parent.attrs : {}),
+        level: lv,
+      }),
+    )
+  }
+  view.focus()
+}
+
+function makeTaskListAtSelection(view: EditorView): void {
+  const { state } = view
+  const { $from } = state.selection
+  const { list_item: listItem, bullet_list: bulletList, paragraph } = state.schema.nodes
+  if (!listItem || !bulletList || !paragraph) return
+  let depth = $from.depth
+  while (depth > 0) {
+    const node = $from.node(depth)
+    if (node.type.name === 'list_item') {
+      const pos = $from.before(depth)
+      if (node.attrs.checked == null) {
+        view.dispatch(state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, checked: false }))
+      }
+      view.focus()
+      return
+    }
+    depth--
+  }
+  const parent = $from.parent
+  if (parent.type.name !== 'paragraph') return
+  const pos = $from.before($from.depth)
+  const offset = $from.parentOffset
+  const li = listItem.create({ checked: false }, parent)
+  const list = bulletList.create(null, li)
+  const tr = state.tr.replaceWith(pos, pos + parent.nodeSize, list)
+  tr.setSelection(TextSelection.create(tr.doc, pos + 3 + offset))
+  view.dispatch(tr)
+  view.focus()
+}
+
+function findCodeBlock(view: EditorView): { pos: number; node: PMNode } | null {
+  const { state } = view
+  const { $from } = state.selection
+  let depth = $from.depth
+  while (depth > 0) {
+    const node = $from.node(depth)
+    if (node.type.name === 'code_block') return { pos: $from.before(depth), node }
+    depth--
+  }
+  const active = document.activeElement
+  if (active) {
+    let found: { pos: number; node: PMNode } | null = null
+    state.doc.descendants((node, pos) => {
+      if (found) return false
+      if (node.type.name !== 'code_block') return true
+      const dom = view.nodeDOM(pos)
+      if (dom instanceof Node && dom.contains(active)) found = { pos, node }
+      return !found
+    })
+    return found
+  }
+  return null
+}
+
+/** 复制纯文本到系统剪贴板；Clipboard API 不可用（或测试环境未实现）时退回 execCommand */
+function copyText(text: string): void {
+  const fallback = () => {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    try {
+      document.execCommand('copy')
+    } catch {
+      /* 无权限时忽略 */
+    }
+    ta.remove()
+  }
+  if (navigator.clipboard?.writeText) {
+    void navigator.clipboard.writeText(text).catch(fallback)
+  } else {
+    fallback()
+  }
+}
 import {
   highlightInputRule,
   highlightSchema,
@@ -706,10 +820,10 @@ function EditorInner({
         commands.call(cmd.key as never, payload as never)
         view.focus()
       }
-      if (id.startsWith('heading-')) {
-        run(wrapInHeadingCommand, Number(id.slice('heading-'.length)))
+      if (/^heading-[1-6]$/.test(id)) {
+        setHeadingAtSelection(view, Number(id.slice('heading-'.length)))
       } else if (id === 'paragraph') {
-        run(wrapInHeadingCommand, 0) // 0 = 退成正文
+        setHeadingAtSelection(view, 0) // 0 = 退成正文
       } else if (id === 'strong') {
         run(toggleStrongCommand)
       } else if (id === 'emphasis') {
@@ -748,6 +862,195 @@ function EditorInner({
         }
         view.dispatch(tr)
         run(turnIntoTextCommand)
+      } else if (id === 'heading-up' || id === 'heading-down') {
+        const parent = view.state.selection.$from.parent
+        if (id === 'heading-up') {
+          if (parent.type.name === 'heading') {
+            const level = Number(parent.attrs.level)
+            if (level > 1) setHeadingAtSelection(view, level - 1)
+          } else if (parent.type.name === 'paragraph') {
+            setHeadingAtSelection(view, 1)
+          }
+        } else if (parent.type.name === 'heading') {
+          const level = Number(parent.attrs.level)
+          if (level < 6) setHeadingAtSelection(view, level + 1)
+        }
+      } else if (id === 'indent' || id === 'outdent') {
+        run(id === 'indent' ? sinkListItemCommand : liftListItemCommand)
+      } else if (id === 'highlight' || id === 'superscript' || id === 'subscript') {
+        const markType =
+          view.state.schema.marks[id === 'highlight' ? 'mark' : id]
+        if (!markType) return
+        const { empty } = view.state.selection
+        if (empty) view.dispatch(view.state.tr.addStoredMark(markType.create()))
+        else toggleMark(markType)(view.state, view.dispatch)
+        view.focus()
+      } else if (id === 'insert-paragraph-before' || id === 'insert-paragraph-after') {
+        const { $from } = view.state.selection
+        if ($from.depth < 1) return
+        const pos = $from.before(1)
+        const block = $from.node(1)
+        const paragraph = view.state.schema.nodes.paragraph
+        if (!paragraph) return
+        const insertAt = id === 'insert-paragraph-before' ? pos : pos + block.nodeSize
+        const node = paragraph.create()
+        const tr = view.state.tr.insert(insertAt, node)
+        tr.setSelection(TextSelection.create(tr.doc, insertAt + 1))
+        view.dispatch(tr.scrollIntoView())
+        view.focus()
+      } else if (id === 'task-list') {
+        makeTaskListAtSelection(view)
+      } else if (id === 'task-toggle' || id === 'task-complete' || id === 'task-incomplete') {
+        const targets = new Map<number, PMNode>()
+        const v2 = getView()
+        if (!v2) return
+        const { $from, from, to } = v2.state.selection
+        let depth = $from.depth
+        while (depth > 0) {
+          const node = $from.node(depth)
+          if (node.type.name === 'list_item') {
+            targets.set($from.before(depth), node)
+            break
+          }
+          depth--
+        }
+        if (targets.size === 0) {
+          v2.state.doc.nodesBetween(from, to, (node, pos) => {
+            if (node.type.name === 'list_item') targets.set(pos, node)
+          })
+        }
+        if (!targets.size) return
+        const tr = v2.state.tr
+        for (const [pos, node] of targets) {
+          if (!('checked' in node.attrs) || node.attrs.checked == null) continue
+          const cur = Boolean(node.attrs.checked)
+          if (id === 'task-toggle' && node.attrs.checked == null) continue
+          const next =
+            id === 'task-toggle' || node.attrs.checked == null
+              ? !cur
+              : id === 'task-complete'
+                ? true
+                : id === 'task-incomplete'
+                  ? false
+                  : cur
+          tr.setNodeMarkup(pos, undefined, { ...node.attrs, checked: next })
+        }
+        if (tr.steps.length) v2.dispatch(tr)
+        v2.focus()
+      } else if (id.startsWith('table-')) {
+        const state = view.state
+        if (!isInTable(state)) return
+        const rect = selectedRect(state)
+        const map: Record<string, () => void> = {
+          'table-row-before': () => addRowBefore(state, view.dispatch),
+          'table-row-after': () => addRowAfter(state, view.dispatch),
+          'table-row-delete': () => deleteRow(state, view.dispatch),
+          'table-col-before': () => addColumnBefore(state, view.dispatch),
+          'table-col-after': () => addColumnAfter(state, view.dispatch),
+          'table-col-delete': () => deleteColumn(state, view.dispatch),
+          'table-row-up': () => {
+            if (rect.top > 0) moveTableRow({ from: rect.top, to: rect.top - 1 })(state, view.dispatch)
+          },
+          'table-row-down': () => {
+            if (rect.bottom < rect.map.height) moveTableRow({ from: rect.top, to: rect.top + 1 })(state, view.dispatch)
+          },
+          'table-col-left': () => {
+            if (rect.left > 0) moveTableColumn({ from: rect.left, to: rect.left - 1 })(state, view.dispatch)
+          },
+          'table-col-right': () => {
+            if (rect.right < rect.map.width) moveTableColumn({ from: rect.left, to: rect.left + 1 })(state, view.dispatch)
+          },
+          'table-delete': () => deleteTable(state, view.dispatch),
+          'table-copy': () => {
+            const lines: string[] = []
+            let tableNode: PMNode | null = null
+            let d = state.selection.$from.depth
+            while (d > 0) {
+              const n = state.selection.$from.node(d)
+              if (n.type.name === 'table') {
+                tableNode = n
+                break
+              }
+              d--
+            }
+            tableNode?.forEach((row) => {
+              const cells: string[] = []
+              row.forEach((cell) => {
+                cells.push(cell.textContent)
+              })
+              lines.push(cells.join('\t'))
+            })
+            if (lines.length) copyText(lines.join('\n'))
+          },
+        }
+        map[id]?.()
+        if (id !== 'table-copy') view.focus()
+      } else if (id === 'code-copy' || id === 'code-delete') {
+        const state = view.state
+        const hit = findCodeBlock(view)
+        if (!hit) return
+        if (id === 'code-copy') {
+          copyText(hit.node.textContent)
+        } else {
+          const paragraph = state.schema.nodes.paragraph
+          if (!paragraph) return
+          const tr = state.tr.replaceWith(hit.pos, hit.pos + hit.node.nodeSize, paragraph.create())
+          view.dispatch(tr)
+          view.focus()
+        }
+      } else if (
+        id === 'select-word' ||
+        id === 'select-line' ||
+        id === 'select-block' ||
+        id === 'delete-word' ||
+        id === 'delete-line'
+      ) {
+        const state = view.state
+        const { $from } = state.selection
+        const parent = $from.parent
+        if (!parent.isTextblock) return
+        const blockStart = $from.start()
+        const text = parent.textContent
+        let from = blockStart
+        let to = blockStart + text.length
+        if (id === 'select-word' || id === 'delete-word') {
+          const off = $from.parentOffset
+          const isWord = (ch: string) => /[\p{L}\p{N}_]/u.test(ch)
+          if (off < text.length && isWord(text[off])) {
+            let a = off
+            let b = off
+            while (a > 0 && isWord(text[a - 1])) a--
+            while (b < text.length && isWord(text[b])) b++
+            from = blockStart + a
+            to = blockStart + b
+          } else if (off > 0 && isWord(text[off - 1])) {
+            let a = off
+            let b = off
+            while (a > 0 && isWord(text[a - 1])) a--
+            while (b < text.length && isWord(text[b])) b++
+            from = blockStart + a
+            to = blockStart + b
+          } else {
+            from = blockStart + off
+            to = blockStart + off
+          }
+        }
+        if (id === 'select-block') {
+          if ($from.depth >= 1) {
+            const start = $from.before(1)
+            const node = $from.node(1)
+            from = start + 1
+            to = start + Math.max(1, node.nodeSize - 1)
+          }
+        }
+        if (from === to && id !== 'select-block') return
+        if (id.startsWith('delete-')) {
+          if (from === to) return
+          view.dispatch(state.tr.delete(from, to))
+        } else {
+          view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, from, to)).scrollIntoView())
+        }
+        view.focus()
       }
     },
     [loading], // eslint-disable-line react-hooks/exhaustive-deps

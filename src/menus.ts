@@ -37,6 +37,10 @@ export interface MenuCheckState {
   splitMode: boolean
   focusMode: boolean
   typewriterMode: boolean
+  highlight: boolean
+  superscript: boolean
+  subscript: boolean
+  hasPath: boolean
   recentFiles: string[]
 }
 
@@ -83,6 +87,11 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
             item('import-latex', t('LaTeX (.tex)…')),
             item('import-html', t('HTML…')),
             item('import-epub', t('EPUB…')),
+            item('import-rst', t('reStructuredText (.rst)…')),
+            item('import-org', t('Org (.org)…')),
+            item('import-mediawiki', t('Media Wiki (.wiki)…')),
+            item('import-textile', t('Textile (.textile)…')),
+            item('import-opml', t('OPML (.opml)…')),
           ],
         },
         sep,
@@ -90,6 +99,11 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
         sep,
         item('save', t('保存'), 'Ctrl+S'),
         item('save-as', t('另存为…'), 'Ctrl+Shift+S'),
+        item('save-all', t('保存全部打开的文件')),
+        item('move-to', t('移动到…'), undefined, !s.hasPath),
+        sep,
+        item('open-file-location', t('打开文件位置…'), undefined, !s.hasPath),
+        item('reveal-in-sidebar', t('在侧边栏中显示'), undefined, !s.hasPath),
         sep,
         {
           kind: 'submenu',
@@ -102,8 +116,14 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
             item('export-image', t('图片（PNG）…'), undefined, !editable),
             sep,
             item('export-word', t('Word (.docx)…')),
+            item('export-odt', t('OpenOffice (.odt)…')),
+            item('export-rtf', t('RTF (.rtf)…')),
             item('export-epub', t('EPUB…')),
             item('export-latex', t('LaTeX (.tex)…')),
+            item('export-mediawiki', t('Media Wiki (.wiki)…')),
+            item('export-rst', t('reStructuredText (.rst)…')),
+            item('export-textile', t('Textile (.textile)…')),
+            item('export-opml', t('OPML (.opml)…')),
           ],
         },
         item('print', t('打印')),
@@ -118,10 +138,32 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
         item('undo', t('撤销'), 'Ctrl+Z'),
         item('redo', t('重做'), 'Ctrl+Shift+Z'),
         sep,
-        item('select-all', t('全选'), 'Ctrl+A'),
+        {
+          kind: 'submenu',
+          label: t('选择'),
+          items: [
+            item('select-all', t('全选'), 'Ctrl+A'),
+            item('select-word', t('选中当前词')),
+            item('select-line', t('选中当前行或句')),
+            item('select-block', t('选中段落或块')),
+          ],
+        },
+        {
+          kind: 'submenu',
+          label: t('删除'),
+          items: [
+            item('delete-word', t('删除当前词')),
+            item('delete-line', t('删除当前行或句')),
+          ],
+        },
         sep,
         item('find', t('查找…'), 'Ctrl+F'),
+        item('find-next', t('查找下一个'), editorAccel('find-next')),
+        item('find-prev', t('查找上一个'), editorAccel('find-prev')),
         item('find-replace', t('查找与替换…'), 'Ctrl+H'),
+        item('replace-next', t('替换下一个')),
+        sep,
+        item('spellcheck-toggle', t('拼写检查')),
       ]
     case 'paragraph':
       return [
@@ -131,24 +173,80 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
         item('heading-4', t('四级标题'), editorAccel('heading-4'), !editable),
         item('heading-5', t('五级标题'), editorAccel('heading-5'), !editable),
         item('heading-6', t('六级标题'), editorAccel('heading-6'), !editable),
+        item('heading-up', t('提升标题级别'), editorAccel('heading-up'), !editable),
+        item('heading-down', t('降低标题级别'), editorAccel('heading-down'), !editable),
         sep,
         item('paragraph', t('正文'), editorAccel('paragraph'), !editable),
         sep,
-        item('blockquote', t('引用'), editorAccel('blockquote'), !editable),
+        {
+          kind: 'submenu',
+          label: t('表格'),
+          items: [
+            item('table', t('插入表格'), editorAccel('table'), !editable),
+            sep,
+            item('table-row-before', t('上方插入行'), undefined, !editable),
+            item('table-row-after', t('下方插入行'), undefined, !editable),
+            item('table-row-delete', t('删除行'), undefined, !editable),
+            item('table-col-before', t('左侧插入列'), undefined, !editable),
+            item('table-col-after', t('右侧插入列'), undefined, !editable),
+            item('table-col-delete', t('删除列'), undefined, !editable),
+            sep,
+            item('table-row-up', t('上移该行'), undefined, !editable),
+            item('table-row-down', t('下移该行'), undefined, !editable),
+            item('table-col-left', t('左移该列'), undefined, !editable),
+            item('table-col-right', t('右移该列'), undefined, !editable),
+            sep,
+            item('table-copy', t('复制表格'), undefined, !editable),
+            item('table-delete', t('删除表格'), undefined, !editable),
+          ],
+        },
         item('code-block', t('代码块'), editorAccel('code-block'), !editable),
+        {
+          kind: 'submenu',
+          label: t('代码工具'),
+          items: [
+            item('code-copy', t('复制代码块内容'), undefined, !editable),
+            item('code-delete', t('删除代码块'), undefined, !editable),
+          ],
+        },
         sep,
-        item('bullet-list', t('无序列表'), editorAccel('bullet-list'), !editable),
+        item('blockquote', t('引用'), editorAccel('blockquote'), !editable),
         item('ordered-list', t('有序列表'), editorAccel('ordered-list'), !editable),
+        item('bullet-list', t('无序列表'), editorAccel('bullet-list'), !editable),
+        item('task-list', t('任务列表'), editorAccel('task-list'), !editable),
+        {
+          kind: 'submenu',
+          label: t('任务状态'),
+          items: [
+            item('task-toggle', t('切换任务状态'), undefined, !editable),
+            item('task-complete', t('标记为已完成'), undefined, !editable),
+            item('task-incomplete', t('标记为未完成'), undefined, !editable),
+          ],
+        },
+        {
+          kind: 'submenu',
+          label: t('列表缩进'),
+          items: [
+            item('indent', t('增加缩进'), undefined, !editable),
+            item('outdent', t('减少缩进'), undefined, !editable),
+          ],
+        },
         sep,
-        item('table', t('表格'), editorAccel('table'), !editable),
+        item('insert-paragraph-before', t('在上方插入段落'), undefined, !editable),
+        item('insert-paragraph-after', t('在下方插入段落'), undefined, !editable),
+        sep,
         item('hr', t('水平线'), undefined, !editable),
       ]
     case 'format':
       return [
         item('strong', t('粗体'), editorAccel('strong'), !editable),
         item('emphasis', t('斜体'), editorAccel('emphasis'), !editable),
-        item('strikethrough', t('删除线'), editorAccel('strikethrough'), !editable),
         item('inline-code', t('行内代码'), editorAccel('inline-code'), !editable),
+        sep,
+        item('strikethrough', t('删除线'), editorAccel('strikethrough'), !editable),
+        item('highlight', t('高亮'), undefined, !editable || !s.highlight),
+        item('superscript', t('上标'), undefined, !editable || !s.superscript),
+        item('subscript', t('下标'), undefined, !editable || !s.subscript),
         sep,
         item('link', t('链接…'), editorAccel('link'), !editable),
         item('image', t('图片…'), editorAccel('image'), !editable),
@@ -167,11 +265,15 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
         ),
         item(
           'show-files',
-          t('文件列表'),
-          'Ctrl+Shift+2',
+          t('文件'),
+          undefined,
           false,
           s.sidebarVisible && s.sidebarTab === 'files',
         ),
+        sep,
+        item('show-doc-list', t('文档列表'), 'Ctrl+Shift+2'),
+        item('show-file-tree', t('文件树'), 'Ctrl+Shift+3'),
+        item('focus-folder-search', t('搜索'), 'Ctrl+Shift+F'),
         sep,
         item('toggle-source', t('源代码模式'), 'Ctrl+/', false, s.sourceMode),
         item('toggle-split', t('分栏预览模式'), 'Ctrl+Shift+M', false, s.splitMode),
@@ -182,6 +284,12 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
         item('zoom-in', t('放大'), 'Ctrl+Shift+='),
         item('zoom-out', t('缩小'), 'Ctrl+Shift+-'),
         item('zoom-reset', t('实际大小'), 'Ctrl+Shift+0'),
+        sep,
+        item('toggle-statusbar', t('显示状态栏')),
+        item('word-count', t('字数统计窗口')),
+        item('toggle-fullscreen', t('切换全屏'), 'F11'),
+        item('toggle-always-on-top', t('保持窗口在最前端')),
+        item('next-tab', t('应用内窗口切换'), 'Ctrl+Tab'),
       ]
     case 'theme':
       return [

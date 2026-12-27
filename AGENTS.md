@@ -148,7 +148,8 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
   - 第一行 `.app-navbar`（高 36px，`--navbar-h`）：**原生菜单的七个顶层项平铺成文字按钮**（文件 编辑 段落 格式 视图 主题 帮助，`#menu-<name>`）。
     **下拉菜单是自绘的**（`src/menus.ts` 镜像 `menu.rs` 的结构/文案/菜单项 id → `Titlebar.tsx` 的 `MenuList`/`.menu-popup` 渲染；
     卡片式圆角/配色跟随主题变量，支持二级子菜单、勾选 ✓、禁用、快捷键文案；点条目仍走 `App.onMenu(id)`，与原生菜单事件同一入口；
-    Esc / 点空白 / 失焦关闭）。`menu.rs` 那份原生菜单仍挂着（加速键 `TranslateAcceleratorW` + `update_menu` 同步；菜单栏 `hide_menu()` 不显示）。
+    Esc / 点空白 / 失焦关闭；点菜单外走 document pointerdown 监听（不使用铺满全屏的遮罩，否则会先吃掉其他导航项/标签/正文的第一下点击）；已开一个顶层菜单时点另一个顶层项一次点击直接切换）。`menu.rs` 那份原生菜单仍挂着（加速键 `TranslateAcceleratorW` + `update_menu` 同步；菜单栏 `hide_menu()` 不显示）。
+    **2026-12-27 补齐 Typora 1.9.5 高优先级菜单**：段落（提升/降低标题、表格操作子菜单、代码工具、任务列表/任务状态、列表缩进、上下插入段落）、格式（高亮/上标/下标，按语法开关禁用）、编辑（选择/删除子菜单、查找下/上一个、替换下一个、拼写检查开关）、文件（保存全部、移动到、打开文件位置、在侧边栏显示、Pandoc odt/rtf/mediawiki/rst/textile/opml 导入导出）、视图（文档列表/文件树/搜索、状态栏开关、字数统计窗口、全屏、窗口置顶、Ctrl+Tab 切换）；窗口能力增加 `allow-set-fullscreen` / `allow-set-always-on-top`。菜单项三处同步（`menu.rs`/`menus.ts`/`App.onMenu`）。
     **改菜单项时 `menu.rs` 与 `src/menus.ts` 两边一起改**（第三处是 `App.tsx` 的 `onMenu()` switch）。
   - 右侧保留查找 `#tb-search`、源代码 `#tb-source`、窗口控制 `#tb-min/#tb-max/#tb-close`；☰、侧栏开关按钮、右侧 `#toc-fab` 三横线都已删。
   - 第二行 `.app-tabbar`（高 40px，`--tabbar-h`）：**打开的文件的标签栏（始终显示）**，位于正文卡片上方（`left: var(--sidebar-width)` 当侧栏展开，
@@ -416,7 +417,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     **改样式必须改后面那一份**，改前面那份会被静默覆盖。
 17. **菜单 id 要四处手工对齐**：`src-tauri/src/menu.rs` 的 `mod id` ↔ `src/App.tsx` 的 `onMenu()` ↔
     `src/shortcuts.ts` 的 `EDITOR_KEYS` ↔ `src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键表（第四份是纯文案，最容易被忘）。
-18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **217 处 `c.ok()`**（旧记录写 62/70/83/85/107/187/211/214 都过期了；
+18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **249 处 `c.ok()`**（旧记录写 62/70/83/85/107/187/211/214/217 都过期了；
     `docs/REGRESSION.md` 与 `scripts/ui-probe/README.md` 已不再写条数，将来要写就用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）。
     **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：缩放、自动保存计时、
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
@@ -555,8 +556,10 @@ Windows 原生菜单的观感确认（我这边看不到）。
 
 65. **0.2.1 发布（2026-12-25）**：版本号 0.2.1 同步五处；七平台安装包已出并更新 `site/public/download/`（旧 0.2.0 包已清）：Windows x64 5,862,687 / `1ceaedcdfc4526c50e36ce9db9f0a457`、arm64 5,603,251 / `a5195330cbeba0ac126724d2b8d2bbd9`、x86 5,635,197 / `b27af376e6f4ca510a5ac553c5965001`；macOS arm64 7,112,403 / `4c7252f233f7d3bd0184d5cf6fba574c`、x64 7,430,280 / `d9e6d72f1413d3024fe88af9e272b161`（Actions run 51780752265）；Linux AppImage 86,657,528 / `3cd9c97073cb7e580583bc6785ec096f`、deb 8,076,448 / `945801ad0c812504b615e921da58452a`。本版含分栏预览（Ctrl+Shift+M）、文件栏文档列表切换、查找/替换栏嵌入卡片顶部、偏好分类标题、大纲紧凑排版、二级菜单悬停修复与启动恢复误判脏修复；官网更新日志与 latest notes 改为通俗说明；`site:build` 与 `site:check -- --deploy` 全通过。
 
-66. **文档列表点击后格式条残留修复（2026-12-25）**：选中文字出现 `.inkmark-bubble-menu` 后点击侧栏文档列表（尤其是当前项）时，格式条因失焦不触发 ProseMirror update 而一直留在页面上。`bubbleMenuPlugin` 现在监听编辑器 blur、外部 `pointerdown`（捕获阶段）并设置全局 `bubbleSuppressed`；点击外部/失焦/销毁编辑器立即隐藏并跨新挂载的编辑器生效，只有用户再次在编辑器内 pointerdown/keydown 才恢复，避免换文档后凭程序性选区弹出；探针新增 3 条回归断言（选中出现 / 点击列表收起 / 无 pageerror，现共 217 处 `c.ok()`）。
+66. **文档列表点击后格式条残留修复（2026-12-25）**：选中文字出现 `.inkmark-bubble-menu` 后点击侧栏文档列表（尤其是当前项）时，格式条因失焦不触发 ProseMirror update 而一直留在页面上。`bubbleMenuPlugin` 现在监听编辑器 blur、外部 `pointerdown`（捕获阶段）并设置全局 `bubbleSuppressed`；点击外部/失焦/销毁编辑器立即隐藏并跨新挂载的编辑器生效，只有用户再次在编辑器内 pointerdown/keydown 才恢复，避免换文档后凭程序性选区弹出；探针新增 3 条回归断言（选中出现 / 点击列表收起 / 无 pageerror，现共 219 处 `c.ok()`）。
 67. **系统「打开方式」打开 .md 加载修复（2026-12-26）**：Windows/Linux 首次启动解析 argv（跳过可执行名与 `-` 开关，支持绝对/相对路径，仅接受存在的 md/markdown/txt）存入 `LaunchFiles`；已运行实例由 `tauri-plugin-single-instance = "2"`（必须第一个插件注册）回调解析新 argv 并入队 + emit `inkmark://open-file` + `unminimize/show/set_focus`；macOS 另走 `RunEvent::Opened` 的 file URL。前端 `takeLaunchFiles` 在 `listen` 注册后取初始队列，等 bootDone 且非崩溃恢复/恢复中才经 `openInTab` 打开（事件与队列去重）。Rust 单测 35，探针 217。
+68. **导航栏菜单无缝切换（2026-12-27）**：旧实现渲染 `.menu-popup-overlay`（fixed inset:0 z-index 60）盖住整个窗口，点另一个顶层导航项时第一下被遮罩吃掉（先关菜单），第二下才打开目标。改为 `openNav` 时在 document 捕获阶段监听 `pointerdown`：点在 `.menu-popup` 或 `.menu-nav-item` 外才 `closeMenu`，点菜单外不再拦截其后的 click（标签/正文/右侧按钮一次点击生效）；顶层菜单项点击仍交 `toggleNav` 处理（同一项关闭、另一项无缝切换）。探针新增回归断言（`checks.cjs` 共 219 处 `c.ok()`）。
+69. **按 Typora 1.9.5 菜单补齐高优先级功能（2026-12-27）**：编辑器命令新增标题升降/表格行列出插入删除移动复制删表/代码块复制删除/任务列表与状态/上下插入段落/高亮上下标/选择词句块与删除词句；控制器新增另存全部（逐个标签通过队列保存并切回原标签）、移动到/打开文件位置/在侧边栏显示、Pandoc 六种额外导入导出、文档列表/文件树独立切换、搜索聚焦、状态栏开关、字数弹窗、全屏、窗口置顶、Ctrl+Tab 切标签、拼写检查开关；自绘菜单与原生菜单镜像同步，`MenuSync` 增 `highlight/superscript/subscript/has_path`；窗口能力加 `allow-set-fullscreen` / `allow-set-always-on-top`；Rust 35 / npm test 44 / 探针 249 c.ok()（248 通过）。**尚未做**：格式菜单下划线/注释/内联公式入口（内联公式节点是只读 atom，需要可编辑视图）、文件选择编码重新打开、编辑复制 HTML/纯文本与粘贴纯文本、帮助内置文档（属于第二轮）。
 
 <!-- aoci:begin -->
 ## AOCI 仓库认知

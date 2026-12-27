@@ -243,6 +243,22 @@ export function Titlebar({
     }
   }, [openNav, closeMenu])
 
+  // 点菜单外关闭：监听 pointerdown 而不是铺一层遮罩拦截点击——
+  // 遮罩会把其他导航项/标签/正文的第一下点击吃掉（要先关菜单，第二下才生效）。
+  // 导航项本身不在这里关，交给它的 onClick 无缝切换/关闭当前菜单。
+  useEffect(() => {
+    if (!openNav) return
+    const onOutsidePointerDown = (e: PointerEvent) => {
+      const target = e.target
+      if (!(target instanceof Node)) return
+      if (popupRef.current?.contains(target)) return
+      if (target instanceof Element && target.closest('.menu-nav-item')) return
+      closeMenu()
+    }
+    document.addEventListener('pointerdown', onOutsidePointerDown, true)
+    return () => document.removeEventListener('pointerdown', onOutsidePointerDown, true)
+  }, [openNav, closeMenu])
+
   const act = (fn: () => Promise<unknown>) => () => {
     fn().catch(onError)
   }
@@ -503,35 +519,25 @@ export function Titlebar({
       </div>
 
       {openNav && (
-        <>
-          <div
-            className="menu-popup-overlay"
-            onMouseDown={closeMenu}
-            onContextMenu={(e) => {
-              e.preventDefault()
-              closeMenu()
-            }}
+        <div
+          ref={popupRef}
+          className="menu-popup stopselect"
+          id="menu-popup"
+          role="menu"
+          data-menu={openNav}
+          style={{ left: navX, top: 'var(--navbar-h)' }}
+          onMouseDown={(e) => e.stopPropagation()}
+          onKeyDown={onPopupKeyDown}
+        >
+          <MenuList
+            items={buildMenu(openNav, menuState)}
+            openSub={openSub}
+            setOpenSub={setOpenSub}
+            onPick={pickMenu}
+            pathPrefix={openNav}
+            rootPath={openNav}
           />
-          <div
-            ref={popupRef}
-            className="menu-popup stopselect"
-            id="menu-popup"
-            role="menu"
-            data-menu={openNav}
-            style={{ left: navX, top: 'var(--navbar-h)' }}
-            onMouseDown={(e) => e.stopPropagation()}
-            onKeyDown={onPopupKeyDown}
-          >
-            <MenuList
-              items={buildMenu(openNav, menuState)}
-              openSub={openSub}
-              setOpenSub={setOpenSub}
-              onPick={pickMenu}
-              pathPrefix={openNav}
-              rootPath={openNav}
-            />
-          </div>
-        </>
+        </div>
       )}
     </>
   )

@@ -42,7 +42,7 @@ import {
   samePath,
 } from './paths'
 import { isImeComposing } from './ime.ts'
-import type { DocEntry } from './ipc'
+import type { DocEntry, PandocExportFormat, PandocImportFormat } from './ipc'
 import { pendingImageName, remapPendingImagePaths } from './imagePaths.ts'
 import {
   clearSnapshot,
@@ -267,6 +267,9 @@ export default function App() {
   const editorReadyRef = useRef(false)
   const pendingHitRef = useRef<SearchHit | null>(null)
   const [sidebarVisible, setSidebarVisible] = useState(true)
+  const [statusBarVisible, setStatusBarVisible] = useState(true)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [alwaysOnTop, setAlwaysOnTop] = useState(false)
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('files')
   // 菜单栏里弹出的面板；null = 没开
   const [dialog, setDialog] = useState<
@@ -371,6 +374,10 @@ export default function App() {
       splitMode: mode === 'split',
       focusMode,
       typewriterMode,
+      highlight: settings.markdown.highlight,
+      superscript: settings.markdown.superscript,
+      subscript: settings.markdown.subscript,
+      hasPath: doc.path !== null,
       recentFiles: settings.general.saveRecent ? recentFiles : [],
     }),
     [
@@ -382,6 +389,10 @@ export default function App() {
       typewriterMode,
       recentFiles,
       settings.general.saveRecent,
+      settings.markdown.highlight,
+      settings.markdown.superscript,
+      settings.markdown.subscript,
+      doc.path,
     ],
   )
   const menuState = useMemo<MenuCheckState>(
@@ -1235,6 +1246,24 @@ export default function App() {
     void addTabAndSwitch()
   }, [addTabAndSwitch])
 
+  const cycleTab = useCallback(
+    (delta = 1) => {
+      const list = tabsRef.current
+      if (list.length < 2) return
+      const idx = list.findIndex((t) => t.id === activeIdRef.current)
+      if (idx < 0) return
+      const next = list[(idx + delta + list.length) % list.length]
+      if (next) void switchTab(next.id)
+    },
+    [switchTab],
+  )
+
+  const showFilesView = useCallback((view: 'tree' | 'list') => {
+    setSidebarVisible(true)
+    setSidebarTab('files')
+    if (getSettings().files.view !== view) updateSettings({ files: { view } })
+  }, [])
+
   /** 在新 tab 打开文件；已打开就切过去 */
   const openInTab = useCallback(
     (path: string) =>
@@ -1776,7 +1805,7 @@ export default function App() {
    * 默认文件名放源文件旁边、同名（只换扩展名）
    */
   const importViaPandoc = useCallback(
-    async (format: 'docx' | 'latex' | 'html' | 'epub') => {
+    async (format: PandocImportFormat) => {
       try {
         const src = await openFileWithFilters([...IMPORT_FILTERS[format]])
         if (!src) return
@@ -1818,7 +1847,7 @@ export default function App() {
 
   /** 导出 Word/EPUB/LaTeX：走系统 Pandoc；没装就弹 Typora 的安装指引 */
   const exportViaPandoc = useCallback(
-    async (format: 'docx' | 'epub' | 'latex') => {
+    async (format: PandocExportFormat) => {
       try {
         const path = await saveFileDialog([...PANDOC_FILTERS[format]])
         if (!path) return
@@ -2172,12 +2201,37 @@ export default function App() {
         else if (searchOpen) setSearchOpen(false)
         return
       }
+      if (e.key === 'F3') {
+        e.preventDefault()
+        if (!searchOpen) {
+          setReplaceMode(false)
+          setSearchOpen(true)
+        } else {
+          findStep(e.shiftKey)
+        }
+        return
+      }
+      // 应用内窗口切换（Typora Ctrl+Tab）
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Tab') {
+        e.preventDefault()
+        cycleTab(e.shiftKey ? -1 : 1)
+        return
+      }
       // 编辑器快捷键：和原生菜单的加速键同一张表（src/shortcuts.ts）。
       // 被系统加速键截走的按键不会到这里，不会重复触发；截不到的（如 Linux 下）靠它兜底
       const cmd = EDITOR_KEYS[eventKey(e)]
       if (cmd) {
         e.preventDefault()
-        runEditorCommand(cmd)
+        if (cmd === 'find-next' || cmd === 'find-prev') {
+          if (!searchOpen) {
+            setReplaceMode(false)
+            setSearchOpen(true)
+          } else {
+            findStep(cmd === 'find-prev')
+          }
+        } else {
+          runEditorCommand(cmd)
+        }
         return
       }
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return
@@ -2220,17 +2274,24 @@ export default function App() {
         e.preventDefault()
         if (k === 'l') {
           setSidebarVisible((v) => !v)
-        } else {
+        } else if (e.code === 'Digit1') {
           setSidebarVisible(true)
-          setSidebarTab(e.code === 'Digit1' ? 'outline' : 'files')
+          setSidebarTab('outline')
+        } else {
+          showFilesView(e.code === 'Digit2' ? 'list' : 'tree')
         }
+      } else if (e.shiftKey && k === 'f') {
+        e.preventDefault()
+        setSidebarVisible(true)
+        setSidebarTab('files')
+        requestAnimationFrame(() => document.getElementById('file-library-search-input')?.focus())
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
     // dialog/quickOpen/searchOpen 必须在依赖里：闭包拿的是注册时的值，
     // 少了它们 Esc 就关不掉后来才打开的弹窗（探针 ⑤f 抓出来的真 bug）
-  }, [doSave, saveAs, openFlow, newTab, closeTab, runEditorCommand, openQuickly, toggleMode, toggleSplit, dialog, quickOpen, searchOpen])
+  }, [doSave, saveAs, openFlow, newTab, closeTab, runEditorCommand, openQuickly, toggleMode, toggleSplit, dialog, quickOpen, searchOpen, findStep, cycleTab, showFilesView])
 
   // 关闭窗口前未保存确认：由 Rust 侧拦截系统关窗 + 标题栏关闭按钮走 requestClose()
   // （不用 JS 的 onCloseRequested：各平台 preventDefault 行为不一致）
@@ -2632,6 +2693,48 @@ export default function App() {
     void clearSnapshot().catch(showError)
   }, [showError])
 
+  const saveAllTabs = useCallback(async () => {
+    const original = activeIdRef.current
+    let failed = false
+    try {
+      for (const tab of [...tabsRef.current]) {
+        if (tab.id !== activeIdRef.current) await switchTab(tab.id)
+        const md = await freshMarkdown()
+        if (hasUnsavedChanges(md)) {
+          const ok = await doSave()
+          if (!ok) {
+            failed = true
+            break
+          }
+        }
+      }
+    } catch (e) {
+      showError(e)
+      failed = true
+    } finally {
+      if (activeIdRef.current !== original) {
+        try {
+          await switchTab(original)
+        } catch {
+          /* 切回失败不掩盖保存结果 */
+        }
+      }
+    }
+    return !failed
+  }, [switchTab, freshMarkdown, hasUnsavedChanges, doSave, showError])
+
+  // 点弹窗遮罩空白处关闭（监听 document 而不是给遮罩挂 onMouseDown，避开静态元素交互告警）
+  useEffect(() => {
+    if (!dialog) return
+    const onDown = (e: MouseEvent) => {
+      const target = e.target
+      if (!(target instanceof Element)) return
+      if (target.classList.contains('modal-overlay')) setDialog(null)
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [dialog])
+
   const renderEditorFallback = () => {
     // 编辑器 chunk 到达前先占住卡片位置：空白卡片（不做骨架条/闪动，启动空文档看起来就是一张白纸，不闪「加载中」）
     if (mode === 'wysiwyg') return <div id="write" className="write-loading" aria-busy="true" />
@@ -2674,6 +2777,27 @@ export default function App() {
           return void doSave()
         case 'save-as':
           return void saveAs()
+        case 'save-all':
+          return void saveAllTabs()
+        case 'move-to':
+          if (!pathRef.current) return
+          void (async () => {
+            const dir = await openFolderDialog()
+            if (!dir || !pathRef.current) return
+            if (samePath(dirname(pathRef.current), dir)) return
+            await moveTreePath(pathRef.current, dir)
+          })().catch(showError)
+          return
+        case 'open-file-location':
+          if (pathRef.current) void openPath(dirname(pathRef.current)).catch(showError)
+          return
+        case 'reveal-in-sidebar':
+          if (!pathRef.current) return
+          setSidebarVisible(true)
+          setSidebarTab('files')
+          if (getSettings().files.view !== 'tree') updateSettings({ files: { view: 'tree' } })
+          if (folderRef.current) void revealInTree(pathRef.current, folderRef.current)
+          return
         case 'export-html':
           return void doExport(true)
         case 'export-html-plain':
@@ -2698,6 +2822,39 @@ export default function App() {
         case 'show-files':
           setSidebarVisible(true)
           return setSidebarTab('files')
+        case 'show-doc-list':
+          return showFilesView('list')
+        case 'show-file-tree':
+          return showFilesView('tree')
+        case 'focus-folder-search':
+          setSidebarVisible(true)
+          setSidebarTab('files')
+          requestAnimationFrame(() => {
+            const input = document.getElementById('file-library-search-input')
+            if (input) input.focus()
+            else showError(new Error('请先打开文件夹'))
+          })
+          return
+        case 'toggle-statusbar':
+          return setStatusBarVisible((v) => !v)
+        case 'word-count':
+          setStatusBarVisible(true)
+          setTimeout(() => document.getElementById('footer-word-count')?.click(), 80)
+          return
+        case 'toggle-fullscreen': {
+          const next = !fullscreen
+          setFullscreen(next)
+          void Promise.resolve(getCurrentWindow().setFullscreen(next)).catch(showError)
+          return
+        }
+        case 'toggle-always-on-top': {
+          const next = !alwaysOnTop
+          setAlwaysOnTop(next)
+          void Promise.resolve(getCurrentWindow().setAlwaysOnTop(next)).catch(showError)
+          return
+        }
+        case 'next-tab':
+          return cycleTab(1)
         case 'toggle-source':
           return toggleMode()
         case 'toggle-split':
@@ -2715,6 +2872,34 @@ export default function App() {
           setReplaceMode(true)
           setSearchOpen(true)
           return
+        case 'find-next':
+          if (!searchOpen) {
+            setReplaceMode(false)
+            setSearchOpen(true)
+          } else {
+            findStep(false)
+          }
+          return
+        case 'find-prev':
+          if (!searchOpen) {
+            setReplaceMode(false)
+            setSearchOpen(true)
+          } else {
+            findStep(true)
+          }
+          return
+        case 'replace-next':
+          if (!searchOpen || !replaceMode) {
+            setDialog(null)
+            setReplaceMode(true)
+            setSearchOpen(true)
+            return
+          }
+          replaceCurrent()
+          findStep(false)
+          return
+        case 'spellcheck-toggle':
+          return updateSettings({ editor: { spellCheck: !getSettings().editor.spellCheck } })
         case 'link':
           setLinkUrl('')
           return setDialog('link')
@@ -2744,12 +2929,34 @@ export default function App() {
           return void importViaPandoc('html')
         case 'import-epub':
           return void importViaPandoc('epub')
+        case 'import-rst':
+          return void importViaPandoc('rst')
+        case 'import-org':
+          return void importViaPandoc('org')
+        case 'import-mediawiki':
+          return void importViaPandoc('mediawiki')
+        case 'import-textile':
+          return void importViaPandoc('textile')
+        case 'import-opml':
+          return void importViaPandoc('opml')
         case 'export-word':
           return void exportViaPandoc('docx')
         case 'export-epub':
           return void exportViaPandoc('epub')
         case 'export-latex':
           return void exportViaPandoc('latex')
+        case 'export-odt':
+          return void exportViaPandoc('odt')
+        case 'export-rtf':
+          return void exportViaPandoc('rtf')
+        case 'export-mediawiki':
+          return void exportViaPandoc('mediawiki')
+        case 'export-rst':
+          return void exportViaPandoc('rst')
+        case 'export-textile':
+          return void exportViaPandoc('textile')
+        case 'export-opml':
+          return void exportViaPandoc('opml')
         default:
           // 其余都是编辑器命令（撤销/重做/全选/标题/引用/粗体…），id 与命令 id 同名
           return runEditorCommand(id)
@@ -2763,6 +2970,7 @@ export default function App() {
       openFolderFlow,
       doSave,
       saveAs,
+      saveAllTabs,
       doExport,
       requestClose,
       toggleMode,
@@ -2774,6 +2982,18 @@ export default function App() {
       exportImage,
       doCheckUpdate,
       changeTheme,
+      showFilesView,
+      fullscreen,
+      alwaysOnTop,
+      cycleTab,
+      searchOpen,
+      replaceMode,
+      findStep,
+      replaceCurrent,
+      revealInTree,
+      moveTreePath,
+      showError,
+      updateSettings,
     ],
   )
 
@@ -2878,20 +3098,9 @@ export default function App() {
           />
         )}
         {error && (
-          <div
-            className="errorbar"
-            role="button"
-            tabIndex={0}
-            onClick={() => setError(null)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault()
-                setError(null)
-              }
-            }}
-          >
+          <button type="button" className="errorbar" onClick={() => setError(null)}>
             {error}{tr('（点击关闭）')}
-          </div>
+          </button>
         )}
             <Suspense fallback={renderEditorFallback()}>
               {mode === 'wysiwyg' ? (
@@ -2950,30 +3159,26 @@ export default function App() {
                 </div>
               )}
             </Suspense>
-        <Statusbar
-          sidebarVisible={sidebarVisible}
-          onToggleSidebar={() => setSidebarVisible((v) => !v)}
-          filePath={doc.path}
-          onOpenFolder={(dir) => void openPath(dir).catch(showError)}
-          sourceMode={mode === 'source'}
-          onExitSource={toggleMode}
-          stats={stats}
-          selection={selStats}
-          lineEnding={lineEnding}
-          onSetLineEnding={setDocLineEnding}
-          encoding={encoding}
-          onSetEncoding={setDocEncoding}
-          onOpenPreferences={() => setDialog('prefs')}
-        />
+        {statusBarVisible && (
+          <Statusbar
+            sidebarVisible={sidebarVisible}
+            onToggleSidebar={() => setSidebarVisible((v) => !v)}
+            filePath={doc.path}
+            onOpenFolder={(dir) => void openPath(dir).catch(showError)}
+            sourceMode={mode === 'source'}
+            onExitSource={toggleMode}
+            stats={stats}
+            selection={selStats}
+            lineEnding={lineEnding}
+            onSetLineEnding={setDocLineEnding}
+            encoding={encoding}
+            onSetEncoding={setDocEncoding}
+            onOpenPreferences={() => setDialog('prefs')}
+          />
+        )}
       </div>
       {dialog && (
-        <div
-          className="modal-overlay"
-          role="presentation"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setDialog(null)
-          }}
-        >
+        <div className="modal-overlay" role="presentation">
           <div
             className={`modal panel-modal ${dialog === 'about' ? 'panel-modal-about' : ''} ${dialog === 'prefs' ? 'panel-modal-prefs' : ''}`}
             role="dialog"
