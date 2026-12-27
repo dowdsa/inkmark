@@ -68,6 +68,11 @@ export function readFile(path: string): Promise<FileContent> {
   return invoke<FileContent>('read_file', { path })
 }
 
+/** 按指定编码重新读取文件（用于「选择编码重新打开」） */
+export function readFileWithEncoding(path: string, encoding: string): Promise<FileContent> {
+  return invoke<FileContent>('read_file_with_encoding', { path, encoding })
+}
+
 /** 取走系统「打开方式」/ 文件关联传入的待打开文件（首次启动从 argv 入队） */
 export function takeLaunchFiles(): Promise<string[]> {
   return invoke<string[]>('take_launch_files')

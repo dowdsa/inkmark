@@ -61,6 +61,7 @@ import {
   openFileDialog,
   pushRecentFile,
   readFile,
+  readFileWithEncoding,
   readFileBase64,
   readSnapshot,
   saveFileDialog,
@@ -116,6 +117,28 @@ async function toBase64(file: File): Promise<string> {
     bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
   }
   return btoa(bin)
+}
+
+async function writeClipboardText(text: string): Promise<void> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return
+    }
+  } catch {
+    /* 权限失败时退回 execCommand */
+  }
+  const ta = document.createElement('textarea')
+  ta.value = text
+  ta.style.position = 'fixed'
+  ta.style.opacity = '0'
+  document.body.appendChild(ta)
+  ta.select()
+  try {
+    document.execCommand('copy')
+  } finally {
+    ta.remove()
+  }
 }
 
 /** 导出 HTML 时把文件名放进 <title>，顺手转义 */
@@ -273,7 +296,7 @@ export default function App() {
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('files')
   // 菜单栏里弹出的面板；null = 没开
   const [dialog, setDialog] = useState<
-    null | 'prefs' | 'about' | 'shortcuts' | 'link' | 'history'
+    null | 'prefs' | 'about' | 'shortcuts' | 'link' | 'history' | 'properties' | 'quick-start' | 'markdown-reference'
   >(null)
   const [linkUrl, setLinkUrl] = useState('')
   // ── 检查更新 ──
@@ -824,9 +847,11 @@ export default function App() {
   )
 
   const loadDoc = useCallback(
-    async (path: string) => {
+    async (path: string, forcedEncoding?: TextEncoding) => {
       try {
-        const { content: raw, mtime, encoding: rawEncoding } = await readFile(path)
+        const { content: raw, mtime, encoding: rawEncoding } = forcedEncoding
+          ? await readFileWithEncoding(path, forcedEncoding)
+          : await readFile(path)
         const ending = detectLineEnding(raw)
         const text = normalizeLineEndings(raw)
         const loadedEncoding = normalizeEncoding(rawEncoding)
@@ -2693,6 +2718,51 @@ export default function App() {
     void clearSnapshot().catch(showError)
   }, [showError])
 
+  const reopenWithEncoding = useCallback(
+    async (encoding: TextEncoding | null) => {
+      const path = pathRef.current
+      if (!path) return
+      const md = await freshMarkdown()
+      if (hasUnsavedChanges(md)) {
+        showError(new Error('请先保存当前文档，再选择编码重新打开'))
+        return
+      }
+      await loadDoc(path, encoding ?? undefined)
+    },
+    [freshMarkdown, hasUnsavedChanges, loadDoc, showError],
+  )
+
+  const copySelectedText = useCallback(async (kind: 'plain' | 'html') => {
+    const domSel = window.getSelection()
+    const selected = domSel?.toString() ?? ''
+    if (kind === 'plain') {
+      const text = selected || (await freshMarkdown())
+      await writeClipboardText(text)
+      return
+    }
+    let html = ''
+    if (mode === 'wysiwyg' && domSel && domSel.rangeCount > 0 && selected) {
+      const range = domSel.getRangeAt(0)
+      const box = document.createElement('div')
+      box.appendChild(range.cloneContents())
+      html = box.innerHTML
+    }
+    if (!html) html = (mode === 'wysiwyg' ? wysiwygRef.current?.toHTML() : null) ?? ''
+    if (!html) html = `<pre>${htmlEscape(await freshMarkdown())}</pre>`
+    await writeClipboardText(html)
+  }, [freshMarkdown, mode])
+
+  const pastePlainText = useCallback(async () => {
+    try {
+      const text = await navigator.clipboard.readText()
+      if (!text) return
+      if (mode === 'wysiwyg') wysiwygRef.current?.insertText(text)
+      else sourceRef.current?.insertText(text)
+    } catch (e) {
+      showError(e)
+    }
+  }, [mode, showError])
+
   const saveAllTabs = useCallback(async () => {
     const original = activeIdRef.current
     let failed = false
@@ -2779,6 +2849,26 @@ export default function App() {
           return void saveAs()
         case 'save-all':
           return void saveAllTabs()
+        case 'reopen-auto':
+          return void reopenWithEncoding(null)
+        case 'reopen-utf8':
+          return void reopenWithEncoding('utf8')
+        case 'reopen-utf8-bom':
+          return void reopenWithEncoding('utf8-bom')
+        case 'reopen-gb18030':
+          return void reopenWithEncoding('gb18030')
+        case 'properties':
+          return setDialog('properties')
+        case 'copy-plain':
+          return void copySelectedText('plain')
+        case 'copy-html':
+          return void copySelectedText('html')
+        case 'paste-plain':
+          return void pastePlainText()
+        case 'quick-start':
+          return setDialog('quick-start')
+        case 'markdown-reference':
+          return setDialog('markdown-reference')
         case 'move-to':
           if (!pathRef.current) return
           void (async () => {
@@ -2992,6 +3082,9 @@ export default function App() {
       replaceCurrent,
       revealInTree,
       moveTreePath,
+      reopenWithEncoding,
+      copySelectedText,
+      pastePlainText,
       showError,
       updateSettings,
     ],
@@ -3201,6 +3294,64 @@ export default function App() {
               )}
             {dialog === 'about' && <AboutPanel />}
             {dialog === 'shortcuts' && <ShortcutsPanel />}
+            {dialog === 'properties' && (
+              <div className="megamenu-menu-panel">
+                <h1>{tr('属性')}</h1>
+                <div className="pref-row">
+                  <div className="pref-row-label">{tr('文件')}</div>
+                  <div className="pref-row-value">{doc.path ? basename(doc.path) : tr('未命名文档')}</div>
+                </div>
+                <div className="pref-row">
+                  <div className="pref-row-label">{tr('位置')}</div>
+                  <div className="pref-row-value">{doc.path ? dirname(doc.path) : '—'}</div>
+                </div>
+                <div className="pref-row">
+                  <div className="pref-row-label">{tr('字数')}</div>
+                  <div className="pref-row-value">{stats.words}</div>
+                </div>
+                <div className="pref-row">
+                  <div className="pref-row-label">{tr('字符数')}</div>
+                  <div className="pref-row-value">{stats.chars}</div>
+                </div>
+                <div className="pref-row">
+                  <div className="pref-row-label">{tr('行数')}</div>
+                  <div className="pref-row-value">{stats.lines}</div>
+                </div>
+                <div className="pref-row">
+                  <div className="pref-row-label">{tr('换行符')}</div>
+                  <div className="pref-row-value">{lineEnding === 'crlf' ? 'CRLF' : 'LF'}</div>
+                </div>
+                <div className="pref-row">
+                  <div className="pref-row-label">{tr('字符集')}</div>
+                  <div className="pref-row-value">{encoding}</div>
+                </div>
+              </div>
+            )}
+            {dialog === 'quick-start' && (
+              <div className="megamenu-menu-panel">
+                <h1>{tr('快速上手')}</h1>
+                <ul>
+                  <li>{tr('Ctrl+N 新建、Ctrl+O 打开、Ctrl+S 保存；Ctrl+P 快速打开当前文件夹里的文件。')}</li>
+                  <li>{tr('Ctrl+/ 切换源代码模式；Ctrl+Shift+M 打开分栏预览。')}</li>
+                  <li>{tr('输入 # 加空格创建标题，输入 - 或 1. 加空格创建列表；空段落输入 / 打开斜杠菜单。')}</li>
+                  <li>{tr('选中文字会出现格式条；输入 $ 包裹公式、==高亮==、^上标^、~下标~。')}</li>
+                  <li>{tr('文件 → 导出 可以导出 HTML、PDF、图片或通过 Pandoc 导出其他格式。')}</li>
+                </ul>
+              </div>
+            )}
+            {dialog === 'markdown-reference' && (
+              <div className="megamenu-menu-panel">
+                <h1>{tr('Markdown 参考')}</h1>
+                <ul>
+                  <li>{tr('标题：# 一级标题 到 ###### 六级标题；也可用 Ctrl+1…6 快速设置。')}</li>
+                  <li>{tr('强调：**粗体**、*斜体*、~~删除线~~、`行内代码`、==高亮==、^上标^、~下标~。')}</li>
+                  <li>{tr('列表：- 无序列表、1. 有序列表、- [ ] 任务列表；用 Tab / Shift+Tab 调整缩进。')}</li>
+                  <li>{tr('链接与图片：[文字](地址)、![描述](图片路径)；菜单「格式 → 链接 / 图片」可插入。')}</li>
+                  <li>{tr('代码块与公式：三个反引号包裹代码块；$$ 包裹公式块，$x$ 行内公式。')}</li>
+                  <li>{tr('表格：用 | 分隔单元格；菜单「段落 → 表格」可增删行列和移动行列。')}</li>
+                </ul>
+              </div>
+            )}
             {dialog === 'link' && (
               <div className="megamenu-menu-panel">
                 <h1>{tr('链接')}</h1>

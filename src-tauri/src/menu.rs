@@ -96,6 +96,16 @@ mod id {
     pub const EXPORT_LATEX: &str = "export-latex";
     pub const SAVE_ALL: &str = "save-all";
     pub const MOVE_TO: &str = "move-to";
+    pub const REOPEN_AUTO: &str = "reopen-auto";
+    pub const REOPEN_UTF8: &str = "reopen-utf8";
+    pub const REOPEN_UTF8_BOM: &str = "reopen-utf8-bom";
+    pub const REOPEN_GB18030: &str = "reopen-gb18030";
+    pub const PROPERTIES: &str = "properties";
+    pub const COPY_PLAIN: &str = "copy-plain";
+    pub const COPY_HTML: &str = "copy-html";
+    pub const PASTE_PLAIN: &str = "paste-plain";
+    pub const QUICK_START: &str = "quick-start";
+    pub const MARKDOWN_REFERENCE: &str = "markdown-reference";
     pub const OPEN_FILE_LOCATION: &str = "open-file-location";
     pub const REVEAL_IN_SIDEBAR: &str = "reveal-in-sidebar";
     pub const IMPORT_RST: &str = "import-rst";
@@ -265,6 +275,18 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         None,
     )?;
     let i_move_to = item(MOVE_TO, l("移动到…", "Move To…"), None)?;
+    let i_properties = item(PROPERTIES, l("属性…", "Properties…"), None)?;
+    let reopen_encoding = Submenu::with_items(
+        app,
+        l("选择编码重新打开", "Reopen with Encoding"),
+        true,
+        &[
+            &item(REOPEN_AUTO, l("自动检测", "Auto"), None)?,
+            &item(REOPEN_UTF8, "UTF-8", None)?,
+            &item(REOPEN_UTF8_BOM, "UTF-8 BOM", None)?,
+            &item(REOPEN_GB18030, "GB18030", None)?,
+        ],
+    )?;
     let file = Submenu::with_items(
         app,
         l("文件(&F)", "File(&F)"),
@@ -282,6 +304,7 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
                 l("快速打开…", "Open Quickly…"),
                 Some("CmdOrCtrl+P"),
             )?,
+            &reopen_encoding,
             &import,
             &sep()?,
             &recent,
@@ -293,6 +316,7 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             &sep()?,
             &i_open_location,
             &i_reveal_sidebar,
+            &i_properties,
             &sep()?,
             &export,
             &i_print,
@@ -350,6 +374,14 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             &sep()?,
             &select_menu,
             &delete_menu,
+            &sep()?,
+            &item(COPY_PLAIN, l("复制为纯文本", "Copy as Plain Text"), None)?,
+            &item(COPY_HTML, l("复制为 HTML 代码", "Copy as HTML Code"), None)?,
+            &item(
+                PASTE_PLAIN,
+                l("粘贴为纯文本", "Paste as Plain Text"),
+                Some("CmdOrCtrl+Shift+V"),
+            )?,
             &sep()?,
             &item(FIND, l("查找…", "Find…"), Some("CmdOrCtrl+F"))?,
             &item(FIND_NEXT, l("查找下一个", "Find Next"), Some("F3"))?,
@@ -675,6 +707,13 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         l("帮助(&H)", "Help(&H)"),
         true,
         &[
+            &item(QUICK_START, l("快速上手", "Quick Start"), None)?,
+            &item(
+                MARKDOWN_REFERENCE,
+                l("Markdown 参考", "Markdown Reference"),
+                None,
+            )?,
+            &sep()?,
             &item(SHORTCUTS, l("快捷键", "Keyboard Shortcuts"), None)?,
             &item(ABOUT, l("关于…", "About…"), None)?,
             &item(CHECK_UPDATE, l("检查更新…", "Check for Updates…"), None)?,
@@ -705,7 +744,7 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             i_export_opml,
             i_print,
         ],
-        file_path_items: vec![i_move_to, i_open_location, i_reveal_sidebar],
+        file_path_items: vec![i_move_to, i_open_location, i_reveal_sidebar, i_properties],
         format_marks: vec![
             (HIGHLIGHT.to_string(), i_highlight),
             (SUPERSCRIPT.to_string(), i_superscript),

@@ -125,6 +125,8 @@ export interface SourceEditorHandle {
   getMarkdown: () => string | null
   /** 跳到指定行（侧栏全局搜索点结果时用） */
   jumpToLine: (line: number) => void
+  /** 在当前选区插入纯文本 */
+  insertText: (text: string) => void
   /** 查找/替换：源码模式直接用 CodeMirror 自带的那套（@codemirror/search） */
   setSearch: (opts: SearchOpts, replacement: string) => number
   findNext: (backwards: boolean) => void
@@ -379,6 +381,16 @@ export function SourceEditor({
           }
           view.focus()
         }
+      },
+      insertText(text) {
+        const view = viewRef.current
+        if (!view) return
+        const sel = view.state.selection.main
+        view.dispatch({
+          changes: { from: sel.from, to: sel.to, insert: text },
+          selection: { anchor: sel.from + text.length },
+        })
+        view.focus()
       },
       getMarkdown: () => {
         const text = viewRef.current?.state.doc.toString() ?? null

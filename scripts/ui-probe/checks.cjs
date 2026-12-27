@@ -2334,9 +2334,9 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       const fText = await menuText('format')
       c.ok('格式菜单补齐：高亮/上标/下标入口可用', ['高亮', '上标', '下标'].every((s) => fText.includes(s)), fText.slice(0, 80))
       const eText = await menuText('edit')
-      c.ok('编辑菜单补齐：选择/删除子菜单、查找上下一个、替换下一个、拼写检查', ['选择', '删除', '查找下一个', '查找上一个', '替换下一个', '拼写检查'].every((s) => eText.includes(s)), eText.slice(0, 120))
+      c.ok('编辑菜单补齐：选择/删除子菜单、复制/粘贴纯文本、查找上下一个、替换下一个、拼写检查', ['选择', '删除', '复制为纯文本', '复制为 HTML 代码', '粘贴为纯文本', '查找下一个', '查找上一个', '替换下一个', '拼写检查'].every((s) => eText.includes(s)), eText.slice(0, 160))
       const fileText = await menuText('file')
-      c.ok('文件菜单补齐：保存全部、打开文件位置、在侧边栏显示、导入导出入口', ['保存全部打开的文件', '移动到', '打开文件位置', '在侧边栏中显示', '导入', '导出'].every((s) => fileText.includes(s)), fileText.slice(0, 160))
+      c.ok('文件菜单补齐：保存全部、编码重开、打开位置、属性、侧边栏显示、导入导出', ['保存全部打开的文件', '选择编码重新打开', '移动到', '打开文件位置', '在侧边栏中显示', '属性…', '导入', '导出'].every((s) => fileText.includes(s)), fileText.slice(0, 180))
       const vText = await menuText('view')
       c.ok('视图菜单补齐：文档列表/文件树/搜索、状态栏、字数窗口、全屏、置顶、窗口切换', ['文档列表', '文件树', '搜索', '显示状态栏', '字数统计窗口', '切换全屏', '保持窗口在最前端', '应用内窗口切换'].every((s) => vText.includes(s)), vText.slice(0, 120))
 
@@ -2344,7 +2344,10 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
         window.__copied = []
         Object.defineProperty(navigator, 'clipboard', {
           configurable: true,
-          value: { writeText: async (t) => { window.__copied.push(t) } },
+          value: {
+            writeText: async (t) => { window.__copied.push(t) },
+            readText: async () => window.__clipboardText ?? '',
+          },
         })
       })
 
@@ -2483,6 +2486,59 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       await fp.waitForTimeout(400)
       const activeAfter = await fp.evaluate(() => document.querySelector('.tab-item.active')?.getAttribute('data-tab-id'))
       c.ok('视图菜单：应用内窗口切换（Ctrl+Tab）切到下一个标签', Boolean(activeBefore && activeAfter && activeBefore !== activeAfter), JSON.stringify({ activeBefore, activeAfter }))
+      // 第二轮：编码重开 / 属性 / 复制粘贴 / 内置帮助
+      await featApp.loadDemo()
+      await fp.evaluate(() => (window.__calls.length = 0))
+      await featApp.menu('reopen-gb18030')
+      await fp.waitForTimeout(500)
+      c.ok(
+        '选择编码重新打开：按 GB18030 读取并更新状态栏编码',
+        await fp.evaluate(() =>
+          window.__calls.some((c) => c[0] === 'read_file_with_encoding' && c[1]?.encoding === 'gb18030') &&
+          (document.querySelector('#footer-encoding-label')?.textContent ?? '').includes('GB18030'),
+        ),
+      )
+      await featApp.menu('reopen-auto')
+      await fp.waitForTimeout(400)
+      c.ok('选择编码重新打开：自动检测恢复 UTF-8', await fp.evaluate(() => (document.querySelector('#footer-encoding-label')?.textContent ?? '').includes('UTF-8')))
+      await featApp.menu('properties')
+      await fp.waitForTimeout(250)
+      c.ok(
+        '文件属性面板：显示文件名/位置/字数/行数/换行符/字符集',
+        await fp.evaluate(() => {
+          const t = document.querySelector('.megamenu-menu-panel')?.textContent ?? ''
+          return ['属性', '字数', '字符数', '行数', '换行符', '字符集'].every((s) => t.includes(s))
+        }),
+      )
+      await fp.keyboard.press('Escape')
+      await fp.waitForTimeout(200)
+      await fp.click('#write p:has-text("普通段落")')
+      await fp.keyboard.press('Home')
+      await fp.keyboard.press('Shift+End')
+      await fp.waitForTimeout(150)
+      await fp.evaluate(() => (window.__copied.length = 0))
+      await featApp.menu('copy-plain')
+      await fp.waitForTimeout(250)
+      c.ok('复制为纯文本', await fp.evaluate(() => (window.__copied.pop() ?? '').includes('普通段落')))
+      await featApp.menu('copy-html')
+      await fp.waitForTimeout(250)
+      c.ok('复制为 HTML 代码', await fp.evaluate(() => (window.__copied.pop() ?? '').includes('普通段落')))
+      await fp.evaluate(() => { window.__clipboardText = '粘贴纯文本测试' })
+      await fp.click('#write p:has-text("普通段落")')
+      await fp.waitForTimeout(120)
+      await featApp.menu('paste-plain')
+      await fp.waitForTimeout(350)
+      c.ok('粘贴为纯文本插入当前文档', await fp.evaluate(() => (document.querySelector('#write')?.innerText ?? '').includes('粘贴纯文本测试')))
+      await featApp.menu('quick-start')
+      await fp.waitForTimeout(250)
+      c.ok('帮助菜单：快速上手面板', await fp.evaluate(() => (document.querySelector('.megamenu-menu-panel')?.textContent ?? '').includes('快速上手')))
+      await fp.keyboard.press('Escape')
+      await fp.waitForTimeout(150)
+      await featApp.menu('markdown-reference')
+      await fp.waitForTimeout(250)
+      c.ok('帮助菜单：Markdown 参考面板', await fp.evaluate(() => (document.querySelector('.megamenu-menu-panel')?.textContent ?? '').includes('Markdown 参考')))
+      await fp.keyboard.press('Escape')
+      await fp.waitForTimeout(150)
       c.ok('高优先级菜单能力无 pageerror', featApp.realErrors().length === 0, featApp.realErrors().join(' | ').slice(0, 200))
     } finally {
       await featApp.close()

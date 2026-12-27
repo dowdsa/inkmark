@@ -219,6 +219,22 @@ const EN: Record<string, string> = {
   '替换为': 'Replace with',
   '全部替换': 'Replace All',
 
+  // ── 第二轮菜单 ──
+  '选择编码重新打开': 'Reopen with Encoding',
+  '自动检测': 'Auto',
+  '属性…': 'Properties…',
+  '属性': 'Properties',
+  '复制为纯文本': 'Copy as Plain Text',
+  '复制为 HTML 代码': 'Copy as HTML Code',
+  '粘贴为纯文本': 'Paste as Plain Text',
+  '快速上手': 'Quick Start',
+  'Markdown 参考': 'Markdown Reference',
+  '位置': 'Location',
+  '字数': 'Words',
+  '字符数': 'Characters',
+  '行数': 'Lines',
+  '换行符': 'Line Endings',
+
   // ── 快速打开 ──
   '按名称搜索文件…': 'Search files by name…',
   '无匹配文件': 'No matching files',

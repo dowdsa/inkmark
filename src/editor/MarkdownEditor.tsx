@@ -642,6 +642,8 @@ export interface MarkdownEditorHandle {
   insertLink: (url: string) => void
   /** 插入图片（src 为文档内相对路径） */
   insertImage: (src: string, alt: string) => void
+  /** 在当前选区插入纯文本 */
+  insertText: (text: string) => void
   /** 设置查找条件，返回匹配数 */
   setSearch: (opts: SearchOpts) => number
   findNext: (backwards: boolean) => void
@@ -1111,6 +1113,12 @@ function EditorInner({
         const commands = getInstance()?.ctx.get(commandsCtx)
         if (!commands) return
         commands.call(insertImageCommand.key, { src, alt })
+        view.focus()
+      },
+      insertText(text) {
+        const view = getView()
+        if (!view) return
+        view.dispatch(view.state.tr.insertText(text))
         view.focus()
       },
       setSearch(opts) {

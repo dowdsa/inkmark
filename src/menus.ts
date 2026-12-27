@@ -81,6 +81,16 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
         item('open-quickly', t('快速打开…'), 'Ctrl+P'),
         {
           kind: 'submenu',
+          label: t('选择编码重新打开'),
+          items: [
+            item('reopen-auto', t('自动检测')),
+            item('reopen-utf8', 'UTF-8'),
+            item('reopen-utf8-bom', 'UTF-8 BOM'),
+            item('reopen-gb18030', 'GB18030'),
+          ],
+        },
+        {
+          kind: 'submenu',
           label: t('导入'),
           items: [
             item('import-docx', t('Word (.docx)…')),
@@ -104,6 +114,7 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
         sep,
         item('open-file-location', t('打开文件位置…'), undefined, !s.hasPath),
         item('reveal-in-sidebar', t('在侧边栏中显示'), undefined, !s.hasPath),
+        item('properties', t('属性…'), undefined, !s.hasPath),
         sep,
         {
           kind: 'submenu',
@@ -156,6 +167,10 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
             item('delete-line', t('删除当前行或句')),
           ],
         },
+        sep,
+        item('copy-plain', t('复制为纯文本')),
+        item('copy-html', t('复制为 HTML 代码')),
+        item('paste-plain', t('粘贴为纯文本'), 'Ctrl+Shift+V'),
         sep,
         item('find', t('查找…'), 'Ctrl+F'),
         item('find-next', t('查找下一个'), editorAccel('find-next')),
@@ -299,6 +314,9 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
       ]
     case 'help':
       return [
+        item('quick-start', t('快速上手')),
+        item('markdown-reference', t('Markdown 参考')),
+        sep,
         item('shortcuts', t('快捷键')),
         item('about', t('关于…')),
         item('check-update', t('检查更新…')),

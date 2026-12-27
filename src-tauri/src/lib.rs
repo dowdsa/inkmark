@@ -226,42 +226,75 @@ fn move_encoding(old: &str, new: &str) {
     }
 }
 
+fn decode_gb18030(bytes: &[u8], path: &str) -> Result<String, String> {
+    if bytes.contains(&0) {
+        return Err(format!(
+            "读取失败 {path}: 文件不是有效的 UTF-8 或 GB18030 文本"
+        ));
+    }
+    let (decoded, _, had_errors) = encoding_rs::GB18030.decode(bytes);
+    if had_errors {
+        return Err(format!(
+            "读取失败 {path}: 文件不是有效的 UTF-8 或 GB18030 文本"
+        ));
+    }
+    Ok(decoded.into_owned())
+}
+
 /// 读文件为 UTF-8 文本：剥 BOM；非 UTF-8 时按 GB18030 兜底（Windows 记事本 ANSI 中文）。
 /// 读到的编码记在缓存里，write_file 会按同一编码写回。
-#[tauri::command(async)]
-fn read_file(path: String) -> Result<FileContent, String> {
+fn read_file_impl(path: &str, forced: Option<TextEncoding>) -> Result<FileContent, String> {
     // mtime 在读之前取：若读的过程中文件被改，宁可下轮再判一次，也不要漏掉外部修改
-    let mtime = file_mtime(&path)?;
-    let bytes = fs::read(&path).map_err(|e| format!("读取失败 {path}: {e}"))?;
-    let (content, enc) = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        match std::str::from_utf8(&bytes[3..]) {
-            Ok(s) => (s.to_string(), TextEncoding::Utf8Bom),
-            Err(_) => return Err(format!("读取失败 {path}: UTF-8 BOM 文件包含无效字节")),
+    let mtime = file_mtime(path)?;
+    let bytes = fs::read(path).map_err(|e| format!("读取失败 {path}: {e}"))?;
+    let no_bom = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
+    let (content, enc) = match forced {
+        Some(TextEncoding::Gb18030) => (decode_gb18030(&bytes, path)?, TextEncoding::Gb18030),
+        Some(TextEncoding::Utf8) | Some(TextEncoding::Utf8Bom) => {
+            let decoded = std::str::from_utf8(no_bom)
+                .map_err(|_| format!("读取失败 {path}: 文件不是有效的 UTF-8 文本"))?
+                .to_string();
+            let enc = if matches!(forced, Some(TextEncoding::Utf8Bom)) {
+                TextEncoding::Utf8Bom
+            } else {
+                TextEncoding::Utf8
+            };
+            (decoded, enc)
         }
-    } else if let Ok(s) = std::str::from_utf8(&bytes) {
-        (s.to_string(), TextEncoding::Utf8)
-    } else {
-        // 非 UTF-8 才尝试 GB18030；含 NUL 或解码出错说明不是合法 GB18030 文本，
-        // 直接拒绝，避免把替换字符写回后毁掉原文件（不支持 GB18030 的编码也不能静默损坏）。
-        if bytes.contains(&0) {
-            return Err(format!(
-                "读取失败 {path}: 文件不是有效的 UTF-8 或 GB18030 文本"
-            ));
+        None => {
+            if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+                match std::str::from_utf8(&bytes[3..]) {
+                    Ok(s) => (s.to_string(), TextEncoding::Utf8Bom),
+                    Err(_) => {
+                        return Err(format!("读取失败 {path}: UTF-8 BOM 文件包含无效字节"))
+                    }
+                }
+            } else if let Ok(s) = std::str::from_utf8(&bytes) {
+                (s.to_string(), TextEncoding::Utf8)
+            } else {
+                // 非 UTF-8 才尝试 GB18030；含 NUL 或解码出错说明不是合法 GB18030 文本，
+                // 直接拒绝，避免把替换字符写回后毁掉原文件（不支持 GB18030 的编码也不能静默损坏）。
+                (decode_gb18030(&bytes, path)?, TextEncoding::Gb18030)
+            }
         }
-        let (decoded, _, had_errors) = encoding_rs::GB18030.decode(&bytes);
-        if had_errors {
-            return Err(format!(
-                "读取失败 {path}: 文件不是有效的 UTF-8 或 GB18030 文本"
-            ));
-        }
-        (decoded.into_owned(), TextEncoding::Gb18030)
     };
-    remember_encoding(&path, enc);
+    remember_encoding(path, enc);
     Ok(FileContent {
         content,
         mtime,
         encoding: encoding_name(enc).to_string(),
     })
+}
+
+#[tauri::command(async)]
+fn read_file(path: String) -> Result<FileContent, String> {
+    read_file_impl(&path, None)
+}
+
+#[tauri::command(async)]
+fn read_file_with_encoding(path: String, encoding: String) -> Result<FileContent, String> {
+    let enc = parse_encoding(&encoding)?;
+    read_file_impl(&path, Some(enc))
 }
 
 /// 文件当前修改时间；文件不存在/不可读时返回 None
@@ -1437,6 +1470,18 @@ mod tests {
             .unwrap()
             .join(format!("{file_name}.inkmark-tmp"))
             .exists());
+        fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn read_file_with_forced_encoding_decodes_and_remembers() {
+        let path = tmp_path("forced");
+        let gbk = [0xD6, 0xD0, 0xCE, 0xC4, 0xCA, 0xB1, 0xBC, 0xE4];
+        fs::write(&path, gbk).unwrap();
+        let r = read_file_with_encoding(path.clone(), "gb18030".into()).unwrap();
+        assert_eq!(r.content, "中文时间");
+        assert_eq!(r.encoding, "gb18030");
+        assert!(read_file_with_encoding(path.clone(), "utf8".into()).is_err());
         fs::remove_file(&path).unwrap();
     }
 
@@ -3837,6 +3882,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             read_file,
+            read_file_with_encoding,
             write_file,
             system_info,
             stat_mtime,

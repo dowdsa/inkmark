@@ -113,13 +113,16 @@ window.__TAURI_INTERNALS__ = {
       if (window.__failSaveImage) throw new Error('模拟图片写入失败');
       return window.__saveImageResult ?? ('assets/' + args.name);
     }
-    if (cmd === 'read_file') {
+    if (cmd === 'read_file' || cmd === 'read_file_with_encoding') {
       const written = window.__files[args.path];
-      const encoding = (window.__encodings && window.__encodings[args.path]) || 'utf8';
+      const encoding = cmd === 'read_file_with_encoding'
+        ? args.encoding
+        : ((window.__encodings && window.__encodings[args.path]) || 'utf8');
       if (written !== undefined && written !== null) return { content: written, mtime: 1, encoding };
       const fixture = window.__fixtureFiles[args.path];
       if (fixture !== undefined && fixture !== null) return { content: fixture, mtime: 1, encoding };
       if (new RegExp(${demoPathRe}).test(String(args.path || ''))) return { content: ${demo}, mtime: 1, encoding };
+      if (cmd === 'read_file_with_encoding') return { content: ${demo}, mtime: 1, encoding };
       throw new Error('模拟文件不存在：' + args.path);
     }
     if (cmd === 'take_launch_files') return ${launchFiles};
