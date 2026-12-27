@@ -77,7 +77,6 @@ REGRESSION.md[CG5S]: F:回归清单（2026-12-26）：机器检查命令 + 人�
 ROADMAP.md[CG5M]: F:开发计划与进度勾选：已完成里程碑、下一步（人工验收）、测试策略与风险 | R:code:docs/PRD.md,code:docs/TECH_STACK.md | A:- | S:0.2.1 全平台包+官网已出；分栏预览/文档列表/搜索入卡片；偏好含语言/PDF；应用内更新（HTTPS/MD5，Win/AppImage 重启，deb/mac 打开安装包）；系统打开方式/单实例传 md；官网 inkmark.lhaox.com；Node 26.15（.nvmrc）；NSIS 原地升级；菜单补齐表格/视图/Pandoc 扩展；测试 R35/Node44/探针249
 TECH_STACK.md[CG6M]: F:技术选型与关键实现：IME、大文档性能、粘贴图片、源码模式、扩展语法分层、图表、导出、监听 | R:code:src/editor/MarkdownEditor.tsx,code:src/editor/syntaxRemark.ts,code:src/styles/chrome.css | A:- | S:3.2 实测 81% 浏览器排版，不搬 Muya partialRender；PDF 三平台原生：Win WebView2 PrintToPdf/CDP，Linux WebKitGTK PrintOperation→GTK，macOS WKWebView NSPrintSaveJob；Linux/macOS overlay printpdf+lopdf
 TYPORA_PARITY.md[CG6M]: F:界面对照表（唯一权威）：外壳结构、尺寸颜色、按钮布局、历史差距、迭代顺序 | R:code:src/styles/chrome.css,code:src/App.css | A:- | S:改界面前先读；第4节历史快照，进度看 ROADMAP；分栏预览 Ctrl+Shift+M（左源码右只读）；查找栏嵌正文卡片顶部；文件栏树/文档列表切换（宽卡片标题+摘要+日期）；大纲13px；偏好分类标题在右栏；语言 zh/en/系统；PDF 三平台原生页眉页脚；菜单补齐 Typora 1.9.5 标题/表格/代码/任务/选择/拼写/视图/Pandoc
-blog-inkmark-csdn.md[SG4S]: F:CSDN 分享文章：inkmark 架构、保存可靠性、中文 IME、大文档性能优化与导出记录 | R:code:AGENTS.md,code:docs/TECH_STACK.md | A:- | S:面向外部读者，不含内部源码或凭据；下载地址指向 https://inkmark.lhaox.com；内容与 AGENTS/TECH_STACK 保持一致
 blog-inkmark.md[CG3S]: F:产品分享博客：inkmark 的定位、写作体验、中文/性能、Markdown/导出、本地文件与下载反馈 | R:code:README.md,code:site/src/config.ts | A:- | S:官网/版本/平台随 site 配置更新；闭源公开保留权利
 
 ===/<repository>/scripts/git-hooks/===

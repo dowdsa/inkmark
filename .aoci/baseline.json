@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-12-19T16:41:56Z",
-  "updated_at": "2026-12-27T15:29:17Z",
+  "updated_at": "2026-12-27T15:35:55Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -41,9 +41,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "8d6df7a35b477587f3caf291ac725483f2ae1508c8b0af9acef59c7ba5820ed6",
-      "size": 73450,
-      "normalized_sha256": "8d6df7a35b477587f3caf291ac725483f2ae1508c8b0af9acef59c7ba5820ed6"
+      "sha256": "92556847061d7f815c5aee12519f445f612993b9ebf4fa51bd16abf05bd04cab",
+      "size": 73123,
+      "normalized_sha256": "92556847061d7f815c5aee12519f445f612993b9ebf4fa51bd16abf05bd04cab"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -92,12 +92,6 @@
       "sha256": "02664095b2fd35530c5883eaf558fa493936c816fbc6644908ca877e3d05203a",
       "size": 36027,
       "normalized_sha256": "02664095b2fd35530c5883eaf558fa493936c816fbc6644908ca877e3d05203a"
-    },
-    "docs/blog-inkmark-csdn.md": {
-      "role": "index",
-      "sha256": "3ade013175ee7cfdac0175fb02c53899d9409b0740636badea18256f177b16d0",
-      "size": 11222,
-      "normalized_sha256": "3ade013175ee7cfdac0175fb02c53899d9409b0740636badea18256f177b16d0"
     },
     "docs/blog-inkmark.md": {
       "role": "index",
