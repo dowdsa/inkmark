@@ -185,6 +185,162 @@ function copyText(text: string): void {
     fallback()
   }
 }
+
+/** 在当前顶层块之后插一个块级节点（当前块是空段落时直接替换它），返回新块起点 */
+function insertBlockAfterTop(view: EditorView, node: PMNode): { tr: EditorState['tr']; pos: number } | null {
+  const state = view.state
+  const {$from} = state.selection
+  const topPos = $from.depth >= 1 ? $from.before(1) : null
+  const topNode = topPos != null ? state.doc.nodeAt(topPos) : null
+  const paragraph = state.schema.nodes.paragraph
+  if (topNode && paragraph && topNode.type.name === 'paragraph' && topNode.textContent === '' && state.selection.empty) {
+    return { tr: state.tr.replaceWith(topPos!, topPos! + topNode.nodeSize, node), pos: topPos! }
+  }
+  const at = topPos != null && topNode ? topPos + topNode.nodeSize : state.doc.content.size
+  return { tr: state.tr.insert(at, node), pos: at }
+}
+
+/** 插入内容目录块 [TOC]（PM 节点 toc，实时渲染标题列表；序列化回未转义的 [TOC]） */
+function insertToc(view: EditorView): void {
+  const state = view.state
+  const tocType = state.schema.nodes.toc
+  const paragraph = state.schema.nodes.paragraph
+  if (!tocType || !paragraph) return
+  const toc = tocType.create()
+  const placed = insertBlockAfterTop(view, toc)
+  if (!placed) return
+  let { tr, pos } = placed
+  const afterToc = pos + toc.nodeSize
+  if (tr.doc.nodeAt(afterToc)?.type.name !== 'paragraph') {
+    tr = tr.insert(afterToc, paragraph.create())
+  }
+  tr = tr.setSelection(TextSelection.create(tr.doc, afterToc + 1))
+  view.dispatch(tr.scrollIntoView())
+  view.focus()
+}
+
+/** 插入引用链接 [文字][refN] 并在文末补上对应的引用定义块 [refN]: URL */
+function insertLinkReference(view: EditorView): void {
+  const state = view.state
+  const refMark = state.schema.marks.link_reference
+  const defType = state.schema.nodes.link_definition
+  if (!refMark || !defType) return
+  const used = new Set<string>()
+  state.doc.descendants((node) => {
+    if (node.type.name === 'link_definition') used.add(String(node.attrs.label ?? '').toLowerCase())
+    return true
+  })
+  let n = 1
+  while (used.has(`ref${n}`)) n++
+  const label = `ref${n}`
+  const { from, to, empty } = state.selection
+  const text = empty ? '链接文字' : state.doc.textBetween(from, to, ' ')
+  let tr = state.tr
+  let caret: number
+  if (empty) {
+    const raw = `[${text}][${label}]`
+    tr = tr.insertText(raw, from, to)
+    tr = tr.addMark(from + 1, from + 1 + text.length, refMark.create({ label }))
+    caret = from + raw.length
+  } else {
+    tr = tr.addMark(from, to, refMark.create({ label }))
+    caret = to
+  }
+  const defPos = tr.doc.content.size
+  tr = tr.insert(defPos, defType.create({ label, url: '' }))
+  tr = tr.setSelection(TextSelection.create(tr.doc, caret))
+  view.dispatch(tr.scrollIntoView())
+  view.focus()
+}
+
+/**
+ * 警告框 `> [!NOTE]` 等：选区/当前段落内容进引用块正文，未选中的文字保留在引用块外。
+ * 光标落在正文段落末尾（不是块尾——ProseMirror 的位置 +1 会跑到 blockquote 层级）。
+ */
+function insertAlertBlock(view: EditorView, kind: string): void {
+  const state = view.state
+  const { blockquote: quoteType, paragraph } = state.schema.nodes
+  if (!quoteType || !paragraph) return
+  const { $from, from, to, empty } = state.selection
+  const topPos = $from.depth >= 1 ? $from.before(1) : null
+  const topNode = topPos != null ? state.doc.nodeAt(topPos) : null
+  const marker = paragraph.create(null, state.schema.text(`[!${kind}]`))
+  let tr = state.tr
+  let body: PMNode
+  let beforeNode: PMNode | null = null
+  let afterNode: PMNode | null = null
+  let quoteStart: number
+
+  if (topNode?.type.name === 'paragraph' && topPos != null) {
+    const start = topPos + 1
+    const selStart = Math.min(topNode.content.size, Math.max(0, from - start))
+    const selEnd = Math.min(topNode.content.size, Math.max(0, to - start))
+    const whole = empty || (selStart <= 0 && selEnd >= topNode.content.size)
+    if (whole) {
+      body = paragraph.create(null, topNode.content.size ? topNode.content : null)
+    } else {
+      // 部分选中：只把选中片段（带原始 mark）搬进引用框，前后片段留在原段落
+      const beforeFrag = topNode.content.cut(0, selStart)
+      const afterFrag = topNode.content.cut(selEnd, topNode.content.size)
+      const selectedFrag = topNode.content.cut(selStart, selEnd)
+      body = paragraph.create(null, selectedFrag.size ? selectedFrag : null)
+      beforeNode = beforeFrag.size ? paragraph.create(null, beforeFrag) : null
+      afterNode = afterFrag.size ? paragraph.create(null, afterFrag) : null
+    }
+    const quote = quoteType.create(null, [marker, body])
+    const parts: PMNode[] = [
+      ...(beforeNode ? [beforeNode] : []),
+      quote,
+      ...(afterNode ? [afterNode] : []),
+    ]
+    tr = tr.replaceWith(topPos, topPos + topNode.nodeSize, parts)
+    quoteStart = topPos + (beforeNode ? beforeNode.nodeSize : 0)
+  } else {
+    body = paragraph.create(null, null)
+    const quote = quoteType.create(null, [marker, body])
+    const at = topPos != null && topNode ? topPos + topNode.nodeSize : state.doc.content.size
+    tr = tr.insert(at, quote)
+    quoteStart = at
+  }
+  // quote 内：+1 进引用块，+1 进 marker 段，marker.nodeSize 到正文段，+1 进正文文字（body.content.size = 正文内容长度）
+  const bodyEnd = quoteStart + 2 + marker.nodeSize + body.content.size
+  tr = tr.setSelection(TextSelection.create(tr.doc, bodyEnd))
+  view.dispatch(tr.scrollIntoView())
+  view.focus()
+}
+
+/** 插入脚注引用 [^n] 并在文末补定义 [^n]: 占位文字；选中占位文字，直接打字即替换 */
+function insertFootnoteRef(view: EditorView): void {
+  const state = view.state
+  const refType = state.schema.nodes.footnote_reference
+  const defType = state.schema.nodes.footnote_definition
+  const paragraph = state.schema.nodes.paragraph
+  if (!refType || !defType || !paragraph) return
+  let next = 1
+  const used = new Set<string>()
+  state.doc.descendants((node) => {
+    if (node.type.name === 'footnote_reference' || node.type.name === 'footnote_definition') {
+      const label = String(node.attrs.label ?? '')
+      if (label) used.add(label)
+      const num = Number(label)
+      if (Number.isInteger(num) && num >= next) next = num + 1
+    }
+    return true
+  })
+  while (used.has(String(next))) next++
+  const label = String(next)
+  const placeholder = '脚注内容'
+  const ref = refType.create({ label })
+  const def = defType.create({ label }, [paragraph.create(null, state.schema.text(placeholder))])
+  const { from } = state.selection
+  let tr = state.tr.insert(from, ref)
+  const defPos = tr.doc.content.size
+  tr = tr.insert(defPos, def)
+  // 选中占位文字：用户直接打字即替换「脚注内容」，不会插到文字中间
+  tr = tr.setSelection(TextSelection.create(tr.doc, defPos + 2, defPos + 2 + placeholder.length))
+  view.dispatch(tr.scrollIntoView())
+  view.focus()
+}
 import {
   highlightInputRule,
   highlightSchema,
@@ -196,12 +352,22 @@ import {
   mathInlineSchema,
   mathInlineView,
   remarkSyntax,
+  editInlineMathAt,
   subscriptInputRule,
   subscriptSchema,
   superscriptInputRule,
   superscriptSchema,
   type SyntaxSwitches,
 } from './syntaxExtensions.ts'
+import {
+  linkReferenceSchema,
+  linkReferenceView,
+  linkDefinitionSchema,
+  linkDefinitionView,
+  tocSchema,
+  tocView,
+  underlineSchema,
+} from './structureSchemas.ts'
 
 // ── 查找：装饰器高亮 + 定位/替换 ──────────────────────────────────────────
 // 匹配在**文本块内**做（跨段落不匹配，和 Typora 的手感一致），位置换成 doc 位置。
@@ -879,14 +1045,50 @@ function EditorInner({
         }
       } else if (id === 'indent' || id === 'outdent') {
         run(id === 'indent' ? sinkListItemCommand : liftListItemCommand)
-      } else if (id === 'highlight' || id === 'superscript' || id === 'subscript') {
+      } else if (
+        id === 'highlight' ||
+        id === 'superscript' ||
+        id === 'subscript' ||
+        id === 'underline'
+      ) {
         const markType =
-          view.state.schema.marks[id === 'highlight' ? 'mark' : id]
+          view.state.schema.marks[
+            id === 'highlight' ? 'mark' : id === 'underline' ? 'underline' : id
+          ]
         if (!markType) return
         const { empty } = view.state.selection
         if (empty) view.dispatch(view.state.tr.addStoredMark(markType.create()))
         else toggleMark(markType)(view.state, view.dispatch)
         view.focus()
+      } else if (id === 'comment') {
+        const htmlType = view.state.schema.nodes.html
+        if (!htmlType) return
+        const { from, to, empty } = view.state.selection
+        const selected = empty ? view.state.doc.nodeAt(from) : null
+        if (selected?.type.name === 'html' && String(selected.attrs.value).startsWith('<!--')) {
+          const inner = String(selected.attrs.value)
+            .replace(/^<!--\s?/, '')
+            .replace(/\s?-->$/, '')
+          view.dispatch(view.state.tr.replaceWith(from, from + selected.nodeSize, view.state.schema.text(inner)))
+          view.focus()
+          return
+        }
+        const text = empty ? '注释' : view.state.doc.textBetween(from, to, ' ')
+        const node = htmlType.create({ value: `<!-- ${text} -->` })
+        const tr = empty ? view.state.tr.insert(from, node) : view.state.tr.replaceWith(from, to, node)
+        view.dispatch(tr)
+        view.focus()
+      } else if (id === 'inline-math') {
+        const type = view.state.schema.nodes.math_inline
+        if (!type) return
+        const { from, to, empty } = view.state.selection
+        const text = empty ? '' : view.state.doc.textBetween(from, to, ' ')
+        const node = type.create({ value: text })
+        const tr = empty ? view.state.tr.insert(from, node) : view.state.tr.replaceWith(from, to, node)
+        view.dispatch(tr)
+        view.focus()
+        // 刚插的原子公式直接打开编辑输入框，用户可立刻键入公式（要在 view.focus 之后，否则焦点被抢回正文）
+        editInlineMathAt(view, from)
       } else if (id === 'insert-paragraph-before' || id === 'insert-paragraph-after') {
         const { $from } = view.state.selection
         if ($from.depth < 1) return
@@ -987,6 +1189,14 @@ function EditorInner({
         }
         map[id]?.()
         if (id !== 'table-copy') view.focus()
+      } else if (id === 'toc') {
+        insertToc(view)
+      } else if (id === 'footnote') {
+        insertFootnoteRef(view)
+      } else if (id === 'link-reference') {
+        insertLinkReference(view)
+      } else if (id.startsWith('alert-')) {
+        insertAlertBlock(view, id.slice('alert-'.length).toUpperCase())
       } else if (id === 'code-copy' || id === 'code-delete') {
         const state = view.state
         const hit = findCodeBlock(view)
@@ -1356,7 +1566,17 @@ function EditorInner({
     // （下标要把 GFM 的单波浪线删除线换掉），schema/view 顺序无所谓
     // remarkSyntax 永远注册：里面的 GFM 单波浪线补丁无条件生效（不关，~2~ 会被
     // GFM 抢走并在保存时归一成 ~~2~~）；高亮/公式等扩展的注册在插件内部按开关走
-    builder = builder.use(remarkSyntax(sw)).use(metaBlockSchema).use(metaBlockView)
+    builder = builder
+      .use(remarkSyntax(sw))
+      .use(metaBlockSchema)
+      .use(metaBlockView)
+      .use(underlineSchema)
+      .use(linkReferenceSchema)
+      .use(linkReferenceView)
+      .use(linkDefinitionSchema)
+      .use(linkDefinitionView)
+      .use(tocSchema)
+      .use(tocView)
     if (sw.highlight) builder = builder.use(highlightSchema)
     if (sw.subscript) builder = builder.use(subscriptSchema)
     if (sw.superscript) builder = builder.use(superscriptSchema)

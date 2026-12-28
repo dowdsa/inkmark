@@ -1,6 +1,6 @@
 // Tauri IPC 封装层：所有跨端调用收口在这里，前端其余代码不直接碰 invoke
 import { invoke as invokeRaw } from '@tauri-apps/api/core'
-import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
+import { ask as askDialog, open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
 import type { TextEncoding } from '../encoding.ts'
 import { localizeError, t } from '../i18n.ts'
 
@@ -76,6 +76,10 @@ export function readFileWithEncoding(path: string, encoding: string): Promise<Fi
 /** 取走系统「打开方式」/ 文件关联传入的待打开文件（首次启动从 argv 入队） */
 export function takeLaunchFiles(): Promise<string[]> {
   return invoke<string[]>('take_launch_files')
+}
+
+export function openDevTools(): Promise<void> {
+  return invoke('open_devtools')
 }
 
 /** 保存文件；不传 encoding 时沿用该路径读入时记住的字符集。返回新的 mtime 与实际字符集 */
@@ -201,6 +205,14 @@ export function setMenuLanguage(lang: string): Promise<void> {
   return invoke('set_menu_language', { lang })
 }
 
+/** 原生确认弹窗（plugin-dialog ask）：返回 true = 用户点确定 */
+export function confirmDialog(
+  message: string,
+  options?: { title?: string; kind?: 'info' | 'warning' | 'error'; okLabel?: string; cancelLabel?: string },
+): Promise<boolean> {
+  return askDialog(message, options)
+}
+
 export function updateMenu(state: {
   canEdit: boolean
   themeId: string
@@ -213,7 +225,9 @@ export function updateMenu(state: {
   highlight: boolean
   superscript: boolean
   subscript: boolean
+  inlineMath: boolean
   hasPath: boolean
+  hasLastExport: boolean
   recentFiles: string[]
 }): Promise<void> {
   // Rust 侧收的是一个 MenuSync 结构体（避开 clippy 的 too_many_arguments），所以包一层 sync
@@ -266,16 +280,18 @@ const MEDIAWIKI_FILTERS = [{ name: 'Media Wiki', extensions: ['wiki'] }]
 const RST_FILTERS = [{ name: 'reStructuredText', extensions: ['rst'] }]
 const TEXTILE_FILTERS = [{ name: 'Textile', extensions: ['textile'] }]
 const OPML_FILTERS = [{ name: 'OPML', extensions: ['opml'] }]
-export type PandocExportFormat =
-  | 'docx'
-  | 'epub'
-  | 'latex'
-  | 'odt'
-  | 'rtf'
-  | 'mediawiki'
-  | 'rst'
-  | 'textile'
-  | 'opml'
+export const PANDOC_EXPORT_FORMATS = [
+  'docx',
+  'epub',
+  'latex',
+  'odt',
+  'rtf',
+  'mediawiki',
+  'rst',
+  'textile',
+  'opml',
+] as const
+export type PandocExportFormat = (typeof PANDOC_EXPORT_FORMATS)[number]
 export const PANDOC_FILTERS: Record<
   PandocExportFormat,
   { name: string; extensions: string[] }[]

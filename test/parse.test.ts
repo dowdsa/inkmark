@@ -66,6 +66,13 @@ test('YAML front matter → yaml 节点并原样写回（Typora md-meta-block）
   assert.equal(once, twice)
 })
 
+test('下划线 <u>…</u> 解析为 underline 节点并原样写回', () => {
+  assert.deepEqual(inlineTypes(sw(), '<u>下划线</u>'), ['underline'])
+  const [once, twice] = roundTrip(sw(), '<u>下划线</u>')
+  assert.equal(once, '<u>下划线</u>')
+  assert.equal(twice, once)
+})
+
 test('GFM 单波浪线补丁：开关全关时 ~2~ 是字面文本（不是删除线）', () => {
   // 这条是给 6.5.12 上的保险：补丁失效时 GFM 会把 ~2~ 认成删除线，
   // 保存时归一成 ~~2~~，把用户的文档改脏

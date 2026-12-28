@@ -76,6 +76,23 @@ fn focus_main_window(app: &tauri::AppHandle) {
     }
 }
 
+/// 切换开发者工具：已打开则关闭（macOS/Linux 生效；Windows 的 wry 没有关闭/查询实现，退回只打开）。
+/// `tauri` 的 devtools feature 只在 debug 构建默认可用：release 包不带 devtools（不把调试器暴露给用户），
+/// 此时这个命令是空操作，菜单里的「开发者工具」项也在 `menu.rs` 按同一条件禁用。
+#[tauri::command]
+fn open_devtools(app: tauri::AppHandle) {
+    #[cfg(any(debug_assertions, feature = "devtools"))]
+    if let Some(win) = app.get_webview_window("main") {
+        if win.is_devtools_open() {
+            win.close_devtools();
+        } else {
+            win.open_devtools();
+        }
+    }
+    #[cfg(not(any(debug_assertions, feature = "devtools")))]
+    let _ = app;
+}
+
 #[tauri::command]
 fn take_launch_files(state: tauri::State<LaunchFiles>) -> Vec<String> {
     state
@@ -3919,7 +3936,8 @@ pub fn run() {
             update_target,
             download_update,
             restart_update,
-            take_launch_files
+            take_launch_files,
+            open_devtools
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

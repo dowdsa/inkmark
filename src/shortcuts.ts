@@ -31,6 +31,7 @@ const EDITOR_SHORTCUTS: readonly (readonly [key: string, id: string, accel: stri
   ['mod+k', 'link', 'Ctrl+K'],
   ['mod+shift+i', 'image', 'Ctrl+Shift+I'],
   ['mod+\\', 'clear-format', 'Ctrl+\\'],
+  ['mod+u', 'underline', 'Ctrl+U'],
   ['mod+=', 'heading-up', 'Ctrl+='],
   ['mod+-', 'heading-down', 'Ctrl+-'],
   ['mod+shift+x', 'task-list', 'Ctrl+Shift+X'],

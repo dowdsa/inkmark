@@ -52,11 +52,45 @@ export type MdastNode = {
   value?: string
   title?: string | null
   url?: string
+  label?: string | null
+  identifier?: string
+  referenceType?: string
   children?: MdastNode[]
   position?: {
     start?: { offset?: number }
     end?: { offset?: number }
   }
+}
+
+/**
+ * 把 mark 首尾的空白文本拆出来放到节点前后：ProseMirror 的 mark 序列化（Milkdown #moveSpaces）
+ * 本来就会把 mark 边缘空格移到 mark 外；在 mdast 解析阶段先拆好，能让 PM 文档在两次 round-trip 间保持一致。
+ */
+function splitEdgeSpaces(nodes: MdastNode[]): { before: string; inner: MdastNode[]; after: string } {
+  let before = ''
+  let after = ''
+  const inner = nodes.map((n) => ({ ...n }))
+  if (inner.length && inner[0].type === 'text') {
+    const raw = String(inner[0].value ?? '')
+    const stripped = raw.trimStart()
+    before = raw.slice(0, raw.length - stripped.length)
+    inner[0] = { ...inner[0], value: stripped }
+  }
+  if (inner.length && inner[inner.length - 1].type === 'text') {
+    const raw = String(inner[inner.length - 1].value ?? '')
+    const stripped = raw.trimEnd()
+    after = raw.slice(stripped.length)
+    inner[inner.length - 1] = { ...inner[inner.length - 1], value: stripped }
+  }
+  const nonEmpty = inner.filter((n) => !(n.type === 'text' && !n.value))
+  return { before, inner: nonEmpty, after }
+}
+
+function pushText(out: MdastNode[], value: string) {
+  if (!value) return
+  const last = out[out.length - 1]
+  if (last?.type === 'text') last.value = String(last.value ?? '') + value
+  else out.push({ type: 'text', value })
 }
 
 /**
@@ -340,6 +374,7 @@ export function registerSyntaxExtensions(processor: Processor, switches: SyntaxS
   add('fromMarkdownExtensions', gfmTableFromMarkdown())
   add('fromMarkdownExtensions', gfmTaskListItemFromMarkdown())
   add('fromMarkdownExtensions', frontmatterFromMarkdown())
+  add('fromMarkdownExtensions', paragraphSyntaxFromMarkdown)
 
   if (autolink) add('toMarkdownExtensions', gfmAutolinkLiteralToMarkdown())
   add('toMarkdownExtensions', gfmFootnoteToMarkdown())
@@ -347,6 +382,18 @@ export function registerSyntaxExtensions(processor: Processor, switches: SyntaxS
   add('toMarkdownExtensions', gfmTableToMarkdown())
   add('toMarkdownExtensions', gfmTaskListItemToMarkdown())
   add('toMarkdownExtensions', frontmatterToMarkdown())
+  add('toMarkdownExtensions', underlineToMarkdown)
+  add('toMarkdownExtensions', tocToMarkdown)
+  add('toMarkdownExtensions', linkDefinitionToMarkdown)
+  // 在 stringify 前把 underline 旁边的纯空白文本编码为 &#x20;：防止尾部空格被 CommonMark 当行尾空白吞掉或变成硬换行
+  processor.use(function (this: Processor) {
+    const prevCompiler = this.compiler
+    if (!prevCompiler) return
+    this.compiler = ((node: MdastNode, file: unknown) => {
+      encodeUnderlineEdgeSpaces(node)
+      return (prevCompiler as (n: unknown, f: unknown) => unknown).call(this, node, file)
+    }) as unknown as typeof prevCompiler
+  })
   // 注：序列化时字面 `~` 仍会被转义成 `\~`（mdast-util-to-markdown 的**内置默认** unsafe
   // 表里就有 `~`，而 options.unsafe 只能增不能减默认项）。这是语义无损的噪音（重新解析
   // 回来仍是 `~`），所以不修
@@ -386,6 +433,163 @@ export function normalizeImageTitles(tree: MdastNode) {
 }
 
 /**
+ * 把行内 HTML `<u>...</u>` 转成 underline mdast 节点（与 underline mark schema 的 parseMarkdown 对应）。
+ * 用深度计数配对 `<u>`/`</u>`，支持嵌套 `<u>`（内层先转成 underline，外层拍平合并）；mark 首尾空格拆为外侧
+ * 普通文本节点，避免 PM mark 边缘空格导致序列化位置漂移。
+ */
+export function transformUnderline(tree: MdastNode) {
+  const isOpenU = (n: MdastNode) =>
+    n.type === 'html' && /^<u(?:\s[^>]*)?>$/i.test(String(n.value ?? '').trim())
+  const isCloseU = (n: MdastNode) =>
+    n.type === 'html' && /^<\/u\s*>$/i.test(String(n.value ?? '').trim())
+
+  const walk = (node: MdastNode) => {
+    const children = node.children
+    if (!children?.length) return
+    for (const child of children) walk(child)
+    const out: MdastNode[] = []
+    let i = 0
+    while (i < children.length) {
+      const child = children[i]
+      if (isOpenU(child)) {
+        let depth = 1
+        let end = -1
+        for (let j = i + 1; j < children.length; j++) {
+          if (isOpenU(children[j])) depth++
+          else if (isCloseU(children[j])) {
+            depth--
+            if (depth === 0) {
+              end = j
+              break
+            }
+          }
+        }
+        if (end > i) {
+          // 先对内部切片递归转换（切片里嵌套的 <u>…</u> 也会被转成 underline 节点），再拍平合并
+          const sliceRoot: MdastNode = { type: 'root', children: children.slice(i + 1, end) }
+          walk(sliceRoot)
+          const { before, inner, after } = splitEdgeSpaces(sliceRoot.children ?? [])
+          const flatInner: MdastNode[] = []
+          for (const n of inner) {
+            if (n.type === 'underline' && n.children) flatInner.push(...n.children)
+            else flatInner.push(n)
+          }
+          const cleaned = splitEdgeSpaces(flatInner).inner
+          pushText(out, before)
+          if (cleaned.length) out.push({ type: 'underline', children: cleaned })
+          else pushText(out, inner.map((n) => n.value ?? '').join(''))
+          pushText(out, after)
+          i = end + 1
+          continue
+        }
+      }
+      out.push(child)
+      i++
+    }
+    node.children = out
+  }
+  walk(tree)
+}
+
+function encodeUnderlineEdgeSpaces(tree: MdastNode) {
+  const visit = (node: MdastNode) => {
+    const children = node.children
+    if (!children?.length) return
+    for (const child of children) visit(child)
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i]
+      if (child.type !== 'text') continue
+      const raw = String(child.value ?? '')
+      if (!raw || raw.trim() !== '') continue
+      if (children[i - 1]?.type === 'underline' || children[i + 1]?.type === 'underline') {
+        children[i] = {
+          type: 'html',
+          value: raw.replace(/ /g, '&#x20;').replace(/\t/g, '&#9;'),
+        }
+      }
+    }
+  }
+  visit(tree)
+}
+
+/** 自定义 underline mdast 节点序列化为 `<u>...</u>`（Typora 的原始语法）。 */
+const underlineToMarkdown = {
+  handlers: {
+    underline(
+      node: { children?: MdastNode[] },
+      _parent: unknown,
+      state: {
+        enter: (t: string) => () => void
+        containerPhrasing: (node: unknown, info: unknown) => string
+      },
+      info: unknown,
+    ) {
+      const { inner } = splitEdgeSpaces(node.children ?? [])
+      if (!inner.length) return ''
+      const exit = state.enter('phrasing')
+      const value = state.containerPhrasing({ type: 'root', children: inner }, info)
+      exit()
+      return `<u>${value}</u>`
+    },
+  },
+}
+
+/** 顶层段落整段为 `[TOC]`（不区分大小写）时转为 `toc` 块节点，序列化写回 `[TOC]`（不被转义成 `\[TOC]`）。 */
+const tocToMarkdown = {
+  handlers: {
+    toc: () => '[TOC]',
+  },
+}
+
+const linkDefinitionToMarkdown = {
+  handlers: {
+    link_definition(
+      node: { label?: string; url?: string },
+      _parent: unknown,
+      state: { safe: (s: string, info?: Record<string, unknown>) => string },
+    ) {
+      const label = state.safe(String(node.label ?? 'ref'), { before: '[', after: ']' })
+      const url = String(node.url ?? '').trim()
+      const dest = !url || /[\0- ]/.test(url) ? `<${url}>` : state.safe(url, { before: '', after: '\n' })
+      return `[${label}]: ${dest}`
+    },
+  },
+}
+
+/**
+ * 在 fromMarkdown 阶段执行（早于 remarkInlineLinks）：
+ * - 独占一段的 `[TOC]` 转成 toc 节点；
+ * - CommonMark `definition` 在 remarkInlineLinks 里会被直接删除（它假定引用链接都会转成内联 link），
+ *   转成自定义 link_definition 保留下来，由 Milkdown 的 linkDefinitionSchema 渲染并原样写回。
+ */
+const paragraphSyntaxFromMarkdown = {
+  transforms: [
+    (tree: MdastNode) => {
+      if (!tree.children) return
+      const next: MdastNode[] = []
+      for (const child of tree.children) {
+        if (child.type === 'paragraph' && child.children?.length === 1) {
+          const only = child.children[0]
+          if (only.type === 'text' && /^\[TOC\]$/i.test(String(only.value ?? '').trim())) {
+            next.push({ type: 'toc' })
+            continue
+          }
+        }
+        if (child.type === 'definition') {
+          const label = String(child.label ?? child.identifier ?? '')
+          if (label && !label.startsWith('^')) {
+            next.push({ type: 'link_definition', label, url: String(child.url ?? '') })
+            continue
+          }
+        }
+        next.push(child)
+      }
+      tree.children = next
+    },
+  ],
+}
+
+/**
  * 下标/上标的 mdast transformer（在 parse 之后跑，把 text 里的 ~x~ / ^x^ 拆成节点）。
  * 与 registerSyntaxExtensions 配对使用 —— `syntaxRemarkPlugins()` 按正确顺序返回两者。
  */
@@ -393,6 +597,7 @@ export function syntaxTransformer(switches: SyntaxSwitches) {
   return () => (tree: MdastNode, file?: { value?: unknown }) => {
     const source = typeof file?.value === 'string' ? file.value : undefined
     normalizeImageTitles(tree)
+    transformUnderline(tree)
     transformSubSup(tree, switches.subscript, switches.superscript, source)
     if (switches.autoLink !== false) transformAutoLink(tree)
     if (switches.emoji) transformEmoji(tree)

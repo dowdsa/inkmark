@@ -11,6 +11,7 @@ import type { Mark, MarkType, Node as PMNode, NodeType } from '@milkdown/kit/pro
 import type { MarkdownNode, ParserState, SerializerState } from '@milkdown/kit/transformer'
 import type { SequenceDiagramModule } from '@rokt33r/js-sequence-diagrams'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
+import type { EditorView } from '@milkdown/kit/prose/view'
 import { NodeSelection } from '@milkdown/kit/prose/state'
 // 重库（mermaid ~1MB、katex、flowchart.js）全部改成按需动态 import：编辑器 chunk 本身已经拆出首屏，
 // 这三个只在文档里真的出现公式/图表时才加载（见下方 loadKatex / loadMermaid / loadFlowchartLib）
@@ -36,6 +37,8 @@ export function remarkSyntax(switches: SyntaxSwitches) {
     }
   })
 }
+
+// underlineSchema 已移到 structureSchemas.ts（无 CSS/DOM 依赖，Node 单测可直跑真实 PM schema）
 
 /** 高亮 ==x== → <mark>（样式在 src/styles/content.css 的 mark） */
 export const highlightSchema = $markSchema('mark', () => ({
@@ -234,10 +237,20 @@ function loadKatex(): Promise<KatexModule> {
 
 /** KaTeX 渲染的 node view（渲染失败就显示源码，不炸编辑器）。
     katex 模块异步加载：加载期间先显示原始 TeX，到了再渲染；重渲只保留最后一次的值 */
-function katexView(displayMode: boolean) {
+/** 行内公式节点视图 dom → 打开编辑框的函数（`editInlineMathAt` 用它把光标直送新插入公式的编辑框） */
+const inlineMathEditors = new WeakMap<HTMLElement, () => void>()
+
+/** 双击/命令后打开指定位置行内公式的编辑输入框（找不到节点视图时安全忽略） */
+export function editInlineMathAt(view: EditorView, pos: number): void {
+  const dom = view.nodeDOM(pos) as HTMLElement | null
+  if (dom) inlineMathEditors.get(dom)?.()
+}
+
+function katexView(displayMode: boolean, editContext?: { view: EditorView; getPos: () => number | undefined }) {
   return (initialNode: PMNode) => {
     let node = initialNode
     let disposed = false
+    let editor: HTMLInputElement | null = null
     const dom = document.createElement(displayMode ? 'div' : 'span')
     dom.className = displayMode ? 'math-block' : 'math-inline'
     const markError = (err: unknown) => {
@@ -246,12 +259,14 @@ function katexView(displayMode: boolean) {
     }
     const render = () => {
       const value = String(node.attrs.value ?? '')
+      dom.dataset.value = value
       dom.classList.remove('math-error')
       dom.removeAttribute('title')
+      if (!displayMode && !editor) dom.title = t('双击编辑公式')
       dom.textContent = value
       void loadKatex()
         .then((katex) => {
-          if (disposed || String(node.attrs.value ?? '') !== value) return
+          if (disposed || editor || String(node.attrs.value ?? '') !== value) return
           try {
             katex.render(value, dom, { throwOnError: false, displayMode })
           } catch (err) {
@@ -265,6 +280,67 @@ function katexView(displayMode: boolean) {
           markError(err)
         })
     }
+    const commitAndClose = () => {
+      if (!editor) return
+      const nextValue = editor.value.trim()
+      const input = editor
+      editor = null
+      input.remove()
+      dom.classList.remove('math-editing')
+      if (editContext && nextValue !== String(node.attrs.value ?? '')) {
+        const pos = editContext.getPos()
+        if (typeof pos === 'number') {
+          editContext.view.dispatch(
+            editContext.view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, value: nextValue }),
+          )
+          return
+        }
+      }
+      render()
+    }
+    const openEditor = () => {
+      if (displayMode || !editContext || editor || !editContext.view.editable) return
+      const pos = editContext.getPos()
+      if (typeof pos !== 'number') return
+      dom.textContent = ''
+      dom.classList.add('math-editing')
+      const input = document.createElement('input')
+      input.className = 'math-inline-editor'
+      input.type = 'text'
+      input.value = String(node.attrs.value ?? '')
+      input.setAttribute('aria-label', t('行内公式'))
+      input.spellcheck = false
+      input.addEventListener('keydown', (e) => {
+        if (e.isComposing || e.keyCode === 229) return
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          commitAndClose()
+          editContext.view.focus()
+        } else if (e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          editor = null
+          input.remove()
+          dom.classList.remove('math-editing')
+          render()
+          editContext.view.focus()
+        }
+      })
+      input.addEventListener('blur', commitAndClose)
+      editor = input
+      dom.appendChild(input)
+      input.focus()
+      input.select()
+    }
+    if (!displayMode) {
+      dom.title = t('双击编辑公式')
+      dom.addEventListener('dblclick', (e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        openEditor()
+      })
+      inlineMathEditors.set(dom, openEditor)
+    }
     render()
     return {
       dom,
@@ -272,18 +348,32 @@ function katexView(displayMode: boolean) {
         if (next.type.name !== node.type.name) return false
         if (next.attrs.value !== node.attrs.value) {
           node = next
-          render()
+          if (!editor) render()
         }
         return true
       },
+      stopEvent(event: Event) {
+        return Boolean(editor && event.target === editor)
+      },
+      ignoreMutation() {
+        return Boolean(editor)
+      },
       destroy() {
         disposed = true
+        if (editor) {
+          editor = null
+        }
+        inlineMathEditors.delete(dom)
       },
     }
   }
 }
 
-export const mathInlineView = $view(mathInlineSchema.node, () => katexView(false))
+export const mathInlineView = $view(
+  mathInlineSchema.node,
+  () => (initialNode: PMNode, view: EditorView, getPos: () => number | undefined) =>
+    katexView(false, { view, getPos })(initialNode),
+)
 export const mathBlockView = $view(mathBlockSchema.node, () => katexView(true))
 
 /* ── mermaid 图表 ───────────────────────────────────────────────────────────
@@ -386,7 +476,7 @@ const SAFE_DATA_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|bmp);base64,[a-z0-9+
 
 function isSafeDiagramUrl(el: Element, value: string): boolean {
   // 去掉控制字符/空白后再判协议，防 `java\nscript:` 之类绕过
-  const normalized = value.replace(/[\u0000-\u0020]/g, '').toLowerCase()
+  const normalized = value.replace(new RegExp('[\\u0000-\\u0020]', 'g'), '').toLowerCase()
   if (normalized.startsWith('#')) return true
   const tag = el.localName.toLowerCase()
   if ((tag === 'use' || tag === 'feimage') && !normalized.startsWith('#')) return false

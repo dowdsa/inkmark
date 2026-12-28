@@ -418,6 +418,139 @@ p > .md-image:only-child:not(.md-img-error) > img {
 /* ── 公式（KaTeX）── */
 .math-inline {
   display: inline;
+  position: relative;
+}
+
+.math-inline.math-editing {
+  background: var(--select-text-bg-color, #d6e4fa);
+  border-radius: 3px;
+}
+
+/* 行内公式的编辑输入框：绝对定位浮在公式下方，不撑动正文排版 */
+.math-inline-editor {
+  position: absolute;
+  left: 0;
+  top: 100%;
+  margin-top: 4px;
+  z-index: 40;
+  min-width: 180px;
+  padding: 4px 8px;
+  font: 13px var(--monospace, ui-monospace, monospace);
+  color: var(--text-color, #252a32);
+  background: var(--bg-color, #fff);
+  border: 1px solid var(--primary-color, #2f6bc4);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px -8px rgba(31, 41, 55, 0.35);
+  outline: none;
+}
+
+/* ── 内容目录 [TOC] / 引用链接定义 [ref]: url / 引用链接 mark ── */
+.inkmark-toc {
+  margin: 0.8em 0;
+  padding: 10px 14px;
+  background: var(--pre-bg, #f4f6fa);
+  border: 1px solid var(--panel-border-color, #e3e7ee);
+  border-radius: 8px;
+  font-size: 0.94em;
+}
+
+.inkmark-toc.ProseMirror-selectednode {
+  outline: none;
+  border-color: var(--primary-color, #2f6bc4);
+}
+
+.inkmark-toc-title {
+  font-weight: 600;
+  color: var(--text-color, #252a32);
+  margin-bottom: 4px;
+}
+
+.inkmark-toc-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inkmark-toc-item {
+  padding: 2px 4px;
+  border-radius: 4px;
+  color: var(--control-text-color, #68707d);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inkmark-toc-item:hover {
+  background: var(--item-hover-bg-color, rgba(0, 0, 0, 0.05));
+  color: var(--text-color, #252a32);
+}
+
+.inkmark-toc-level-2 {
+  padding-left: 18px;
+}
+
+.inkmark-toc-level-3 {
+  padding-left: 36px;
+}
+
+.inkmark-toc-level-4,
+.inkmark-toc-level-5,
+.inkmark-toc-level-6 {
+  padding-left: 54px;
+}
+
+.inkmark-toc-empty {
+  color: var(--meta-content-color, #8a929f);
+  font-size: 0.92em;
+}
+
+.inkmark-link-definition {
+  display: flex;
+  align-items: center;
+  margin: 6px 0;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font: 13px var(--monospace, ui-monospace, monospace);
+  color: var(--meta-content-color, #747c89);
+  background: var(--pre-bg, #f4f6fa);
+}
+
+.inkmark-link-definition.ProseMirror-selectednode {
+  outline: none;
+  box-shadow: 0 0 0 1px var(--primary-color, #2f6bc4);
+}
+
+.inkmark-link-definition input {
+  font: 13px var(--monospace, ui-monospace, monospace);
+  color: var(--text-color, #252a32);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 1px 4px;
+  outline: none;
+}
+
+.inkmark-link-definition input:focus {
+  border-color: var(--primary-color, #2f6bc4);
+  background: var(--bg-color, #fff);
+}
+
+.inkmark-link-definition-label {
+  flex: 0 0 auto;
+}
+
+.inkmark-link-definition-url {
+  flex: 1 1 auto;
+  min-width: 80px;
+}
+
+.inkmark-link-reference {
+  color: var(--primary-color, #2f6bc4);
+  text-decoration: underline;
+  text-decoration-style: dashed;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }
 
 .math-block {

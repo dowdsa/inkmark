@@ -12,7 +12,9 @@
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
-use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{
+    CheckMenuItem, IsMenuItem, Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu,
+};
 use tauri::{AppHandle, Manager, Wry};
 
 /// 运行期需要改状态（勾选 / 可用 / 最近文件）的菜单项句柄
@@ -21,6 +23,8 @@ pub struct MenuState {
     paragraph: Submenu<Wry>,
     format: Submenu<Wry>,
     export_items: Vec<MenuItem<Wry>>,
+    /// 「使用上一次设置导出 / 导出并覆盖上一次导出的文件」：还依赖是否存在历史导出记录
+    export_history_items: Vec<MenuItem<Wry>>,
     /// (主题 id, 菜单项)：主题菜单是单选列表
     themes: Vec<(String, CheckMenuItem<Wry>)>,
     /// (视图 id, 菜单项)：侧边栏/大纲/文件列表/源代码模式/专注模式/打字机模式的勾选状态
@@ -106,6 +110,13 @@ mod id {
     pub const PASTE_PLAIN: &str = "paste-plain";
     pub const QUICK_START: &str = "quick-start";
     pub const MARKDOWN_REFERENCE: &str = "markdown-reference";
+    pub const EXPORT_PREVIOUS: &str = "export-previous";
+    pub const EXPORT_OVERWRITE_PREVIOUS: &str = "export-overwrite-previous";
+    pub const EXPORT_SETTINGS: &str = "export-settings";
+    pub const WEBSITE: &str = "website";
+    pub const CHANGELOG: &str = "changelog";
+    pub const FEEDBACK: &str = "feedback";
+    pub const DEVTOOLS: &str = "devtools";
     pub const OPEN_FILE_LOCATION: &str = "open-file-location";
     pub const REVEAL_IN_SIDEBAR: &str = "reveal-in-sidebar";
     pub const IMPORT_RST: &str = "import-rst";
@@ -150,8 +161,19 @@ mod id {
     pub const TASK_INCOMPLETE: &str = "task-incomplete";
     pub const LIST_INDENT: &str = "indent";
     pub const LIST_OUTDENT: &str = "outdent";
+    pub const LINK_REFERENCE: &str = "link-reference";
+    pub const FOOTNOTE: &str = "footnote";
+    pub const TOC: &str = "toc";
+    pub const ALERT_NOTE: &str = "alert-note";
+    pub const ALERT_TIP: &str = "alert-tip";
+    pub const ALERT_IMPORTANT: &str = "alert-important";
+    pub const ALERT_WARNING: &str = "alert-warning";
+    pub const ALERT_CAUTION: &str = "alert-caution";
     pub const PARAGRAPH_BEFORE: &str = "insert-paragraph-before";
     pub const PARAGRAPH_AFTER: &str = "insert-paragraph-after";
+    pub const UNDERLINE: &str = "underline";
+    pub const COMMENT: &str = "comment";
+    pub const INLINE_MATH: &str = "inline-math";
     pub const HIGHLIGHT: &str = "highlight";
     pub const SUPERSCRIPT: &str = "superscript";
     pub const SUBSCRIPT: &str = "subscript";
@@ -224,6 +246,19 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
     let i_export_rst = item(EXPORT_RST, "reStructuredText (.rst)…", None)?;
     let i_export_textile = item(EXPORT_TEXTILE, "Textile (.textile)…", None)?;
     let i_export_opml = item(EXPORT_OPML, "OPML (.opml)…", None)?;
+    let i_export_previous = item(
+        EXPORT_PREVIOUS,
+        l("使用上一次设置导出", "Export with Previous"),
+        Some("CmdOrCtrl+Shift+E"),
+    )?;
+    let i_export_overwrite = item(
+        EXPORT_OVERWRITE_PREVIOUS,
+        l(
+            "导出并覆盖上一次导出的文件",
+            "Export and Overwrite with Previous",
+        ),
+        None,
+    )?;
     let i_print = item(PRINT, l("打印", "Print"), None)?;
     // 「导入」子菜单：这些格式都要系统 Pandoc（同 Typora）
     let import = Submenu::with_items(
@@ -262,6 +297,10 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             &i_export_rst,
             &i_export_textile,
             &i_export_opml,
+            &sep()?,
+            &i_export_previous,
+            &i_export_overwrite,
+            &item(EXPORT_SETTINGS, l("导出设置…", "Export Setting…"), None)?,
         ],
     )?;
     let i_open_location = item(
@@ -470,6 +509,18 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             &item(LIST_OUTDENT, l("减少缩进", "Outdent"), None)?,
         ],
     )?;
+    let alert_menu = Submenu::with_items(
+        app,
+        l("警告框", "Alerts"),
+        true,
+        &[
+            &item(ALERT_NOTE, l("提醒内容", "Note"), None)?,
+            &item(ALERT_TIP, l("建议内容", "Tip"), None)?,
+            &item(ALERT_IMPORTANT, l("重要内容", "Important"), None)?,
+            &item(ALERT_WARNING, l("警告内容", "Warning"), None)?,
+            &item(ALERT_CAUTION, l("注意内容", "Caution"), None)?,
+        ],
+    )?;
     let p_extra: Vec<Box<dyn IsMenuItem<Wry>>> = vec![
         Box::new(sep()?),
         Box::new(item(
@@ -520,6 +571,11 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         Box::new(task_status),
         Box::new(list_indent),
         Box::new(sep()?),
+        Box::new(item(LINK_REFERENCE, l("链接引用", "Link Reference"), None)?),
+        Box::new(item(FOOTNOTE, l("脚注", "Footnotes"), None)?),
+        Box::new(item(TOC, l("内容目录", "Table of Contents"), None)?),
+        Box::new(alert_menu),
+        Box::new(sep()?),
         Box::new(item(
             PARAGRAPH_BEFORE,
             l("在上方插入段落", "Insert Paragraph Before"),
@@ -538,6 +594,7 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
     let paragraph = Submenu::with_items(app, l("段落(&P)", "Paragraph(&P)"), true, &p_refs)?;
 
     // ── 格式 ──
+    let i_inline_math = item(INLINE_MATH, l("内联公式", "Inline Math"), None)?;
     let i_highlight = item(HIGHLIGHT, l("高亮", "Highlight"), None)?;
     let i_superscript = item(SUPERSCRIPT, l("上标", "Superscript"), None)?;
     let i_subscript = item(SUBSCRIPT, l("下标", "Subscript"), None)?;
@@ -548,12 +605,14 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         &[
             &item(STRONG, l("粗体", "Bold"), Some("CmdOrCtrl+B"))?,
             &item(EMPHASIS, l("斜体", "Italic"), Some("CmdOrCtrl+I"))?,
+            &item(UNDERLINE, l("下划线", "Underline"), Some("CmdOrCtrl+U"))?,
             &item(
                 INLINE_CODE,
                 l("行内代码", "Inline Code"),
                 Some("CmdOrCtrl+`"),
             )?,
             &sep()?,
+            &i_inline_math,
             &item(
                 STRIKETHROUGH,
                 l("删除线", "Strikethrough"),
@@ -562,6 +621,7 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             &i_highlight,
             &i_superscript,
             &i_subscript,
+            &item(COMMENT, l("注释", "Comment"), None)?,
             &sep()?,
             &item(LINK, l("链接…", "Link…"), Some("CmdOrCtrl+K"))?,
             &item(IMAGE, l("图片…", "Image…"), Some("CmdOrCtrl+Shift+I"))?,
@@ -662,6 +722,14 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
                 l("应用内窗口切换", "Switch Between Opened Documents"),
                 Some("Ctrl+Tab"),
             )?,
+            &sep()?,
+            &MenuItem::with_id(
+                app,
+                DEVTOOLS,
+                l("开发者工具", "Toggle DevTools"),
+                cfg!(any(debug_assertions, feature = "devtools")),
+                Some("Shift+F12"),
+            )?,
         ],
     )?;
 
@@ -715,6 +783,11 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             )?,
             &sep()?,
             &item(SHORTCUTS, l("快捷键", "Keyboard Shortcuts"), None)?,
+            &sep()?,
+            &item(WEBSITE, l("官方网站", "Website"), None)?,
+            &item(CHANGELOG, l("更新日志", "Change Log"), None)?,
+            &item(FEEDBACK, l("反馈", "Feedback"), None)?,
+            &sep()?,
             &item(ABOUT, l("关于…", "About…"), None)?,
             &item(CHECK_UPDATE, l("检查更新…", "Check for Updates…"), None)?,
         ],
@@ -744,8 +817,10 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             i_export_opml,
             i_print,
         ],
+        export_history_items: vec![i_export_previous, i_export_overwrite],
         file_path_items: vec![i_move_to, i_open_location, i_reveal_sidebar, i_properties],
         format_marks: vec![
+            (INLINE_MATH.to_string(), i_inline_math),
             (HIGHLIGHT.to_string(), i_highlight),
             (SUPERSCRIPT.to_string(), i_superscript),
             (SUBSCRIPT.to_string(), i_subscript),
@@ -808,8 +883,31 @@ pub struct MenuSync {
     pub highlight: bool,
     pub superscript: bool,
     pub subscript: bool,
+    pub inline_math: bool,
     pub has_path: bool,
+    /// 是否存在可复用的导出记录（前端 localStorage `inkmark.lastExport.v1`）
+    #[serde(default)]
+    pub has_last_export: bool,
     pub recent_files: Vec<String>,
+}
+
+/// 递归把子菜单及其所有菜单项设成同一可用状态。
+/// 只对子菜单容器调 `set_enabled` 时：Windows 原生 HMENU 会连带禁用子项，但 macOS 的 NSMenu 和
+/// Linux GTK 不会自动禁用子菜单内的菜单项（加速键仍可触发），所以要逐项递归设置。
+fn set_menu_tree_enabled(item: &MenuItemKind<Wry>, enabled: bool) -> tauri::Result<()> {
+    match item {
+        MenuItemKind::MenuItem(i) => i.set_enabled(enabled),
+        MenuItemKind::Check(i) => i.set_enabled(enabled),
+        MenuItemKind::Icon(i) => i.set_enabled(enabled),
+        MenuItemKind::Submenu(s) => {
+            s.set_enabled(enabled)?;
+            for child in s.items()? {
+                set_menu_tree_enabled(&child, enabled)?;
+            }
+            Ok(())
+        }
+        MenuItemKind::Predefined(_) => Ok(()),
+    }
 }
 
 /// 把一份 MenuSync 应用到菜单句柄上（update_menu 与语言切换重建后共用）
@@ -817,8 +915,17 @@ fn apply_sync(app: &AppHandle, state: &mut MenuState, sync: &MenuSync) -> Result
     let e = |err: tauri::Error| err.to_string();
     state.paragraph.set_enabled(sync.can_edit).map_err(e)?;
     state.format.set_enabled(sync.can_edit).map_err(e)?;
+    for child in state.paragraph.items().map_err(e)? {
+        set_menu_tree_enabled(&child, sync.can_edit).map_err(e)?;
+    }
+    for child in state.format.items().map_err(e)? {
+        set_menu_tree_enabled(&child, sync.can_edit).map_err(e)?;
+    }
     for it in &state.export_items {
         it.set_enabled(sync.can_edit).map_err(e)?;
+    }
+    for it in &state.export_history_items {
+        it.set_enabled(sync.can_edit && sync.has_last_export).map_err(e)?;
     }
     for it in &state.file_path_items {
         it.set_enabled(sync.has_path).map_err(e)?;
@@ -826,6 +933,7 @@ fn apply_sync(app: &AppHandle, state: &mut MenuState, sync: &MenuSync) -> Result
     for (name, it) in &state.format_marks {
         let enabled = sync.can_edit
             && match name.as_str() {
+                id::INLINE_MATH => sync.inline_math,
                 id::HIGHLIGHT => sync.highlight,
                 id::SUPERSCRIPT => sync.superscript,
                 id::SUBSCRIPT => sync.subscript,

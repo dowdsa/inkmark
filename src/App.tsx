@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useDeferredValue, useEffect, useLayoutEffe
 import './App.css'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { listen } from '@tauri-apps/api/event'
-import { openPath, revealItemInDir } from '@tauri-apps/plugin-opener'
+import { openPath, openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { version } from '../package.json'
 import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
 import type { SourceEditorHandle } from './editor/SourceEditor'
@@ -66,7 +66,9 @@ import {
   readSnapshot,
   saveFileDialog,
   exportPandoc,
+  PANDOC_EXPORT_FORMATS,
   PANDOC_FILTERS,
+  confirmDialog,
   saveImage,
   saveImageDialog,
   savePdfDialog,
@@ -81,6 +83,7 @@ import {
   downloadUpdate,
   restartUpdate,
   openFileWithFilters,
+  openDevTools,
   statMtime,
   takeLaunchFiles,
   themesDir,
@@ -266,6 +269,40 @@ interface DocState {
 
 type Mode = 'wysiwyg' | 'source' | 'split'
 
+const LAST_EXPORT_STORAGE_KEY = 'inkmark.lastExport.v1'
+type LastExportKind = 'html' | 'html-plain' | 'pdf' | 'image' | 'pandoc'
+interface LastExportRecord {
+  kind: LastExportKind
+  format?: PandocExportFormat
+  path?: string
+}
+
+function isPandocExportFormat(value: string): value is PandocExportFormat {
+  return PANDOC_EXPORT_FORMATS.some((f) => f === value)
+}
+
+/** 从 localStorage 读上次导出记录：逐字段校验，损坏/旧形状直接丢弃（不当边界数据直接信任） */
+function loadLastExport(): LastExportRecord | null {
+  try {
+    const raw = localStorage.getItem(LAST_EXPORT_STORAGE_KEY)
+    if (!raw) return null
+    const data: unknown = JSON.parse(raw)
+    if (!data || typeof data !== 'object' || !('kind' in data)) return null
+    if (typeof data.kind !== 'string') return null
+    if (!['html', 'html-plain', 'pdf', 'image', 'pandoc'].includes(data.kind)) return null
+    const kind = data.kind as LastExportKind
+    const path = 'path' in data && typeof data.path === 'string' && data.path ? data.path : undefined
+    if (kind === 'pandoc') {
+      const format = 'format' in data && typeof data.format === 'string' ? data.format : null
+      if (!format || !isPandocExportFormat(format)) return null
+      return { kind, format, path }
+    }
+    return { kind, path }
+  } catch {
+    return null
+  }
+}
+
 export default function App() {
   const [doc, setDoc] = useState<DocState>({ path: null, savedContent: '' })
   // ── 多标签页 ──
@@ -293,10 +330,14 @@ export default function App() {
   const [statusBarVisible, setStatusBarVisible] = useState(true)
   const [fullscreen, setFullscreen] = useState(false)
   const [alwaysOnTop, setAlwaysOnTop] = useState(false)
+  // 上次导出记录：state 驱动菜单禁用态（hasLastExport），ref 给回调闭包读最新值
+  const [lastExport, setLastExport] = useState<LastExportRecord | null>(() => loadLastExport())
+  const lastExportRef = useRef<LastExportRecord | null>(lastExport)
+  lastExportRef.current = lastExport
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('files')
   // 菜单栏里弹出的面板；null = 没开
   const [dialog, setDialog] = useState<
-    null | 'prefs' | 'about' | 'shortcuts' | 'link' | 'history' | 'properties' | 'quick-start' | 'markdown-reference'
+    null | 'prefs' | 'export-settings' | 'about' | 'shortcuts' | 'link' | 'history' | 'properties' | 'quick-start' | 'markdown-reference'
   >(null)
   const [linkUrl, setLinkUrl] = useState('')
   // ── 检查更新 ──
@@ -400,7 +441,9 @@ export default function App() {
       highlight: settings.markdown.highlight,
       superscript: settings.markdown.superscript,
       subscript: settings.markdown.subscript,
+      inlineMath: settings.markdown.inlineMath,
       hasPath: doc.path !== null,
+      hasLastExport: lastExport !== null,
       recentFiles: settings.general.saveRecent ? recentFiles : [],
     }),
     [
@@ -415,7 +458,9 @@ export default function App() {
       settings.markdown.highlight,
       settings.markdown.superscript,
       settings.markdown.subscript,
+      settings.markdown.inlineMath,
       doc.path,
+      lastExport,
     ],
   )
   const menuState = useMemo<MenuCheckState>(
@@ -1641,6 +1686,16 @@ export default function App() {
     }
   }, [])
 
+  const rememberExport = useCallback((rec: LastExportRecord) => {
+    lastExportRef.current = rec
+    setLastExport(rec)
+    try {
+      localStorage.setItem(LAST_EXPORT_STORAGE_KEY, JSON.stringify(rec))
+    } catch {
+      /* 写不进 localStorage 只影响跨重启记忆 */
+    }
+  }, [])
+
   /** 菜单「格式 → 链接…」确认 */
   const confirmLink = useCallback(() => {
     const url = linkUrl.trim()
@@ -1663,14 +1718,14 @@ export default function App() {
   /** 菜单「文件 → 导出 → PDF…」：调后端原生打印到 PDF（Windows = WebView2 PrintToPdf，
       和 Typora 在 Electron 里的 printToPDF 是同一个 Chromium 引擎）。
       隐藏外壳靠 CSS 的 @media print（侧栏/状态栏/面板），不需要先改 DOM。 */
-  const exportPdf = useCallback(async () => {
+  const exportPdf = useCallback(async (targetPath?: string) => {
     if (mode === 'source') {
       showError(tr('导出 PDF 需要先退出源代码模式（Ctrl+/）'))
       return
     }
     try {
       if (await pdfExportNativeSupported()) {
-        const path = await savePdfDialog()
+        const path = targetPath ?? await savePdfDialog()
         if (!path) return
         const ex = getSettings().export
         // Chromium 页眉模板里的 ${title} 取 document.title；临时改成当前文件名，导出后还原
@@ -1688,6 +1743,7 @@ export default function App() {
         } finally {
           document.title = prevTitle
         }
+        rememberExport({ kind: 'pdf', path })
         await afterExportAction(path)
       } else {
         // Linux/macOS：后端回退系统打印对话框，不先让用户选一个最终不会写入的路径
@@ -1696,7 +1752,7 @@ export default function App() {
     } catch (e) {
       showError(e)
     }
-  }, [mode, showError, afterExportAction, fileName])
+  }, [mode, showError, afterExportAction, fileName, rememberExport])
 
   /** 版本比较：a > b 返回 true */
   const isNewer = (a: string, b: string): boolean => {
@@ -1872,9 +1928,9 @@ export default function App() {
 
   /** 导出 Word/EPUB/LaTeX：走系统 Pandoc；没装就弹 Typora 的安装指引 */
   const exportViaPandoc = useCallback(
-    async (format: PandocExportFormat) => {
+    async (format: PandocExportFormat, targetPath?: string) => {
       try {
-        const path = await saveFileDialog([...PANDOC_FILTERS[format]])
+        const path = targetPath ?? await saveFileDialog([...PANDOC_FILTERS[format]])
         if (!path) return
         let md = await freshMarkdown()
         const resourceDir = pathRef.current ? dirname(pathRef.current) : dirname(path)
@@ -1886,6 +1942,7 @@ export default function App() {
           await removeImageFiles(flushed.written)
           throw e
         }
+        rememberExport({ kind: 'pandoc', format, path })
         await afterExportAction(path)
       } catch (e) {
         const msg = String(e)
@@ -1897,17 +1954,17 @@ export default function App() {
         )
       }
     },
-    [showError, freshMarkdown, afterExportAction, flushPendingImages],
+    [showError, freshMarkdown, afterExportAction, flushPendingImages, rememberExport],
   )
 
-  const exportImage = useCallback(async () => {
+  const exportImage = useCallback(async (targetPath?: string) => {
     const el = document.querySelector('#write .milkdown') as HTMLElement | null
     if (!el) {
       showError(tr('导出图片需要先退出源代码模式（Ctrl+/）'))
       return
     }
     try {
-      const path = await saveImageDialog()
+      const path = targetPath ?? await saveImageDialog()
       if (!path) return
       const { default: html2canvas } = await import('html2canvas')
       // 偏好设置 → 导出 → 图片分辨率（1× / 2× / 3×）
@@ -1915,11 +1972,12 @@ export default function App() {
       const canvas = await html2canvas(el, { scale, backgroundColor: null })
       const [, data] = canvas.toDataURL('image/png').split(',')
       await writeBase64File(path, data)
+      rememberExport({ kind: 'image', path })
       await afterExportAction(path)
     } catch (e) {
       showError(e)
     }
-  }, [showError, afterExportAction])
+  }, [showError, afterExportAction, rememberExport])
 
   /** 侧栏「查找」tab 的全局搜索（输入去抖 + 序号丢弃过期结果） */
   const runFolderSearch = useCallback(
@@ -2030,14 +2088,14 @@ export default function App() {
    * 源码模式下编辑器没挂载，拿不到文档，所以那时禁用导出。
    */
   const doExport = useCallback(
-    async (withStyles: boolean) => {
+    async (withStyles: boolean, targetPath?: string) => {
       const body = (mode === 'split' ? previewRef.current : wysiwygRef.current)?.toHTML()
       if (body === null || body === undefined) {
         showError(tr('导出需要先退出源代码模式（Ctrl+/）'))
         return
       }
       try {
-        const path = await saveFileDialog(HTML_FILTERS)
+        const path = targetPath ?? await saveFileDialog(HTML_FILTERS)
         if (!path) return
         // 公式与图表要现渲染进去（序列化出来只有空 span / 图表根本不在）—— 思路抄 MarkText 的 exportHtml.js
         // export.ts 也走动态 import（里面静态带 katex + 内联 CSS，不占首屏）
@@ -2063,12 +2121,46 @@ export default function App() {
           ? `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<title>${htmlEscape(fileName)}</title>\n<style>\n${KATEX_CSS}\n</style>\n<style>\n${themeCss(exportThemeId)}\n</style>\n${outlineCss}</head>\n<body>\n${bodyHtml}\n</body>\n</html>\n`
           : embedded
         await writeFile(path, html)
+        rememberExport({ kind: withStyles ? 'html' : 'html-plain', path })
         await afterExportAction(path)
       } catch (e) {
         showError(e)
       }
     },
-    [showError, fileName, themeId, syntax.diagram, inlineExportImages, mode],
+    [showError, fileName, themeId, syntax.diagram, inlineExportImages, mode, rememberExport],
+  )
+
+  const exportWithPrevious = useCallback(
+    async (overwrite: boolean) => {
+      const rec = lastExportRef.current
+      if (!rec) {
+        showError(new Error(tr('还没有可复用的导出记录')))
+        return
+      }
+      if (overwrite) {
+        if (!rec.path) {
+          showError(new Error(tr('上一次导出没有记录文件路径，无法覆盖')))
+          return
+        }
+        // 覆盖已存在的导出文件前必须让用户确认（记录是跨文档全局的，可能覆盖另一份文档的旧导出）
+        const ok = await confirmDialog(tr('将覆盖上一次导出的文件：{path}\n确定要继续吗？', { path: rec.path }), {
+          title: tr('导出并覆盖上一次导出的文件'),
+          kind: 'warning',
+          okLabel: tr('覆盖'),
+          cancelLabel: tr('取消'),
+        })
+        if (!ok) return
+      }
+      const target = overwrite ? rec.path : undefined
+      if (rec.kind === 'html') await doExport(true, target)
+      else if (rec.kind === 'html-plain') await doExport(false, target)
+      else if (rec.kind === 'pdf') await exportPdf(target)
+      else if (rec.kind === 'image') await exportImage(target)
+      else if (rec.kind === 'pandoc' && rec.format) {
+        await exportViaPandoc(rec.format, target)
+      }
+    },
+    [doExport, exportPdf, exportImage, exportViaPandoc, showError, tr],
   )
 
 
@@ -2226,6 +2318,11 @@ export default function App() {
         else if (searchOpen) setSearchOpen(false)
         return
       }
+      if (e.shiftKey && e.key === 'F12') {
+        e.preventDefault()
+        void openDevTools().catch(showError)
+        return
+      }
       if (e.key === 'F3') {
         e.preventDefault()
         if (!searchOpen) {
@@ -2310,13 +2407,17 @@ export default function App() {
         setSidebarVisible(true)
         setSidebarTab('files')
         requestAnimationFrame(() => document.getElementById('file-library-search-input')?.focus())
+      } else if (e.shiftKey && k === 'e') {
+        e.preventDefault()
+        if (modeRef.current !== 'wysiwyg') return
+        void exportWithPrevious(false)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
     // dialog/quickOpen/searchOpen 必须在依赖里：闭包拿的是注册时的值，
     // 少了它们 Esc 就关不掉后来才打开的弹窗（探针 ⑤f 抓出来的真 bug）
-  }, [doSave, saveAs, openFlow, newTab, closeTab, runEditorCommand, openQuickly, toggleMode, toggleSplit, dialog, quickOpen, searchOpen, findStep, cycleTab, showFilesView])
+  }, [doSave, saveAs, openFlow, newTab, closeTab, runEditorCommand, openQuickly, toggleMode, toggleSplit, dialog, quickOpen, searchOpen, findStep, cycleTab, showFilesView, exportWithPrevious])
 
   // 关闭窗口前未保存确认：由 Rust 侧拦截系统关窗 + 标题栏关闭按钮走 requestClose()
   // （不用 JS 的 onCloseRequested：各平台 preventDefault 行为不一致）
@@ -2869,6 +2970,14 @@ export default function App() {
           return setDialog('quick-start')
         case 'markdown-reference':
           return setDialog('markdown-reference')
+        case 'website':
+          return void openUrl('https://inkmark.lhaox.com').catch(showError)
+        case 'changelog':
+          return void openUrl('https://inkmark.lhaox.com/changelog.html').catch(showError)
+        case 'feedback':
+          return void openUrl('https://inkmark.lhaox.com/feedback.html').catch(showError)
+        case 'devtools':
+          return void openDevTools().catch(showError)
         case 'move-to':
           if (!pathRef.current) return
           void (async () => {
@@ -2892,6 +3001,12 @@ export default function App() {
           return void doExport(true)
         case 'export-html-plain':
           return void doExport(false)
+        case 'export-previous':
+          return void exportWithPrevious(false)
+        case 'export-overwrite-previous':
+          return void exportWithPrevious(true)
+        case 'export-settings':
+          return setDialog('export-settings')
         case 'print':
           return window.print()
         case 'preferences':
@@ -3085,6 +3200,8 @@ export default function App() {
       reopenWithEncoding,
       copySelectedText,
       pastePlainText,
+      exportWithPrevious,
+      openDevTools,
       showError,
       updateSettings,
     ],
@@ -3273,7 +3390,7 @@ export default function App() {
       {dialog && (
         <div className="modal-overlay" role="presentation">
           <div
-            className={`modal panel-modal ${dialog === 'about' ? 'panel-modal-about' : ''} ${dialog === 'prefs' ? 'panel-modal-prefs' : ''}`}
+            className={`modal panel-modal ${dialog === 'about' ? 'panel-modal-about' : ''} ${dialog === 'prefs' || dialog === 'export-settings' ? 'panel-modal-prefs' : ''}`}
             role="dialog"
             aria-modal="true"
           >
@@ -3281,10 +3398,12 @@ export default function App() {
               ✕
             </button>
             <div className="panel-modal-body">
-              {dialog === 'prefs' && (
+              {(dialog === 'prefs' || dialog === 'export-settings') && (
                 <PrefsPanel
+                  key={dialog}
                   themes={themes}
                   hasPath={Boolean(doc.path)}
+                  initialCat={dialog === 'export-settings' ? 'export' : undefined}
                   onOpenShortcuts={() => setDialog('shortcuts')}
                   onOpenHistory={() => setDialog('history')}
                 />

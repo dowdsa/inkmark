@@ -943,21 +943,23 @@ function FilesPane({ s }: { s: AppSettings }) {
 export function PrefsPanel({
   themes,
   hasPath = false,
+  initialCat,
   onOpenShortcuts,
   onOpenHistory,
 }: {
   themes: Theme[]
   hasPath?: boolean
+  initialCat?: PrefCat
   onOpenShortcuts?: () => void
   onOpenHistory?: () => void
 }) {
   const { t } = useI18n()
   const s = useSettings()
-  const [cat, setCat] = useState<PrefCat>('general')
+  const [cat, setCat] = useState<PrefCat>(initialCat ?? 'general')
   const activeLabel = PREFS_NAV.find(([id]) => id === cat)?.[1] ?? '通用'
   return (
     <div className="pref-panel">
-      <aside className="pref-nav" role="tablist" aria-label={t('偏好设置分类')}>
+      <div className="pref-nav" role="tablist" aria-label={t('偏好设置分类')}>
         <div className="pref-nav-title">{t('偏好设置')}</div>
         {PREFS_NAV.map(([id, label]) => (
           <button
@@ -982,7 +984,7 @@ export function PrefsPanel({
         >
           {t('快捷键')}
         </button>
-      </aside>
+      </div>
       <div className="pref-main">
         {/* 当前分类名：与弹窗右上角关闭按钮同一行、紧贴其左侧 */}
         <div className="pref-head">

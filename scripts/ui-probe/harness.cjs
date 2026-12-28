@@ -102,6 +102,12 @@ window.__TAURI_INTERNALS__ = {
     if (cmd === 'plugin:dialog|open') return (args && (args.directory || (args.options && args.options.directory))) ? ${fixtureRoot} : (window.__dialogPath ?? ${demoFile});
     if (cmd === 'read_dir_tree') return window.__fixtureTree[args?.path ?? ${fixtureRoot}] || [];
     if (cmd === 'plugin:dialog|save') return window.__savePath ?? '/tmp/out';
+    if (cmd === 'plugin:dialog|message') {
+      // plugin-dialog 的 ask() 走 message：返回被点的按钮文案（自定义标签在 buttons.OkCancelCustom = [ok, cancel]）
+      const custom = args && args.buttons && Array.isArray(args.buttons.OkCancelCustom) ? args.buttons.OkCancelCustom : null;
+      if (window.__askResult === false) return custom ? custom[1] : 'No';
+      return custom ? custom[0] : 'Yes';
+    }
     if (cmd === 'write_file') {
       if (window.__failWritePath === args.path) throw new Error('模拟写入失败');
       window.__files[args.path] = args.content;

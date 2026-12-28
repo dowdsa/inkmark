@@ -19,6 +19,11 @@ rust-version = "1.90"
 name = "inkmark_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# 调试器默认只在 debug 构建可用（debug_assertions）；需要在 release 包里开 WebView DevTools 时
+# 手动 `cargo build --release --features devtools`（菜单里的「开发者工具」项同步由同一条件启用）
+devtools = ["tauri/devtools"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

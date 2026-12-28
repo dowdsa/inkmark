@@ -40,7 +40,9 @@ export interface MenuCheckState {
   highlight: boolean
   superscript: boolean
   subscript: boolean
+  inlineMath: boolean
   hasPath: boolean
+  hasLastExport: boolean
   recentFiles: string[]
 }
 
@@ -135,6 +137,10 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
             item('export-rst', t('reStructuredText (.rst)…')),
             item('export-textile', t('Textile (.textile)…')),
             item('export-opml', t('OPML (.opml)…')),
+            sep,
+            item('export-previous', t('使用上一次设置导出'), 'Ctrl+Shift+E', !editable || !s.hasLastExport),
+            item('export-overwrite-previous', t('导出并覆盖上一次导出的文件'), undefined, !editable || !s.hasLastExport),
+            item('export-settings', t('导出设置…')),
           ],
         },
         item('print', t('打印')),
@@ -247,6 +253,21 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
           ],
         },
         sep,
+        item('link-reference', t('链接引用'), undefined, !editable),
+        item('footnote', t('脚注'), undefined, !editable),
+        item('toc', t('内容目录'), undefined, !editable),
+        {
+          kind: 'submenu',
+          label: t('警告框'),
+          items: [
+            item('alert-note', t('提醒内容'), undefined, !editable),
+            item('alert-tip', t('建议内容'), undefined, !editable),
+            item('alert-important', t('重要内容'), undefined, !editable),
+            item('alert-warning', t('警告内容'), undefined, !editable),
+            item('alert-caution', t('注意内容'), undefined, !editable),
+          ],
+        },
+        sep,
         item('insert-paragraph-before', t('在上方插入段落'), undefined, !editable),
         item('insert-paragraph-after', t('在下方插入段落'), undefined, !editable),
         sep,
@@ -256,12 +277,15 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
       return [
         item('strong', t('粗体'), editorAccel('strong'), !editable),
         item('emphasis', t('斜体'), editorAccel('emphasis'), !editable),
+        item('underline', t('下划线'), editorAccel('underline'), !editable),
         item('inline-code', t('行内代码'), editorAccel('inline-code'), !editable),
         sep,
+        item('inline-math', t('内联公式'), undefined, !editable || !s.inlineMath),
         item('strikethrough', t('删除线'), editorAccel('strikethrough'), !editable),
         item('highlight', t('高亮'), undefined, !editable || !s.highlight),
         item('superscript', t('上标'), undefined, !editable || !s.superscript),
         item('subscript', t('下标'), undefined, !editable || !s.subscript),
+        item('comment', t('注释'), undefined, !editable),
         sep,
         item('link', t('链接…'), editorAccel('link'), !editable),
         item('image', t('图片…'), editorAccel('image'), !editable),
@@ -305,6 +329,8 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
         item('toggle-fullscreen', t('切换全屏'), 'F11'),
         item('toggle-always-on-top', t('保持窗口在最前端')),
         item('next-tab', t('应用内窗口切换'), 'Ctrl+Tab'),
+        sep,
+        item('devtools', t('开发者工具'), 'Shift+F12'),
       ]
     case 'theme':
       return [
@@ -318,6 +344,11 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
         item('markdown-reference', t('Markdown 参考')),
         sep,
         item('shortcuts', t('快捷键')),
+        sep,
+        item('website', t('官方网站')),
+        item('changelog', t('更新日志')),
+        item('feedback', t('反馈')),
+        sep,
         item('about', t('关于…')),
         item('check-update', t('检查更新…')),
       ]

@@ -2328,17 +2328,17 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       const pText = await menuText('paragraph')
       c.ok(
         '段落菜单补齐：提升/降低标题、表格操作、代码工具、任务列表/状态、列表缩进、上下插入段落',
-        ['提升标题级别', '降低标题级别', '表格', '代码工具', '任务列表', '任务状态', '列表缩进', '在上方插入段落', '在下方插入段落'].every((s) => pText.includes(s)),
+        ['提升标题级别', '降低标题级别', '表格', '代码工具', '任务列表', '任务状态', '列表缩进', '链接引用', '脚注', '内容目录', '警告框', '在上方插入段落', '在下方插入段落'].every((s) => pText.includes(s)),
         pText.slice(0, 120),
       )
       const fText = await menuText('format')
-      c.ok('格式菜单补齐：高亮/上标/下标入口可用', ['高亮', '上标', '下标'].every((s) => fText.includes(s)), fText.slice(0, 80))
+      c.ok('格式菜单补齐：下划线/注释/内联公式/高亮/上标/下标入口可用', ['下划线', '注释', '内联公式', '高亮', '上标', '下标'].every((s) => fText.includes(s)), fText.slice(0, 100))
       const eText = await menuText('edit')
       c.ok('编辑菜单补齐：选择/删除子菜单、复制/粘贴纯文本、查找上下一个、替换下一个、拼写检查', ['选择', '删除', '复制为纯文本', '复制为 HTML 代码', '粘贴为纯文本', '查找下一个', '查找上一个', '替换下一个', '拼写检查'].every((s) => eText.includes(s)), eText.slice(0, 160))
       const fileText = await menuText('file')
       c.ok('文件菜单补齐：保存全部、编码重开、打开位置、属性、侧边栏显示、导入导出', ['保存全部打开的文件', '选择编码重新打开', '移动到', '打开文件位置', '在侧边栏中显示', '属性…', '导入', '导出'].every((s) => fileText.includes(s)), fileText.slice(0, 180))
       const vText = await menuText('view')
-      c.ok('视图菜单补齐：文档列表/文件树/搜索、状态栏、字数窗口、全屏、置顶、窗口切换', ['文档列表', '文件树', '搜索', '显示状态栏', '字数统计窗口', '切换全屏', '保持窗口在最前端', '应用内窗口切换'].every((s) => vText.includes(s)), vText.slice(0, 120))
+      c.ok('视图菜单补齐：文档列表/文件树/搜索、状态栏、字数窗口、全屏、置顶、窗口切换、开发者工具', ['文档列表', '文件树', '搜索', '显示状态栏', '字数统计窗口', '切换全屏', '保持窗口在最前端', '应用内窗口切换', '开发者工具'].every((s) => vText.includes(s)), vText.slice(0, 140))
 
       await fp.evaluate(() => {
         window.__copied = []
@@ -2428,6 +2428,46 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       await featApp.menu('highlight')
       await fp.waitForTimeout(250)
       c.ok('格式菜单：高亮命令给选中文字加 mark', (await fp.evaluate(() => document.querySelectorAll('#write mark').length)) > 0)
+      await featApp.loadDemo()
+      await fp.click('#write p:has-text("普通段落")')
+      await fp.keyboard.press('Home')
+      await fp.keyboard.press('Shift+End')
+      await fp.waitForTimeout(150)
+      await featApp.menu('underline')
+      await fp.waitForTimeout(250)
+      c.ok('格式菜单：下划线命令给选中文字加 u', await fp.evaluate(() => [...document.querySelectorAll('#write u')].some((u) => (u.textContent || '').includes('普通段落'))))
+      await featApp.loadDemo()
+      await fp.click('#write p:has-text("普通段落")')
+      await fp.keyboard.press('Home')
+      await fp.keyboard.press('Shift+End')
+      await fp.waitForTimeout(150)
+      await featApp.menu('comment')
+      await fp.waitForTimeout(250)
+      c.ok('格式菜单：注释命令插入 HTML 注释节点', await fp.evaluate(() => [...document.querySelectorAll('#write span[data-type="html"]')].some((x) => (x.textContent || '').includes('<!--'))))
+      await featApp.loadDemo()
+      await fp.click('#write p:has-text("普通段落")')
+      await fp.keyboard.press('Home')
+      await fp.keyboard.press('Shift+End')
+      await fp.waitForTimeout(150)
+      const mathBefore = await fp.evaluate(() => document.querySelectorAll('#write .math-inline').length)
+      await featApp.menu('inline-math')
+      await fp.waitForTimeout(500)
+      const mathAfter = await fp.evaluate(() => document.querySelectorAll('#write .math-inline').length)
+      c.ok('格式菜单：内联公式命令生成 formula 节点', mathAfter === mathBefore + 1)
+      c.ok(
+        '格式菜单：内联公式插入后直接打开编辑输入框',
+        await fp.evaluate(() => !!document.querySelector('#write .math-inline .math-inline-editor')),
+      )
+      await fp.keyboard.type('a^2+b^2=c^2')
+      await fp.keyboard.press('Enter')
+      await fp.waitForTimeout(400)
+      c.ok(
+        '格式菜单：行内公式编辑输入框回车提交公式内容',
+        await fp.evaluate(() => [...document.querySelectorAll('#write .math-inline')].some((x) => (x.getAttribute('data-value') || '').includes('a^2+b^2'))),
+      )
+      await featApp.loadDemo()
+      await fp.click('#write p:has-text("普通段落")')
+      await fp.waitForTimeout(150)
       await featApp.menu('select-word')
       await fp.waitForTimeout(150)
       c.ok('编辑菜单：选中当前词', (await fp.evaluate(() => (window.getSelection()?.toString() ?? '').length > 0)))
@@ -2456,6 +2496,47 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       await featApp.menu('export-odt')
       await fp.waitForTimeout(700)
       c.ok('文件菜单：额外 Pandoc 导出（OpenOffice odt）', await fp.evaluate(() => window.__calls.some((c) => c[0] === 'export_pandoc' && c[1]?.format === 'odt')))
+      // 覆盖上一次导出：必须弹确认（ask）、复用记录里的 /tmp/out、不能退化成重新弹保存框（__savePath 设成别的哨兵）
+      await fp.evaluate(() => {
+        window.__calls.length = 0
+        window.__askResult = true
+        window.__savePath = '/tmp/should-not-save-here'
+      })
+      await featApp.menu('export-overwrite-previous')
+      await fp.waitForTimeout(700)
+      {
+        const calls = await fp.evaluate(() => window.__calls)
+        c.ok(
+          '文件菜单：导出并覆盖上一次导出前弹确认框',
+          calls.some((c) => c[0] === 'plugin:dialog|message' && String(c[1]?.message ?? '').includes('/tmp/out')),
+        )
+        c.ok(
+          '文件菜单：确认后直接覆盖上一次导出的路径，不重新弹保存框',
+          calls.filter((c) => c[0] === 'export_pandoc' && c[1]?.format === 'odt' && c[1]?.target === '/tmp/out').length === 1 &&
+            !calls.some((c) => c[0] === 'plugin:dialog|save'),
+        )
+      }
+      // 取消确认时不执行导出
+      await fp.evaluate(() => {
+        window.__calls.length = 0
+        window.__askResult = false
+      })
+      await featApp.menu('export-overwrite-previous')
+      await fp.waitForTimeout(400)
+      c.ok(
+        '文件菜单：覆盖确认取消时不导出',
+        await fp.evaluate(() => !window.__calls.some((c) => c[0] === 'export_pandoc')),
+      )
+      await fp.evaluate(() => { window.__askResult = true })
+      await featApp.menu('export-settings')
+      await fp.waitForTimeout(300)
+      c.ok('文件菜单：导出设置打开偏好设置导出分类', await fp.evaluate(() => document.querySelector('#pref-nav-export')?.getAttribute('aria-selected') === 'true'))
+      c.ok(
+        '文件菜单：导出设置弹窗复用偏好设置的 panel-modal-prefs 布局',
+        await fp.evaluate(() => !!document.querySelector('.panel-modal-prefs #pref-nav-export')),
+      )
+      await fp.keyboard.press('Escape')
+      await fp.waitForTimeout(200)
 
       // 视图动作
       await featApp.menu('toggle-statusbar')
@@ -2486,6 +2567,10 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       await fp.waitForTimeout(400)
       const activeAfter = await fp.evaluate(() => document.querySelector('.tab-item.active')?.getAttribute('data-tab-id'))
       c.ok('视图菜单：应用内窗口切换（Ctrl+Tab）切到下一个标签', Boolean(activeBefore && activeAfter && activeBefore !== activeAfter), JSON.stringify({ activeBefore, activeAfter }))
+      await fp.evaluate(() => (window.__calls.length = 0))
+      await featApp.menu('devtools')
+      await fp.waitForTimeout(250)
+      c.ok('视图菜单：开发者工具调用 open_devtools', await fp.evaluate(() => window.__calls.some((c) => c[0] === 'open_devtools')))
       // 第二轮：编码重开 / 属性 / 复制粘贴 / 内置帮助
       await featApp.loadDemo()
       await fp.evaluate(() => (window.__calls.length = 0))
@@ -2539,6 +2624,69 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       c.ok('帮助菜单：Markdown 参考面板', await fp.evaluate(() => (document.querySelector('.megamenu-menu-panel')?.textContent ?? '').includes('Markdown 参考')))
       await fp.keyboard.press('Escape')
       await fp.waitForTimeout(150)
+      await featApp.loadDemo()
+      await fp.click('#write p:has-text("普通段落")')
+      await fp.waitForTimeout(150)
+      await featApp.menu('footnote')
+      await fp.waitForTimeout(300)
+      c.ok('段落菜单：插入脚注引用与定义', await fp.evaluate(() => !!document.querySelector('#write sup[data-type="footnote_reference"]') && !!document.querySelector('#write [data-type="footnote_definition"]')))
+      await featApp.loadDemo()
+      await fp.click('#write p:has-text("普通段落")')
+      await fp.waitForTimeout(150)
+      await featApp.menu('toc')
+      await fp.waitForTimeout(250)
+      c.ok(
+        '段落菜单：内容目录插入 [TOC] 目录块（实时标题列表，不留字面 [TOC]）',
+        await fp.evaluate(() => {
+          const toc = document.querySelector('#write .inkmark-toc')
+          return (
+            !!toc &&
+            toc.querySelectorAll('.inkmark-toc-item').length > 0 &&
+            !(document.querySelector('#write')?.innerText ?? '').includes('[TOC]')
+          )
+        }),
+      )
+      await featApp.loadDemo()
+      await fp.click('#write p:has-text("普通段落")')
+      await fp.waitForTimeout(150)
+      await featApp.menu('alert-note')
+      await fp.waitForTimeout(300)
+      c.ok('段落菜单：警告框插入 [!NOTE] 引用块', await fp.evaluate(() => [...document.querySelectorAll('#write blockquote')].some((b) => (b.textContent || '').includes('[!NOTE]') && (b.textContent || '').includes('普通段落'))))
+      // 部分选中：只把选中片段搬进引用块，未选中文字留在外面
+      await featApp.loadDemo()
+      await fp.click('#write p:has-text("普通段落")')
+      await fp.keyboard.press('Home')
+      await fp.keyboard.press('Shift+ArrowRight')
+      await fp.keyboard.press('Shift+ArrowRight')
+      await fp.waitForTimeout(150)
+      await featApp.menu('alert-note')
+      await fp.waitForTimeout(300)
+      c.ok(
+        '段落菜单：警告框部分选中不吞掉未选中文字',
+        await fp.evaluate(() => {
+          const quote = [...document.querySelectorAll('#write blockquote')].find((b) => (b.textContent || '').includes('[!NOTE]'))
+          const outside = [...document.querySelectorAll('#write p')].filter((p) => !p.closest('blockquote')).map((p) => p.textContent || '')
+          return !!quote && (quote.textContent || '').includes('普通') && outside.some((t) => t.includes('段落：'))
+        }),
+      )
+      await featApp.loadDemo()
+      await fp.click('#write p:has-text("普通段落")')
+      await fp.waitForTimeout(150)
+      await featApp.menu('link-reference')
+      await fp.waitForTimeout(300)
+      c.ok(
+        '段落菜单：链接引用插入真实引用 mark 与可编辑定义块 [ref1]: url',
+        await fp.evaluate(() => {
+          const ref = document.querySelector('#write .inkmark-link-reference')
+          const def = document.querySelector('#write .inkmark-link-definition')
+          const label = def?.querySelector('.inkmark-link-definition-label')
+          return !!ref && !!def && (ref.textContent || '').includes('链接文字') && !!label && label.value === 'ref1'
+        }),
+      )
+      await fp.evaluate(() => (window.__calls.length = 0))
+      await featApp.menu('website')
+      await fp.waitForTimeout(250)
+      c.ok('帮助菜单：官方网站调用系统打开链接', await fp.evaluate(() => window.__calls.some((c) => c[0] === 'plugin:opener|open_url' && String(c[1]?.url).startsWith('https://inkmark.lhaox.com'))))
       c.ok('高优先级菜单能力无 pageerror', featApp.realErrors().length === 0, featApp.realErrors().join(' | ').slice(0, 200))
     } finally {
       await featApp.close()
