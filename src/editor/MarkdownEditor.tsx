@@ -45,7 +45,7 @@ import {
   moveTableColumn,
   selectedRect,
 } from '@milkdown/kit/prose/tables'
-import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state'
+import { NodeSelection, Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state'
 import type { EditorState } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import type { EditorView } from '@milkdown/kit/prose/view'
@@ -198,6 +198,108 @@ function insertBlockAfterTop(view: EditorView, node: PMNode): { tr: EditorState[
   }
   const at = topPos != null && topNode ? topPos + topNode.nodeSize : state.doc.content.size
   return { tr: state.tr.insert(at, node), pos: at }
+}
+
+function insertMathBlock(view: EditorView): void {
+  const state = view.state
+  const type = state.schema.nodes.math_block
+  if (!type) return
+  const node = type.create({ value: 'E=mc^2' })
+  const placed = insertBlockAfterTop(view, node)
+  if (!placed) return
+  const after = placed.pos + node.nodeSize
+  placed.tr.setSelection(TextSelection.near(placed.tr.doc.resolve(after)))
+  view.dispatch(placed.tr.scrollIntoView())
+  view.focus()
+}
+
+function insertFrontMatter(view: EditorView): void {
+  const state = view.state
+  const type = state.schema.nodes.meta_block
+  if (!type) return
+  if (state.doc.firstChild?.type.name === 'meta_block') return
+  const node = type.create({ value: 'title: ' })
+  const tr = state.tr.insert(0, node)
+  // 选中该块：可见可点，双击可进入编辑输入框（见 metaBlockView）
+  tr.setSelection(NodeSelection.create(tr.doc, 0))
+  view.dispatch(tr)
+  view.focus()
+}
+
+function deleteCurrentBlock(view: EditorView): void {
+  const state = view.state
+  const { selection } = state
+  let pos = -1
+  let node: PMNode | null = null
+  if (selection instanceof NodeSelection && selection.node.type.name !== 'image') {
+    // 顶层原子块（公式块/分割线/TOC/front matter）点选后是 NodeSelection，$from 在文档根层（depth 0）
+    pos = selection.from
+    node = selection.node
+  } else {
+    const { $from } = selection
+    if ($from.depth < 1) return
+    pos = $from.before(1)
+    node = $from.node(1)
+  }
+  const paragraph = state.schema.nodes.paragraph
+  let tr = state.tr
+  if (state.doc.childCount <= 1) {
+    if (!paragraph) return
+    tr = tr.replaceWith(pos, pos + node.nodeSize, paragraph.create())
+    tr.setSelection(TextSelection.create(tr.doc, pos + 1))
+  } else {
+    tr = tr.delete(pos, pos + node.nodeSize)
+    tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(pos, tr.doc.content.size))))
+  }
+  view.dispatch(tr)
+  view.focus()
+}
+
+function autoIndentCode(view: EditorView): void {
+  const state = view.state
+  // 优先用 findCodeBlock：焦点在 CodeMirror 代码块里时 PM 选区可能还停在别处
+  const hit = findCodeBlock(view)
+  if (!hit) return
+  const { pos, node } = hit
+  const lines = node.textContent.split('\n')
+  const nonEmpty = lines.filter((l) => l.trim().length > 0)
+  if (!nonEmpty.length) return
+  const indentOf = (l: string) => l.match(/^[ \t]*/)?.[0].length ?? 0
+  const common = Math.min(...nonEmpty.map(indentOf))
+  const out = lines.map((l) => (l.trim() ? l.slice(common) : l)).join('\n')
+  if (out === node.textContent) return
+  // 保持光标位置：不整体 replaceWith（StepMap 会把替换起点后的光标全映射到末尾），按块内偏移保留并回移 common 列
+  const { $from, empty } = state.selection
+  const offsetInBlock = pos + 1 <= $from.pos && $from.pos <= pos + node.nodeSize - 1 ? $from.pos - (pos + 1) : null
+  const type = node.type
+  const replacement = type.create(node.attrs, state.schema.text(out))
+  let tr = state.tr.replaceWith(pos, pos + node.nodeSize, replacement)
+  if (offsetInBlock != null && empty) {
+    const col = offsetInBlock - (node.textContent.lastIndexOf('\n', Math.max(0, offsetInBlock - 1)) + 1)
+    const shifted = offsetInBlock - Math.min(common, Math.max(0, col))
+    tr = tr.setSelection(TextSelection.create(tr.doc, Math.min(pos + 1 + shifted, pos + 1 + out.length)))
+  }
+  view.dispatch(tr.scrollIntoView())
+  view.focus()
+}
+
+function activeLinkUrl(view: EditorView): string | null {
+  const { state } = view
+  const { from, to, empty } = state.selection
+  if (empty) {
+    const mark = state.schema.marks.link?.isInSet(state.doc.resolve(from).marks())
+    return mark ? String(mark.attrs.href ?? '') : null
+  }
+  let href: string | null = null
+  state.doc.nodesBetween(from, to, (node) => {
+    if (href) return false
+    if (node.isText) {
+      const link = node.marks.find((m) => m.type.name === 'link')
+      if (link) href = String(link.attrs.href ?? '')
+    }
+    return true
+  })
+  return href
 }
 
 /** 插入内容目录块 [TOC]（PM 节点 toc，实时渲染标题列表；序列化回未转义的 [TOC]） */
@@ -367,7 +469,10 @@ import {
   tocSchema,
   tocView,
   underlineSchema,
+  footnoteReferenceView,
+  footnoteDefinitionView,
 } from './structureSchemas.ts'
+import { preprocessUnicodePunctuation } from './syntaxRemark.ts'
 
 // ── 查找：装饰器高亮 + 定位/替换 ──────────────────────────────────────────
 // 匹配在**文本块内**做（跨段落不匹配，和 Typora 的手感一致），位置换成 doc 位置。
@@ -734,6 +839,8 @@ const inputAssistPlugin = $prose(
               }
             }
           }
+          // 智能标点只按所选模式生效：渲染时转换模式不能让输入时转换也跟着改文档内容
+          if (es.smartPunctuationMode === 'render') return false
           // 智能破折号：-- → –，--- → —（只看当前文本块内，不能跨块取前一个块的字）
           if (es.smartDashes && text === '-') {
             const blockStart = $from.start()
@@ -767,6 +874,326 @@ const inputAssistPlugin = $prose(
     }),
 )
 
+/**
+ * 增量装饰插件工厂（遵守项目坑 2：不要在 props.decorations 里每键全量重建 DecorationSet）。
+ * - 初始/开关变化（assistRefreshKey meta 事务）：全量扫描一次；
+ * - 文档变化：先 `DecorationSet.map` 平移旧装饰，再只把受影响区间清掉重扫；
+ * - 超过 8 步的事务（replaceAll/undo）直接全量重扫。
+ * `scanRange` 返回受影响区间里需要扫描的 [from, to]（默认用变更区间的外层顶层块边界）；
+ * `collect(doc, ranges, out)` 把范围内的装饰塞进 out（ranges 为 null 表示全量扫描）。
+ */
+function incrementalDecoPlugin(
+  keyName: string,
+  isEnabled: () => boolean,
+  collect: (doc: PMNode, ranges: Array<[number, number]> | null, out: Decoration[]) => void,
+): ReturnType<typeof $prose> {
+  const key = new PluginKey<DecorationSet>(keyName)
+  const scanAll = (doc: PMNode): DecorationSet => {
+    const decos: Decoration[] = []
+    collect(doc, null, decos)
+    return decos.length ? DecorationSet.create(doc, decos) : DecorationSet.empty
+  }
+  const expandRanges = (doc: PMNode, tr: EditorState['tr']): Array<[number, number]> => {
+    const ranges: Array<[number, number]> = []
+    const maps = tr.mapping.maps
+    for (let i = 0; i < maps.length; i++) {
+      maps[i].forEach((_oldFrom, _oldTo, newFrom, newTo) => {
+        let from = newFrom
+        let to = Math.max(newFrom, newTo)
+        for (let j = i + 1; j < maps.length; j++) {
+          from = maps[j].map(from, -1)
+          to = maps[j].map(to, 1)
+        }
+        const size = doc.content.size
+        from = Math.max(0, Math.min(from, size))
+        to = Math.max(from, Math.min(to, size))
+        // 扩展到外层块边界：块级节点的文本/属性改了要能重新评估整块
+        const $a = doc.resolve(from)
+        const $b = doc.resolve(to)
+        const depthA = Math.max(0, $a.depth - 1)
+        const depthB = Math.max(0, $b.depth - 1)
+        const bFrom = depthA > 0 ? $a.before(depthA) : 0
+        const bTo = depthB > 0 ? $b.after(depthB) : doc.content.size
+        ranges.push([bFrom, bTo])
+      })
+    }
+    // 合并重叠区间
+    ranges.sort((x, y) => x[0] - y[0])
+    const merged: Array<[number, number]> = []
+    for (const r of ranges) {
+      const last = merged[merged.length - 1]
+      if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1])
+      else merged.push([r[0], r[1]])
+    }
+    return merged
+  }
+  return $prose(
+    () =>
+      new Plugin({
+        key,
+        state: {
+          init: (_, { doc }) => (isEnabled() ? scanAll(doc) : DecorationSet.empty),
+          apply(tr, set, _oldState, newState) {
+            const refresh = Boolean(tr.getMeta(assistRefreshKey))
+            const enabled = isEnabled()
+            if (refresh) return enabled ? scanAll(newState.doc) : DecorationSet.empty
+            if (!tr.docChanged) return set
+            if (!enabled) return DecorationSet.empty
+            if (tr.mapping.maps.length > 8) return scanAll(newState.doc)
+            const ranges = expandRanges(newState.doc, tr)
+            let next = set.map(tr.mapping, tr.doc)
+            const toRemove: Decoration[] = []
+            for (const [from, to] of ranges) toRemove.push(...next.find(from, to))
+            if (toRemove.length) next = next.remove(toRemove)
+            const added: Decoration[] = []
+            collect(newState.doc, ranges, added)
+            if (added.length) next = next.add(newState.doc, added)
+            return next
+          },
+        },
+        props: {
+          decorations(state) {
+            return key.getState(state) ?? DecorationSet.empty
+          },
+        },
+      }),
+  )
+}
+
+/** 警告框：给 `> [!NOTE]` 等引用块加 md-alert 样式并隐藏标记文字 */
+const alertPlugin = incrementalDecoPlugin('inkmarkAlerts', () => true, (doc, ranges, out) => {
+  const visit = (node: PMNode, offset: number) => {
+    if (node.type.name !== 'blockquote') return
+    const first = node.firstChild
+    if (!first || first.type.name !== 'paragraph') return
+    const m = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/i.exec(first.textContent.trimStart())
+    if (!m) return
+    const kind = m[1].toUpperCase()
+    out.push(
+      Decoration.node(offset, offset + node.nodeSize, {
+        class: `md-alert md-alert-${kind.toLowerCase()}`,
+        'data-alert-kind': kind,
+      }),
+    )
+    const lead = first.textContent.length - first.textContent.trimStart().length
+    const from = offset + 1 + 1 + lead
+    out.push(Decoration.inline(from, from + m[0].length, { class: 'inkmark-alert-marker' }))
+  }
+  if (!ranges) {
+    doc.forEach((node, offset) => visit(node, offset))
+    return
+  }
+  for (const [from, to] of ranges) {
+    doc.forEach((node, offset) => {
+      if (offset + node.nodeSize < from || offset > to) return
+      visit(node, offset)
+    })
+  }
+})
+
+/** 找出 pos 所在警告框第一段的隐藏 `[!KIND]` 标记区间（没有则 null） */
+function alertMarkerRangeAt(doc: PMNode, pos: number): { from: number; to: number } | null {
+  let found: { from: number; to: number } | null = null
+  doc.forEach((node, offset) => {
+    if (found) return
+    if (node.type.name !== 'blockquote') return
+    if (pos < offset || pos > offset + node.nodeSize) return
+    const first = node.firstChild
+    if (!first || first.type.name !== 'paragraph') return
+    const m = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/i.exec(first.textContent.trimStart())
+    if (!m) return
+    const lead = first.textContent.length - first.textContent.trimStart().length
+    const from = offset + 2 + lead
+    found = { from, to: from + m[0].length }
+  })
+  return found
+}
+
+/** 警告框隐藏标记的键盘/输入保护：光标不能落进 display:none 的 `[!KIND]` 里盲编辑或删掉标记字母 */
+const alertGuardPlugin = $prose(
+  () =>
+    new Plugin({
+      key: new PluginKey('inkmarkAlertGuard'),
+      props: {
+        handleKeyDown(view, event) {
+          const { state } = view
+          const sel = state.selection
+          if (!sel.empty) return false
+          const range = alertMarkerRangeAt(state.doc, sel.from)
+          if (!range) return false
+          const p = sel.from
+          const { from, to } = range
+          const setSel = (pos: number) => {
+            view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, pos)))
+            return true
+          }
+          if (p > from && p < to) {
+            // 已在隐藏标记内部：左移/退格跳到标记前，右移/Delete 跳到标记后，其余键不动光标
+            if (event.key === 'ArrowLeft' || event.key === 'Backspace') return setSel(from)
+            if (event.key === 'ArrowRight' || event.key === 'Delete') return setSel(to)
+            return false
+          }
+          if (event.key === 'ArrowLeft' && p === to) return setSel(from)
+          if (event.key === 'ArrowRight' && p === from) return setSel(to)
+          if (event.key === 'Home' && p > from && p <= to) return setSel(to)
+          if (event.key === 'Backspace' && p === to) return setSel(from)
+          if (event.key === 'Delete' && p === from) return setSel(to)
+          return false
+        },
+        handleTextInput(view, from) {
+          const range = alertMarkerRangeAt(view.state.doc, from)
+          if (!range) return false
+          if (from >= range.from && from < range.to) return true
+          return false
+        },
+      },
+    }),
+)
+
+/** 「显示 <br/>」：在硬换行后渲染可见标记（不进入文档） */
+const showLineBreaksPlugin = incrementalDecoPlugin(
+  'inkmarkShowLineBreaks',
+  () => getSettings().markdown.showLineBreaks,
+  (doc, ranges, out) => {
+    const visit = (node: PMNode, pos: number) => {
+      if (node.type.name !== 'hardbreak') return
+      out.push(
+        Decoration.widget(
+          pos + 1,
+          () => {
+            const span = document.createElement('span')
+            span.className = 'inkmark-br-marker'
+            span.contentEditable = 'false'
+            span.textContent = '<br/>'
+            return span
+          },
+          // key 不带位置：增量映射时 widget DOM 复用，位置移动不重建
+          { side: 1, key: 'inkmark-br' },
+        ),
+      )
+    }
+    if (!ranges) {
+      doc.descendants((node, pos) => {
+        visit(node, pos)
+        return true
+      })
+      return
+    }
+    for (const [from, to] of ranges) {
+      doc.nodesBetween(from, to, (node, pos) => {
+        visit(node, pos)
+        return true
+      })
+    }
+  },
+)
+
+/** 智能标点「渲染时转换」：底层仍保存 ASCII，显示时用 CSS 伪元素替换 */
+const renderSmartPunctuationPlugin = incrementalDecoPlugin(
+  'inkmarkSmartPunctuationRender',
+  () => getSettings().editor.smartPunctuationMode === 'render',
+  (doc, ranges, out) => {
+    const es = getSettings().editor
+    const visitText = (node: PMNode, pos: number) => {
+      if (!node.isText || !node.text) return
+      if (node.marks.some((m) => m.type.name === 'inlineCode')) return
+      const text = node.text
+      if (es.smartDashes) {
+        for (const m of text.matchAll(/---|--/g)) {
+          const start = pos + (m.index ?? 0)
+          const cls = m[0] === '--' ? 'inkmark-smart-dash-en' : 'inkmark-smart-dash-em'
+          out.push(Decoration.inline(start, start + m[0].length, { class: cls }))
+        }
+      }
+      if (es.smartQuotes) {
+        for (let i = 0; i < text.length; i++) {
+          const ch = text[i]
+          if (ch !== '"' && ch !== "'") continue
+          const prev = text[i - 1] ?? ''
+          const opening = prev === '' || /[\s([{\-—]/.test(prev)
+          const cls =
+            ch === '"'
+              ? opening ? 'inkmark-smart-quote-double-open' : 'inkmark-smart-quote-double-close'
+              : opening ? 'inkmark-smart-quote-single-open' : 'inkmark-smart-quote-single-close'
+          out.push(Decoration.inline(pos + i, pos + i + 1, { class: cls }))
+        }
+      }
+    }
+    if (!ranges) {
+      doc.descendants((node, pos) => {
+        if (node.type.name === 'code_block') return false
+        visitText(node, pos)
+        return true
+      })
+      return
+    }
+    for (const [from, to] of ranges) {
+      doc.nodesBetween(from, to, (node, pos) => {
+        if (node.type.name === 'code_block') return false
+        visitText(node, pos)
+        return true
+      })
+    }
+  },
+)
+
+/** 「检查拼写和语法」：简单的重复词检查（低级语法提示），不修改文档 */
+const grammarCheckPlugin = incrementalDecoPlugin(
+  'inkmarkGrammarCheck',
+  () => {
+    const es = getSettings().editor
+    return es.spellCheck && es.spellCheckGrammar
+  },
+  (doc, ranges, out) => {
+    const visitText = (node: PMNode, pos: number) => {
+      if (!node.isText || !node.text) return
+      if (node.marks.some((m) => m.type.name === 'inlineCode')) return
+      for (const m of node.text.matchAll(/\b([A-Za-z]{2,})\s+\1\b/g)) {
+        const start = pos + (m.index ?? 0)
+        out.push(Decoration.inline(start, start + m[0].length, { class: 'inkmark-grammar-mark' }))
+      }
+    }
+    if (!ranges) {
+      doc.descendants((node, pos) => {
+        if (node.type.name === 'code_block') return false
+        visitText(node, pos)
+        return true
+      })
+      return
+    }
+    for (const [from, to] of ranges) {
+      doc.nodesBetween(from, to, (node, pos) => {
+        if (node.type.name === 'code_block') return false
+        visitText(node, pos)
+        return true
+      })
+    }
+  },
+)
+
+/** 取当前选区/光标所在数学节点的 TeX 源 */
+function currentMathValue(view: EditorView): string | null {
+  const { state } = view
+  const { from, to } = state.selection
+  let value: string | null = null
+  state.doc.nodesBetween(from, to, (node) => {
+    if ((node.type.name === 'math_inline' || node.type.name === 'math_block') && value == null) {
+      value = String(node.attrs.value ?? '')
+    }
+    return true
+  })
+  if (value != null) return value
+  let depth = state.selection.$from.depth
+  while (depth > 0) {
+    const n = state.selection.$from.node(depth)
+    if (n.type.name === 'math_inline' || n.type.name === 'math_block') {
+      return String(n.attrs.value ?? '')
+    }
+    depth--
+  }
+  return null
+}
+
 /** 打字机模式：光标始终保持在可视区中间偏上。enabled 用 ref 传，插件只建一次 */
 const typewriterPlugin = (enabled: { current: boolean }) =>
   $prose(
@@ -793,6 +1220,22 @@ const typewriterPlugin = (enabled: { current: boolean }) =>
       }),
   )
 
+
+/** 把拼写检查相关偏好同步到 contenteditable 属性 */
+function applySpellSettings(dom: HTMLElement): void {
+  const es = getSettings().editor
+  dom.spellcheck = Boolean(es.spellCheck)
+  const lang =
+    es.spellCheckLanguage === 'auto'
+      ? document.documentElement.lang.toLowerCase().startsWith('zh')
+        ? 'zh-CN'
+        : 'en-US'
+      : es.spellCheckLanguage
+  dom.lang = lang
+  dom.setAttribute('autocorrect', es.autoCorrectSpelling ? 'on' : 'off')
+  dom.setAttribute('data-grammar-check', es.spellCheckGrammar ? 'on' : 'off')
+}
+
 export interface MarkdownEditorHandle {
   /** 当前光标对应的 markdown 偏移，映射不出来返回 null */
   caretOffset: (markdown: string) => number | null
@@ -808,8 +1251,21 @@ export interface MarkdownEditorHandle {
   insertLink: (url: string) => void
   /** 插入图片（src 为文档内相对路径） */
   insertImage: (src: string, alt: string) => void
-  /** 在当前选区插入纯文本 */
+  /** 在当前选区插入纯文本（单行） */
   insertText: (text: string) => void
+  /** 插入多行纯文本：每行一个段落（空行保留空段落），用于多行纯文本粘贴 */
+  insertParagraphs: (lines: string[]) => void
+  /** 当前选区（或整篇）序列化为 Markdown，供「复制为 Markdown」 */
+  getSelectionMarkdown: () => Promise<string>
+  getLinkUrl: () => string | null
+  /** 文档内所有本地图片引用（src 为 Markdown 原文） */
+  getLocalImages: () => Array<{ src: string; pos: number }>
+  /** 按映射改写图片 src（同 src 全部替换） */
+  replaceImageSrcs: (map: Record<string, string>) => void
+  /** 删除匹配 src 的图片节点 */
+  removeImageNodes: (src: string) => void
+  /** 当前选中的图片 src */
+  getSelectedImageSrc: () => string | null
   /** 设置查找条件，返回匹配数 */
   setSearch: (opts: SearchOpts) => number
   findNext: (backwards: boolean) => void
@@ -822,10 +1278,18 @@ function resolveImageDisplaySrc(
   raw: string,
   docDir: string | null,
   resolvePending?: (src: string) => string | undefined,
+  imageRoot?: string | null,
 ): string {
   const pending = resolvePending?.(raw)
   if (pending !== undefined) return pending
-  const local = resolveImagePath(raw, docDir)
+  const root = imageRoot?.trim() || null
+  // 图片根目录下 `/` 开头表示相对图片根：先去掉前导 `/` 再拼 root（resolveImagePath 见 `/` 会原样当绝对路径）
+  if (raw.startsWith('/') && root) {
+    const local = resolveImagePath(raw.replace(/^\/+/, ''), root)
+    if (local) return convertFileSrc(local)
+  }
+  const base = raw.startsWith('/') ? root ?? docDir : docDir ?? root
+  const local = resolveImagePath(raw, base)
   return local ? convertFileSrc(local) : raw
 }
 
@@ -838,12 +1302,15 @@ function imageViewPlugin(
     const dom = document.createElement('img')
     const sync = () => {
       const raw = String(node.attrs.src ?? '')
+      const root = getSettings().image.rootPath ?? ''
       dom.dataset.mdSrc = raw
       dom.alt = String(node.attrs.alt ?? '')
       dom.title = String(node.attrs.title ?? '')
-      dom.src = resolveImageDisplaySrc(raw, docDirRef.current, resolveImageRef.current)
+      dom.src = resolveImageDisplaySrc(raw, docDirRef.current, resolveImageRef.current, root)
     }
+    const onReload = () => sync()
     sync()
+    window.addEventListener('inkmark:reload-images', onReload)
     return {
       dom,
       update(next: any) {
@@ -853,6 +1320,9 @@ function imageViewPlugin(
         return true
       },
       ignoreMutation: () => true,
+      destroy() {
+        window.removeEventListener('inkmark:reload-images', onReload)
+      },
     }
   })
 }
@@ -1189,6 +1659,95 @@ function EditorInner({
         }
         map[id]?.()
         if (id !== 'table-copy') view.focus()
+      } else if (id === 'image-delete-node') {
+        const sel = view.state.selection
+        // 点选图片是 NodeSelection（图片在 selection.node，不在祖先链上）；光标在图片旁时图片是 $from.nodeAfter
+        if (sel instanceof NodeSelection && sel.node.type.name === 'image') {
+          view.dispatch(view.state.tr.delete(sel.from, sel.to))
+          view.focus()
+        } else {
+          const { $from } = sel
+          const after = $from.nodeAfter
+          if (after?.type.name === 'image') {
+            view.dispatch(view.state.tr.delete($from.pos, $from.pos + after.nodeSize))
+            view.focus()
+          } else {
+            for (let d = $from.depth; d > 0; d--) {
+              const n = $from.node(d)
+              if (n.type.name === 'image') {
+                const pos = $from.before(d)
+                view.dispatch(view.state.tr.delete(pos, pos + n.nodeSize))
+                view.focus()
+                break
+              }
+            }
+          }
+        }
+      } else if (id === 'spellcheck-now') {
+        const dom = view.dom
+        const on = dom.spellcheck
+        dom.spellcheck = false
+        void dom.offsetHeight
+        dom.spellcheck = on
+        view.dispatch(view.state.tr.setMeta(assistRefreshKey, true))
+      } else if (id === 'math-block') {
+        insertMathBlock(view)
+      } else if (id === 'front-matter') {
+        insertFrontMatter(view)
+      } else if (id === 'delete-block') {
+        deleteCurrentBlock(view)
+      } else if (id === 'code-auto-indent') {
+        autoIndentCode(view)
+      } else if (id === 'delete-range') {
+        const { from, to, empty } = view.state.selection
+        if (!empty) {
+          view.dispatch(view.state.tr.delete(from, to))
+          view.focus()
+        }
+      } else if (id === 'math-copy-mathml') {
+        const value = currentMathValue(view)
+        if (value != null) {
+          void import('katex')
+            .then((m) => {
+              const katex = ((m as { default?: unknown }).default ?? m) as {
+                renderToString: (tex: string, opts: Record<string, unknown>) => string
+              }
+              const html = katex.renderToString(value, {
+                throwOnError: false,
+                output: 'mathml',
+                displayMode: false,
+              })
+              const math = /<math[\s\S]*?<\/math>/.exec(html)?.[0]
+              if (math) copyText(math)
+            })
+            .catch(() => {})
+        }
+      } else if (id === 'math-refresh') {
+        window.dispatchEvent(new Event('inkmark:refresh-math'))
+      } else if (id === 'math-copy-tex') {
+        const { from, to } = view.state.selection
+        let value: string | null = null
+        view.state.doc.nodesBetween(from, to, (node) => {
+          if (
+            (node.type.name === 'math_inline' || node.type.name === 'math_block') &&
+            value == null
+          ) {
+            value = String(node.attrs.value ?? '')
+          }
+          return true
+        })
+        if (value == null) {
+          let depth = view.state.selection.$from.depth
+          while (depth > 0) {
+            const n = view.state.selection.$from.node(depth)
+            if (n.type.name === 'math_inline' || n.type.name === 'math_block') {
+              value = String(n.attrs.value ?? '')
+              break
+            }
+            depth--
+          }
+        }
+        if (value != null) copyText(value)
       } else if (id === 'toc') {
         insertToc(view)
       } else if (id === 'footnote') {
@@ -1331,6 +1890,121 @@ function EditorInner({
         view.dispatch(view.state.tr.insertText(text))
         view.focus()
       },
+      insertParagraphs(lines) {
+        const view = getView()
+        if (!view) return
+        const { state } = view
+        const { paragraph } = state.schema.nodes
+        if (!paragraph || !lines.length) return
+        const mk = (text: string) => paragraph.create(null, text ? state.schema.text(text) : null)
+        const { from, to, $from } = state.selection
+        if ($from.depth >= 1 && $from.parent.type.name === 'paragraph') {
+          // 光标在段落内：当前段落拆成 [prefix + lines[0]]、lines[1..n-2]、[lines[n-1] + suffix]
+          const topPos = $from.before(1)
+          const topNode = $from.node(1)
+          const start = topPos + 1
+          const before = topNode.textBetween(0, from - start)
+          const after = topNode.textBetween(to - start, topNode.content.size)
+          const parts: PMNode[] = []
+          if (lines.length === 1) {
+            parts.push(mk(before + lines[0] + after))
+          } else {
+            parts.push(mk(before + lines[0]))
+            for (let i = 1; i < lines.length - 1; i++) parts.push(mk(lines[i]))
+            parts.push(mk(lines[lines.length - 1] + after))
+          }
+          const tr = state.tr.replaceWith(topPos, topPos + topNode.nodeSize, parts)
+          // 光标放到最后一段末尾
+          const caretAt =
+            topPos + parts.slice(0, -1).reduce((n, p) => n + p.nodeSize, 0) + 1 + lines[lines.length - 1].length
+          view.dispatch(tr.setSelection(TextSelection.create(tr.doc, Math.min(caretAt, tr.doc.content.size))))
+          view.focus()
+          return
+        }
+        const nodes = lines.map(mk)
+        const tr = state.tr.replaceWith(from, to, nodes)
+        view.dispatch(tr.setSelection(TextSelection.create(tr.doc, Math.min(from + 1, tr.doc.content.size))))
+        view.focus()
+      },
+      getLinkUrl() {
+        const view = getView()
+        return view ? activeLinkUrl(view) : null
+      },
+      getLocalImages() {
+        const view = getView()
+        if (!view) return []
+        const out: Array<{ src: string; pos: number }> = []
+        view.state.doc.descendants((node, pos) => {
+          if (node.type.name !== 'image') return true
+          const src = String(node.attrs.src ?? '')
+          if (src && !/^(https?:|data:|mailto:)/i.test(src)) out.push({ src, pos })
+          return false
+        })
+        return out
+      },
+      replaceImageSrcs(map) {
+        const view = getView()
+        if (!view) return
+        const tr = view.state.tr
+        view.state.doc.descendants((node, pos) => {
+          if (node.type.name !== 'image') return true
+          const src = String(node.attrs.src ?? '')
+          const next = map[src]
+          if (next && next !== src) {
+            tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: next })
+          }
+          return false
+        })
+        if (tr.docChanged) view.dispatch(tr)
+      },
+      removeImageNodes(src) {
+        const view = getView()
+        if (!view) return
+        const tr = view.state.tr
+        const ranges: Array<{ from: number; to: number }> = []
+        view.state.doc.descendants((node, pos) => {
+          if (node.type.name === 'image' && String(node.attrs.src ?? '') === src) {
+            ranges.push({ from: pos, to: pos + node.nodeSize })
+            return false
+          }
+          return true
+        })
+        for (let i = ranges.length - 1; i >= 0; i--) tr.delete(ranges[i].from, ranges[i].to)
+        if (tr.docChanged) view.dispatch(tr)
+      },
+      getSelectedImageSrc() {
+        const view = getView()
+        if (!view) return null
+        const { $from, from, to } = view.state.selection
+        const selected = (view.state.selection as unknown as { node?: PMNode }).node
+        if (selected && selected.type.name === 'image') return String(selected.attrs.src ?? '')
+        let found: string | null = null
+        view.state.doc.nodesBetween(from, to, (n) => {
+          if (n.type.name === 'image' && found == null) found = String(n.attrs.src ?? '')
+          return true
+        })
+        if (found != null) return found
+        for (let d = $from.depth; d > 0; d--) {
+          const n = $from.node(d)
+          if (n.type.name === 'image') return String(n.attrs.src ?? '')
+        }
+        return null
+      },
+      async getSelectionMarkdown() {
+        const view = getView()
+        const instance = getInstance()
+        if (!view || !instance) return ''
+        const serializer = instance.ctx.get(serializerCtx) as (doc: PMNode) => string | Promise<string>
+        const sel = view.state.selection
+        if (sel.empty) return await serializer(view.state.doc)
+        const slice = sel.content()
+        const schema = view.state.schema
+        const content = slice.content.firstChild?.isBlock
+          ? slice.content
+          : schema.nodes.paragraph.create(null, slice.content)
+        const temp = schema.topNodeType.createAndFill(null, content)
+        return temp ? await serializer(temp) : ''
+      },
       setSearch(opts) {
         const view = getView()
         if (!view) return 0
@@ -1422,7 +2096,10 @@ function EditorInner({
     const instance = getInstance()
     if (!view || !instance) return
     try {
-      const doc = instance.ctx.get(parserCtx)(previewSource ?? '')
+      const src = previewSource ?? ''
+      const doc = instance.ctx.get(parserCtx)(
+        getSettings().markdown.unicodePunctuation ? preprocessUnicodePunctuation(src) : src,
+      )
       if (doc.eq(view.state.doc)) return
       const tr = view.state.tr
         .replaceWith(0, view.state.doc.content.size, doc.content)
@@ -1436,7 +2113,7 @@ function EditorInner({
   // 拼写检查：直接改 contenteditable 的 spellcheck 属性，不用重挂
   useEffect(() => {
     const view = getView()
-    if (view) view.dom.spellcheck = Boolean(spellCheck)
+    if (view) applySpellSettings(view.dom)
   }, [spellCheck, loading]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 文档目录变化（移动文件/首次保存）时刷新已渲染图片的地址
@@ -1489,7 +2166,10 @@ function EditorInner({
   useEffect(() => {
     const un = subscribeSettings(() => {
       const view = getView()
-      if (view) view.dispatch(view.state.tr.setMeta(assistRefreshKey, true))
+      if (view) {
+        applySpellSettings(view.dom)
+        view.dispatch(view.state.tr.setMeta(assistRefreshKey, true))
+      }
     })
     return un
   }, [loading]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -1511,7 +2191,10 @@ function EditorInner({
     let builder = Editor.make()
       .config((ctx) => {
         ctx.set(rootCtx, root)
-        ctx.set(defaultValueCtx, defaultValue)
+        const initial = getSettings().markdown.unicodePunctuation
+          ? preprocessUnicodePunctuation(defaultValue)
+          : defaultValue
+        ctx.set(defaultValueCtx, initial)
         // 只读预览：ProseMirror 从一开始就不可编辑（否则会先可编辑一帧再被关掉）
         ctx.update(editorViewOptionsCtx, (prev) => ({
           ...prev,
@@ -1577,14 +2260,24 @@ function EditorInner({
       .use(linkDefinitionView)
       .use(tocSchema)
       .use(tocView)
+      .use(footnoteReferenceView)
+      .use(footnoteDefinitionView)
     if (sw.highlight) builder = builder.use(highlightSchema)
     if (sw.subscript) builder = builder.use(subscriptSchema)
     if (sw.superscript) builder = builder.use(superscriptSchema)
+    // 块级公式与「内联公式」开关解耦：公式块菜单在默认关闭 inlineMath 时也必须可用
+    builder = builder.use(mathBlockSchema).use(mathBlockView)
     if (sw.math) {
-      builder = builder.use(mathInlineSchema).use(mathInlineView).use(mathBlockSchema).use(mathBlockView)
+      builder = builder.use(mathInlineSchema).use(mathInlineView)
     }
     if (sw.diagram) builder = builder.use(mermaidPlugin)
     builder = builder.use(imageViewPlugin(docDirRef, resolveImageRef))
+    builder = builder
+      .use(alertPlugin)
+      .use(alertGuardPlugin)
+      .use(showLineBreaksPlugin)
+      .use(renderSmartPunctuationPlugin)
+      .use(grammarCheckPlugin)
     // 只读预览不挂编辑辅助插件（斜杠菜单/表情补全/格式条/语法提示）
     if (!readOnlyRef.current) {
       builder = builder

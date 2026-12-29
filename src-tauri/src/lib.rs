@@ -17,7 +17,8 @@ use menu::{build_menu, set_menu_language, update_menu};
 /// 外部改动监听：同一时刻只监听「当前打开的文件」，换文件时替换（旧 watcher drop 即停）。
 /// 直接 watch 文件在某些平台上不可靠（编辑器保存常用 rename 覆盖，inode 会变），
 /// 所以监听它所在的**目录**（非递归），再按文件名过滤。
-struct WatchState(Mutex<Option<notify::RecommendedWatcher>>);
+/// 多窗口下每个窗口的监听互不影响：key 是窗口 label
+struct WatchState(Mutex<HashMap<String, notify::RecommendedWatcher>>);
 
 /// 系统通过「打开方式」/ 文件关联传入的待打开文件（首次启动从 argv 收，
 /// 已运行实例由 single-instance 回调或 macOS Opened 事件追加）
@@ -53,6 +54,19 @@ fn launch_files_from_args(args: Vec<String>, cwd: &Path) -> Vec<String> {
         .collect()
 }
 
+/// 向当前焦点窗口发事件；拿不到焦点窗口时退回 `"main"`。
+/// 多窗口（new_window）之后不能用 `app.emit`：那是广播到所有 webview。
+fn emit_to_focused(app: &tauri::AppHandle, event: &str, payload: impl serde::Serialize + Clone) {
+    // `Manager::get_focused_window` 需要 unstable feature；用公开的 webview_windows 逐个查 is_focused
+    let label = app
+        .webview_windows()
+        .into_iter()
+        .find(|(_, w)| w.is_focused().unwrap_or(false))
+        .map(|(label, _)| label)
+        .unwrap_or_else(|| "main".to_string());
+    let _ = app.emit_to(label, event, payload);
+}
+
 fn queue_launch_file(app: &tauri::AppHandle, path: PathBuf) {
     if !is_launch_markdown(&path) {
         return;
@@ -65,7 +79,7 @@ fn queue_launch_file(app: &tauri::AppHandle, path: PathBuf) {
             }
         }
     }
-    let _ = app.emit("inkmark://open-file", path);
+    emit_to_focused(app, "inkmark://open-file", path);
 }
 
 fn focus_main_window(app: &tauri::AppHandle) {
@@ -79,6 +93,28 @@ fn focus_main_window(app: &tauri::AppHandle) {
 /// 切换开发者工具：已打开则关闭（macOS/Linux 生效；Windows 的 wry 没有关闭/查询实现，退回只打开）。
 /// `tauri` 的 devtools feature 只在 debug 构建默认可用：release 包不带 devtools（不把调试器暴露给用户），
 /// 此时这个命令是空操作，菜单里的「开发者工具」项也在 `menu.rs` 按同一条件禁用。
+static WINDOW_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// 新建窗口。必须 async：同步 command 在 Windows 主事件循环线程里 `build()` 会死锁（WebView2 初始化等消息泵）。
+/// `#[tauri::command(async)]` 把函数体丢到线程池执行，`WebviewWindowBuilder::build()` 再由 Tauri 切回主线程。
+#[tauri::command(async)]
+fn new_window(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::{WebviewUrl, WebviewWindowBuilder};
+    let n = WINDOW_SEQ.fetch_add(1, AtomicOrdering::Relaxed) + 1;
+    let label = format!("window-{n}");
+    let win = WebviewWindowBuilder::new(&app, label, WebviewUrl::App("index.html".into()))
+        .title("inkmark")
+        .inner_size(1200.0, 960.0)
+        .min_inner_size(640.0, 400.0)
+        .decorations(false)
+        .visible(false)
+        .build()
+        .map_err(|e| format!("新建窗口失败: {e}"))?;
+    // 新窗口会继承 app 的全局菜单；不隐藏的话 Windows/Linux 会把原生菜单栏画在无边框标题栏上
+    let _ = win.hide_menu();
+    Ok(())
+}
+
 #[tauri::command]
 fn open_devtools(app: tauri::AppHandle) {
     #[cfg(any(debug_assertions, feature = "devtools"))]
@@ -94,7 +130,11 @@ fn open_devtools(app: tauri::AppHandle) {
 }
 
 #[tauri::command]
-fn take_launch_files(state: tauri::State<LaunchFiles>) -> Vec<String> {
+fn take_launch_files(state: tauri::State<LaunchFiles>, window: tauri::WebviewWindow) -> Vec<String> {
+    // 只有主窗口在启动时消费初始 argv 队列；新开的窗口（window-N）不重复打开启动文件
+    if window.label() != "main" {
+        return Vec::new();
+    }
     state
         .0
         .lock()
@@ -102,13 +142,23 @@ fn take_launch_files(state: tauri::State<LaunchFiles>) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// 监听当前窗口正在编辑的文件：`window` 是发起调用的窗口（Tauri 自动注入），文件变化事件只发回该窗口（多窗口互不串联）。
 #[tauri::command(async)]
 fn watch_file(
     app: tauri::AppHandle,
     state: tauri::State<WatchState>,
     path: String,
+    window: tauri::WebviewWindow,
 ) -> Result<(), String> {
     use notify::{RecursiveMode, Watcher};
+    let window_label = window.label().to_string();
+    // 空路径 = 停止该窗口的文件监听（删除当前文件后调用）
+    if path.is_empty() {
+        if let Ok(mut guard) = state.0.lock() {
+            guard.remove(&window_label);
+        }
+        return Ok(());
+    }
     let target = PathBuf::from(&path);
     let dir = target
         .parent()
@@ -119,6 +169,7 @@ fn watch_file(
         .ok_or("路径没有文件名，无法监听")?
         .to_os_string();
     let handle = app.clone();
+    let target_label = window_label.clone();
     let mut watcher =
         notify::recommended_watcher(move |res: Result<notify::Event, notify::Error>| {
             let Ok(event) = res else { return };
@@ -128,15 +179,16 @@ fn watch_file(
                 .iter()
                 .any(|p| p.file_name() == Some(name.as_os_str()))
             {
-                let _ = handle.emit("inkmark://file-changed", ());
+                let _ = handle.emit_to(target_label.clone(), "inkmark://file-changed", ());
             }
         })
         .map_err(|e| format!("启动文件监听失败: {e}"))?;
     watcher
         .watch(&dir, RecursiveMode::NonRecursive)
         .map_err(|e| format!("监听目录失败 {dir:?}: {e}"))?;
+    // 多窗口下每个窗口各有自己的 watcher（key = 窗口 label）
     let mut guard = state.0.lock().map_err(|e| format!("监听状态锁坏了: {e}"))?;
-    *guard = Some(watcher); // 旧 watcher 在这里被 drop → 自动停止监听
+    guard.insert(window_label, watcher); // 旧 watcher 在这里被 drop → 自动停止监听
     Ok(())
 }
 
@@ -282,9 +334,7 @@ fn read_file_impl(path: &str, forced: Option<TextEncoding>) -> Result<FileConten
             if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
                 match std::str::from_utf8(&bytes[3..]) {
                     Ok(s) => (s.to_string(), TextEncoding::Utf8Bom),
-                    Err(_) => {
-                        return Err(format!("读取失败 {path}: UTF-8 BOM 文件包含无效字节"))
-                    }
+                    Err(_) => return Err(format!("读取失败 {path}: UTF-8 BOM 文件包含无效字节")),
                 }
             } else if let Ok(s) = std::str::from_utf8(&bytes) {
                 (s.to_string(), TextEncoding::Utf8)
@@ -1370,21 +1420,40 @@ fn read_snapshot_file(file: &PathBuf) -> Option<Snapshot> {
         .and_then(|s| serde_json::from_str(&s).ok())
 }
 
-#[tauri::command(async)]
-fn write_snapshot(app: tauri::AppHandle, snapshot: Snapshot) -> Result<(), String> {
-    write_snapshot_file(&snapshot_file(&app)?, &snapshot)
+/// 每个窗口一份快照文件：多窗口共用一个 snapshot.json 会让一个干净窗口在关窗时清掉另一个窗口的草稿。
+/// 主窗口保持原文件名（兼容旧快照），其它窗口用 `snapshot-<label>.json`。
+fn snapshot_file_for_label(app: &tauri::AppHandle, label: &str) -> Result<PathBuf, String> {
+    let base = snapshot_file(app)?;
+    if label == "main" || label.is_empty() {
+        return Ok(base);
+    }
+    let name = base
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("snapshot.json");
+    let stem = name.strip_suffix(".json").unwrap_or(name);
+    Ok(base.with_file_name(format!("{stem}-{label}.json")))
 }
 
 #[tauri::command(async)]
-fn read_snapshot(app: tauri::AppHandle) -> Option<Snapshot> {
-    snapshot_file(&app)
+fn write_snapshot(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    snapshot: Snapshot,
+) -> Result<(), String> {
+    write_snapshot_file(&snapshot_file_for_label(&app, window.label())?, &snapshot)
+}
+
+#[tauri::command(async)]
+fn read_snapshot(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Option<Snapshot> {
+    snapshot_file_for_label(&app, window.label())
         .ok()
         .and_then(|file| read_snapshot_file(&file))
 }
 
 #[tauri::command(async)]
-fn clear_snapshot(app: tauri::AppHandle) -> Result<(), String> {
-    let file = snapshot_file(&app)?;
+fn clear_snapshot(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
+    let file = snapshot_file_for_label(&app, window.label())?;
     if file.exists() {
         fs::remove_file(&file).map_err(|e| format!("删除快照失败: {e}"))?;
     }
@@ -1415,6 +1484,15 @@ fn get_recent_files(app: tauri::AppHandle) -> Vec<String> {
         Ok(file) => read_recent(&file),
         Err(_) => Vec::new(),
     }
+}
+
+#[tauri::command(async)]
+fn clear_recent_files(app: tauri::AppHandle) -> Result<(), String> {
+    let file = recent_file_path(&app)?;
+    if file.exists() {
+        fs::remove_file(&file).map_err(|e| format!("清除最近文件失败: {e}"))?;
+    }
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -3871,7 +3949,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(LaunchFiles(Mutex::new(initial_launch_files)))
-        .manage(WatchState(Mutex::new(None)))
+        .manage(WatchState(Mutex::new(HashMap::new())))
         // 原生菜单：建好挂到窗口上，句柄存进 state 供 update_menu 改状态
         .setup(|app| {
             let (menu, state) = build_menu(app.handle(), "zh")?;
@@ -3884,17 +3962,20 @@ pub fn run() {
             }
             Ok(())
         })
-        // 菜单项 id 原样抛给前端，动作分发在 src/App.tsx 的 onMenu()
+        // 菜单项 id 原样抛给前端，动作分发在 src/App.tsx 的 onMenu()。
+        // 多窗口后必须只发给当前聚焦窗口：`app.emit` 是广播，会在所有窗口同时执行同一动作（关标签/另存为等）
         .on_menu_event(|app, event| {
-            let _ = app.emit("inkmark://menu", event.id().as_ref());
+            emit_to_focused(app, "inkmark://menu", event.id().as_ref());
         })
         // 关窗一律交给前端判断（前端先 freshMarkdown 再决定弹不弹确认）。
         // 不能依赖缓存脏位：序列化去抖窗口内 dirty 还没翻，Alt+F4 会绕过确认丢字。
         // 前端确认后调 destroy() 强制关窗（不触发 CloseRequested）。
+        // `window.emit` 是广播（会触发所有窗口的 requestClose，干净窗口直接 destroy 把其它窗口全关了）：
+        // 用 emit_to 只发给被关的这个窗口。
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                let _ = window.emit("inkmark://close-requested", ());
+                let _ = window.emit_to(window.label(), "inkmark://close-requested", ());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -3937,7 +4018,9 @@ pub fn run() {
             download_update,
             restart_update,
             take_launch_files,
-            open_devtools
+            open_devtools,
+            new_window,
+            clear_recent_files
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

@@ -7,6 +7,7 @@
  * - `tocSchema`：内容目录 `[TOC]`（mdast `toc` ↔ PM `toc` 块节点，渲染实时标题列表，点击条目跳到对应标题）
  */
 import { $markSchema, $nodeSchema, $view } from '@milkdown/kit/utils'
+import { footnoteDefinitionSchema, footnoteReferenceSchema } from '@milkdown/kit/preset/gfm'
 import type { Mark, MarkType, Node as PMNode, NodeType } from '@milkdown/kit/prose/model'
 import { TextSelection } from '@milkdown/kit/prose/state'
 import type { EditorView } from '@milkdown/kit/prose/view'
@@ -34,9 +35,9 @@ export const underlineSchema = $markSchema('underline', () => ({
   },
 }))
 
-function stringField(value: object, key: string, fallback: string): string {
-  if (!(key in value)) return fallback
-  const v: unknown = Reflect.get(value, key)
+function stringField(value: unknown, key: string, fallback: string): string {
+  if (!value || typeof value !== 'object') return fallback
+  const v = (value as Record<string, unknown>)[key]
   return typeof v === 'string' && v ? v : fallback
 }
 
@@ -371,6 +372,194 @@ export const tocView = $view(tocSchema.node, () => {
       },
       destroy() {
         dom.removeEventListener('mouseenter', renderList)
+      },
+    }
+  }
+})
+
+
+/** 在文档顶层找脚注定义；label 大小写不敏感（与 GFM 脚注标识符一致） */
+function findFootnoteDefinition(doc: PMNode, label: string): { pos: number; node: PMNode } | null {
+  const target = label.trim().toLowerCase()
+  if (!target) return null
+  let found: { pos: number; node: PMNode } | null = null
+  doc.forEach((child, offset) => {
+    if (found || child.type.name !== 'footnote_definition') return
+    if (String(child.attrs.label ?? '').trim().toLowerCase() === target) {
+      found = { pos: offset, node: child }
+    }
+  })
+  return found
+}
+
+let activeFootnotePopover: { el: HTMLElement; hide: () => void } | null = null
+
+export const footnoteReferenceView = $view(footnoteReferenceSchema.node, () => {
+  return (initialNode: PMNode, view: EditorView) => {
+    let node = initialNode
+    const dom = document.createElement('sup')
+    dom.className = 'inkmark-footnote-ref'
+    dom.setAttribute('data-type', 'footnote_reference')
+    dom.contentEditable = 'false'
+    let hideTimer: ReturnType<typeof setTimeout> | null = null
+    let flashTimer: ReturnType<typeof setTimeout> | undefined
+    const label = () => String(node.attrs.label ?? '')
+    let popoverCleanup: (() => void) | null = null
+
+    const hidePopover = () => {
+      popoverCleanup?.()
+      popoverCleanup = null
+      if (!activeFootnotePopover) return
+      const current = activeFootnotePopover
+      activeFootnotePopover = null
+      current.el.remove()
+      current.hide()
+    }
+
+    const showPopover = () => {
+      hidePopover()
+      const found = findFootnoteDefinition(view.state.doc, label())
+      if (!found) return
+      if (hideTimer) clearTimeout(hideTimer)
+      const el = document.createElement('div')
+      el.className = 'inkmark-footnote-popover'
+      el.setAttribute('role', 'tooltip')
+      // 多段落脚注：块之间用空行分隔，不能把各段首尾直接拼在一起
+      const text = found.node.textBetween(0, found.node.content.size, '\n\n', ' ').trim()
+      el.textContent = text.length > 240 ? `${text.slice(0, 240)}…` : text || t('空脚注')
+      document.body.appendChild(el)
+      const position = () => {
+        const r = dom.getBoundingClientRect()
+        const height = el.offsetHeight || 60
+        const width = Math.min(360, Math.max(180, el.offsetWidth || 260))
+        el.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, r.left))}px`
+        // 靠近窗口底部时翻到引用上方；上下都放不下再夹到视口内
+        let top = r.bottom + 6
+        if (top + height > window.innerHeight - 8) {
+          const above = r.top - height - 6
+          top = above >= 8 ? above : Math.max(8, window.innerHeight - height - 8)
+        }
+        el.style.top = `${top}px`
+      }
+      position()
+      const prevTitle = dom.title
+      dom.title = ''
+      activeFootnotePopover = {
+        el,
+        hide: () => {
+          dom.title = prevTitle
+        },
+      }
+      // 滚动时跟随引用元素重定位（不要直接关闭：hover 触发的自动滚动也会派发 scroll 事件，
+      // 直接关闭会让正常的悬停预览偶发消失）；编辑器失焦时关闭
+      let raf = 0
+      const onScroll = () => {
+        if (raf) return
+        raf = requestAnimationFrame(() => {
+          raf = 0
+          position()
+        })
+      }
+      const scrollEl = view.dom.closest('.write-scroll') ?? window
+      scrollEl.addEventListener('scroll', onScroll, { passive: true })
+      const onBlur = () => hidePopover()
+      view.dom.addEventListener('blur', onBlur, true)
+      popoverCleanup = () => {
+        if (raf) cancelAnimationFrame(raf)
+        scrollEl.removeEventListener('scroll', onScroll)
+        view.dom.removeEventListener('blur', onBlur, true)
+      }
+    }
+
+    const hideLater = () => {
+      if (hideTimer) clearTimeout(hideTimer)
+      hideTimer = setTimeout(hidePopover, 120)
+    }
+
+    const render = () => {
+      const l = label()
+      dom.textContent = `[${l}]`
+      dom.dataset.label = l
+      dom.title = ''
+    }
+    render()
+    dom.addEventListener('mouseenter', showPopover)
+    dom.addEventListener('mouseleave', hideLater)
+    dom.addEventListener('click', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      hidePopover()
+      const found = findFootnoteDefinition(view.state.doc, label())
+      if (!found) return
+      const tr = view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(found.pos + 1)))
+      view.dispatch(tr.scrollIntoView())
+      if (view.editable) view.focus()
+      const target = view.nodeDOM(found.pos) as HTMLElement | null
+      if (target) {
+        clearTimeout(flashTimer)
+        // 连续点击要重新触发动画：先移除 class 强制 reflow 再加回
+        target.classList.remove('inkmark-footnote-flash')
+        void target.offsetWidth
+        target.classList.add('inkmark-footnote-flash')
+        flashTimer = setTimeout(() => target.classList.remove('inkmark-footnote-flash'), 1200)
+      }
+    })
+
+    return {
+      dom,
+      update(next: PMNode) {
+        if (next.type.name !== node.type.name) return false
+        node = next
+        render()
+        return true
+      },
+      stopEvent(event: Event) {
+        return event.type === 'click' || event.type === 'mousedown'
+      },
+      ignoreMutation() {
+        return true
+      },
+      destroy() {
+        if (hideTimer) clearTimeout(hideTimer)
+        clearTimeout(flashTimer)
+        dom.removeEventListener('mouseenter', showPopover)
+        dom.removeEventListener('mouseleave', hideLater)
+        hidePopover()
+      },
+    }
+  }
+})
+
+export const footnoteDefinitionView = $view(footnoteDefinitionSchema.node, () => {
+  return (initialNode: PMNode) => {
+    let node = initialNode
+    const dom = document.createElement('div')
+    dom.className = 'inkmark-footnote-definition'
+    dom.setAttribute('data-type', 'footnote_definition')
+    dom.setAttribute('data-label', String(node.attrs.label ?? ''))
+    const badge = document.createElement('span')
+    badge.className = 'inkmark-footnote-definition-label'
+    badge.contentEditable = 'false'
+    const contentDOM = document.createElement('div')
+    contentDOM.className = 'inkmark-footnote-definition-body'
+    dom.append(badge, contentDOM)
+    const sync = () => {
+      const l = String(node.attrs.label ?? '')
+      dom.setAttribute('data-label', l)
+      badge.textContent = `[${l}]`
+    }
+    sync()
+    return {
+      dom,
+      contentDOM,
+      update(next: PMNode) {
+        if (next.type.name !== node.type.name) return false
+        node = next
+        sync()
+        return true
+      },
+      ignoreMutation(mutation: { target: Node }) {
+        return Boolean(mutation.target === badge)
       },
     }
   }

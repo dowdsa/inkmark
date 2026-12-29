@@ -3,11 +3,13 @@ import './App.css'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { listen } from '@tauri-apps/api/event'
 import { openPath, openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
+import { ask } from '@tauri-apps/plugin-dialog'
 import { version } from '../package.json'
 import type { MarkdownEditorHandle } from './editor/MarkdownEditor'
 import type { SourceEditorHandle } from './editor/SourceEditor'
 import { EDITOR_KEYS, eventKey } from './shortcuts'
 import { AboutPanel, HistoryPanel, PrefsPanel, ShortcutsPanel } from './panels'
+import { MarkdownReference } from './MarkdownReference'
 import { useSettings, getSettings, updateSettings } from './settings'
 import { useI18n, resolveLang, applyDocumentLang, localizeError } from './i18n'
 import { setMenuLanguage } from './ipc'
@@ -84,6 +86,8 @@ import {
   restartUpdate,
   openFileWithFilters,
   openDevTools,
+  clearRecentFiles,
+  newWindow,
   statMtime,
   takeLaunchFiles,
   themesDir,
@@ -142,6 +146,55 @@ async function writeClipboardText(text: string): Promise<void> {
   } finally {
     ta.remove()
   }
+}
+
+/**
+ * 把编辑器里的图片元素转成 PNG Blob 写剪贴板。
+ * `asset://` / `http://asset.localhost` 是跨源地址，直接 drawImage 会污染 canvas 让 toBlob 抛 SecurityError；
+ * 本地图片通过 `readFileBase64` 读字节再构造 Blob（非 PNG 才用 Image 解码重绘，此时用的是 blob: URL 同源）。
+ */
+async function imageElementToPngBlob(img: HTMLImageElement, localAbs: string | null): Promise<Blob | null> {
+  if (localAbs) {
+    try {
+      const b64 = await readFileBase64(localAbs)
+      const bin = atob(b64)
+      const bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+      const type = img.src.toLowerCase().endsWith('.png') || /\.png$/i.test(localAbs) ? 'image/png' : 'image/jpeg'
+      if (type === 'image/png') return new Blob([bytes], { type })
+      const blobUrl = URL.createObjectURL(new Blob([bytes], { type }))
+      try {
+        const decoded = new Image()
+        await new Promise<void>((resolve, reject) => {
+          decoded.onload = () => resolve()
+          decoded.onerror = () => reject(new Error('图片解码失败'))
+          decoded.src = blobUrl
+        })
+        return await drawToPng(decoded)
+      } finally {
+        URL.revokeObjectURL(blobUrl)
+      }
+    } catch {
+      /* 回退 canvas 路径 */
+    }
+  }
+  return drawToPng(img)
+}
+
+async function drawToPng(img: HTMLImageElement): Promise<Blob | null> {
+  if (!img.naturalWidth || !img.naturalHeight) {
+    await new Promise<void>((resolve, reject) => {
+      img.addEventListener('load', () => resolve(), { once: true })
+      img.addEventListener('error', () => reject(new Error('图片加载失败')), { once: true })
+    })
+  }
+  const canvas = document.createElement('canvas')
+  canvas.width = img.naturalWidth || img.width
+  canvas.height = img.naturalHeight || img.height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  ctx.drawImage(img, 0, 0)
+  return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
 }
 
 /** 导出 HTML 时把文件名放进 <title>，顺手转义 */
@@ -337,7 +390,22 @@ export default function App() {
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('files')
   // 菜单栏里弹出的面板；null = 没开
   const [dialog, setDialog] = useState<
-    null | 'prefs' | 'export-settings' | 'about' | 'shortcuts' | 'link' | 'history' | 'properties' | 'quick-start' | 'markdown-reference'
+    | null
+    | 'prefs'
+    | 'export-settings'
+    | 'about'
+    | 'shortcuts'
+    | 'link'
+    | 'history'
+    | 'properties'
+    | 'quick-start'
+    | 'markdown-reference'
+    | 'pandoc-help'
+    | 'themes-help'
+    | 'images-help'
+    | 'recovery-help'
+    | 'emoji'
+    | 'image-settings'
   >(null)
   const [linkUrl, setLinkUrl] = useState('')
   // ── 检查更新 ──
@@ -427,6 +495,14 @@ export default function App() {
   const [recovered, setRecovered] = useState<Snapshot | null>(null) // 崩溃快照待确认
   const [themeId, setThemeId] = useState<ThemeId>(() => currentThemeId())
   const [recentFiles, setRecentFiles] = useState<string[]>([])
+  const [recentFolders, setRecentFolders] = useState<string[]>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('inkmark.recentFolders.v1') ?? '[]')
+      return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : []
+    } catch {
+      return []
+    }
+  })
   // 原生菜单 / 自绘菜单共用同一份状态，避免两处 updateMenu 与 Titlebar 的字段各自漂移
   const menuSyncState = useMemo(
     () => ({
@@ -442,9 +518,25 @@ export default function App() {
       superscript: settings.markdown.superscript,
       subscript: settings.markdown.subscript,
       inlineMath: settings.markdown.inlineMath,
+      statusBarVisible,
+      fullscreen,
+      alwaysOnTop,
       hasPath: doc.path !== null,
       hasLastExport: lastExport !== null,
       recentFiles: settings.general.saveRecent ? recentFiles : [],
+      recentFolders,
+      lineEnding,
+      spellCheck: settings.editor.spellCheck,
+      spellCheckGrammar: settings.editor.spellCheckGrammar,
+      autoCorrectSpelling: settings.editor.autoCorrectSpelling,
+      spellCheckLanguage: settings.editor.spellCheckLanguage,
+      smartQuotes: settings.editor.smartQuotes,
+      smartDashes: settings.editor.smartDashes,
+      smartPunctuationMode: settings.editor.smartPunctuationMode,
+      showLineBreaks: settings.markdown.showLineBreaks,
+      unicodePunctuation: settings.markdown.unicodePunctuation,
+      indentFirstLine: settings.editor.indentFirstLine,
+      preserveLineBreaks: settings.markdown.preserveLineBreaks,
     }),
     [
       mode,
@@ -454,12 +546,28 @@ export default function App() {
       focusMode,
       typewriterMode,
       recentFiles,
+      recentFolders,
       settings.general.saveRecent,
+      settings.editor.spellCheck,
+      settings.editor.spellCheckGrammar,
+      settings.editor.autoCorrectSpelling,
+      settings.editor.spellCheckLanguage,
+      settings.editor.smartQuotes,
+      settings.editor.smartDashes,
+      settings.editor.smartPunctuationMode,
+      settings.markdown.showLineBreaks,
+      settings.markdown.unicodePunctuation,
+      settings.editor.indentFirstLine,
+      settings.markdown.preserveLineBreaks,
       settings.markdown.highlight,
       settings.markdown.superscript,
       settings.markdown.subscript,
       settings.markdown.inlineMath,
+      statusBarVisible,
+      fullscreen,
+      alwaysOnTop,
       doc.path,
+      lineEnding,
       lastExport,
     ],
   )
@@ -713,7 +821,8 @@ export default function App() {
 
   /** 换文档/保存后重新挂监听（Rust 侧同一时刻只监听一个文件，换文件即替换） */
   const rewatch = useCallback((path: string | null) => {
-    if (path) void watchFile(path).catch(() => {}) // 监听只是增强，失败不打扰用户
+    // 监听只是增强，失败不打扰用户；null 表示停止当前窗口的监听（删除文件 / 清空文档时）
+    void watchFile(path ?? '').catch(() => {})
   }, [])
 
   /** 写盘成功后才更新路径/基线；先落盘待写入图片，全部成功才算保存完成 */
@@ -1009,17 +1118,37 @@ export default function App() {
 
   /** File → 打开文件夹（同 Typora） */
   /** 直接打开某个文件夹当文件树根（偏好设置 → 通用 → 启动时「打开指定文件夹」/ 恢复会话用） */
+  const rememberFolder = useCallback((dir: string) => {
+    setRecentFolders((prev) => {
+      const next = [dir, ...prev.filter((x) => x !== dir)].slice(0, 10)
+      try {
+        localStorage.setItem('inkmark.recentFolders.v1', JSON.stringify(next))
+      } catch {
+        /* localStorage 不可用时忽略 */
+      }
+      return next
+    })
+  }, [])
+
   const loadFolder = useCallback(
     async (dir: string) => {
-      setTree([])
+      // 先读目录成功再切换状态：打开已删除/改名的最近目录时不能把 folder 切到失效路径、把失效目录置顶
+      let entries: Awaited<ReturnType<typeof readDirTree>>
+      try {
+        entries = await readDirTree(dir, treeOptions())
+      } catch (e) {
+        showError(e)
+        throw e
+      }
+      rememberFolder(dir)
+      setTree(entries)
       setExpanded(new Set())
-      setLoadedDirs([])
-      loadedDirsRef.current = []
+      setLoadedDirs([dir])
+      loadedDirsRef.current = [dir]
       folderRef.current = dir
       setFolder(dir)
-      await loadTree(dir)
     },
-    [loadTree],
+    [rememberFolder, showError],
   )
 
   const openFolderFlow = useCallback(async () => {
@@ -1097,21 +1226,6 @@ export default function App() {
     [loadTree, showError, remapOpenPath],
   )
 
-  /** 侧栏「删除」：移到回收站 + 刷新父目录。删的是当前打开的文件：内容保留，路径不动（保存会重建） */
-  const deleteTreePath = useCallback(
-    async (path: string) => {
-      try {
-        await deletePath(path)
-      } catch (e) {
-        showError(e)
-        throw e
-      }
-      await loadTree(dirname(path))
-      setDocsReload((v) => v + 1)
-    },
-    [loadTree, showError],
-  )
-
   const revealFolder = useCallback((path: string) => {
     void revealItemInDir(path).catch(showError)
   }, [showError])
@@ -1151,7 +1265,7 @@ export default function App() {
   // 窗口聚焦时的 mtime 复查保留做兜底 —— 监听失败或被平台吞掉时仍然能发现外部改动
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
-    const p = listen('inkmark://file-changed', () => {
+    const p = getCurrentWindow().listen('inkmark://file-changed', () => {
       // 自己保存也会触发事件，且可能早于 writeFile 返回、mtimeRef 更新。延迟一拍，
       // 等自己的保存落定后再比对磁盘 mtime：这样紧跟着保存后的外部写入也不会被当成自己而漏掉。
       if (timer !== undefined) clearTimeout(timer)
@@ -1287,6 +1401,55 @@ export default function App() {
       }
     },
     [stashCurrent, rewatch, revealInTree],
+  )
+
+  /**
+   * 侧栏「删除」/ 文件→删除当前文件：移到回收站 + 刷新父目录。
+   * 如果删的是已打开的文档（当前或后台标签）：关闭并移除它，避免保存/自动保存把已删除文件原地重建；
+   * 同时清掉当前路径与 watcher 指向。当前标签被删时切到相邻标签或新建空文档。
+   */
+  const deleteTreePath = useCallback(
+    async (path: string) => {
+      try {
+        await deletePath(path)
+      } catch (e) {
+        showError(e)
+        throw e
+      }
+      const closingIds = new Set<number>()
+      for (const t of tabsRef.current) {
+        if (t.path && samePath(t.path, path)) closingIds.add(t.id)
+      }
+      if (closingIds.size) {
+        await runTabOp(async () => {
+          const activeClosed = closingIds.has(activeIdRef.current)
+          if (!activeClosed) {
+            for (const id of closingIds) stashRef.current.delete(id)
+            setTabs((ts) => ts.filter((t) => !closingIds.has(t.id)))
+            return
+          }
+          const remaining = tabsRef.current.filter((t) => !closingIds.has(t.id))
+          if (remaining.length) {
+            // 先切到相邻标签（switchTabRaw 会把刚删的当前标签收进 stash，随后清掉）；
+            // 关闭流程不自动保存，避免把已删除文件写回
+            const idx = tabsRef.current.findIndex((t) => t.id === activeIdRef.current)
+            const neighbor = remaining[Math.min(Math.max(idx, 0), remaining.length - 1)]
+            await switchTabRaw(neighbor.id, { skipSave: true })
+            for (const id of closingIds) stashRef.current.delete(id)
+            setTabs(remaining)
+          } else {
+            // 没有其它标签了：保留当前标签并重置为空文档（不关窗口）
+            for (const id of closingIds) stashRef.current.delete(id)
+            setTabs([{ id: activeIdRef.current, path: null, dirty: false }])
+            newDoc()
+            rewatch(null)
+          }
+        })
+      }
+      await loadTree(dirname(path))
+      setDocsReload((v) => v + 1)
+    },
+    [loadTree, showError, runTabOp, switchTabRaw, newDoc, rewatch],
   )
 
   const switchTab = useCallback(
@@ -1432,7 +1595,7 @@ export default function App() {
       if (!launchQueueRef.current.includes(path)) launchQueueRef.current.push(path)
       void drainLaunchQueueRef.current()
     }
-    const p = listen<string>('inkmark://open-file', (e) => enqueue(e.payload))
+    const p = getCurrentWindow().listen<string>('inkmark://open-file', (e) => enqueue(e.payload))
     void p
       .then(() => takeLaunchFiles())
       .then((paths) => {
@@ -1673,6 +1836,102 @@ export default function App() {
       showError(e)
     }
   }, [showError, preferRelativeImage, uniquePendingName])
+
+  /** 解析本地图片 src 到绝对路径（用于上传/复制/删除/打开位置）。
+      图片根目录（image.rootPath）规则：`/` 开头表示相对图片根（Typora 语义），要先拼根路径再解析——
+      `resolveImagePath` 遇到 `/` 开头会当作系统绝对路径直接返回，必须提前去掉前导斜杠；普通相对路径优先文档目录。 */
+  const resolveLocalImageAbs = useCallback((src: string): string | null => {
+    if (/^(https?:|data:|mailto:)/i.test(src)) return null
+    const docDir = pathRef.current ? dirname(pathRef.current) : null
+    const root = getSettings().image.rootPath.trim() || null
+    if (src.startsWith('/')) {
+      if (root) {
+        const rel = src.replace(/^\/+/, '')
+        const joined = resolveImagePath(rel, root)
+        if (joined) return joined
+      }
+      return resolveImagePath(src, docDir)
+    }
+    return resolveImagePath(src, docDir ?? root)
+  }, [])
+
+  const imageSrcForPath = useCallback((abs: string): string => {
+    const docPath = pathRef.current
+    if (docPath) {
+      const rel = relativePath(dirname(docPath), abs)
+      if (rel && !rel.startsWith('..')) return imageFormatSrc(rel)
+    }
+    return imageFormatSrc(abs)
+  }, [])
+
+  const uploadLocalImages = useCallback(async () => {
+    if (modeRef.current !== 'wysiwyg') return
+    const command = getSettings().image.uploadCommand.trim()
+    if (!command) {
+      showError(tr('请先在偏好设置 → 图像 → 上传命令中填写上传命令'))
+      return
+    }
+    const images = wysiwygRef.current?.getLocalImages() ?? []
+    if (!images.length) {
+      showError(tr('文档中没有本地图片'))
+      return
+    }
+    const map: Record<string, string> = {}
+    for (const { src } of images) {
+      if (map[src]) continue
+      const abs = resolveLocalImageAbs(src)
+      if (!abs) continue
+      try {
+        map[src] = await uploadImage(command, { src: abs })
+      } catch (e) {
+        showError(e)
+      }
+    }
+    if (Object.keys(map).length) wysiwygRef.current?.replaceImageSrcs(map)
+  }, [resolveLocalImageAbs, showError, tr])
+
+  /** 把文档里的本地图片复制/移动到指定目录并更新 Markdown 引用 */
+  const transferImages = useCallback(
+    async (scope: 'selected' | 'all', move: boolean) => {
+      if (modeRef.current !== 'wysiwyg') return
+      const selectedSrc = scope === 'selected' ? wysiwygRef.current?.getSelectedImageSrc() : null
+      if (scope === 'selected' && !selectedSrc) {
+        showError(new Error(tr('请先选中一张图片')))
+        return
+      }
+      const folder = await openFolderDialog()
+      if (!folder) return
+      if (move) {
+        const msg = scope === 'all'
+          ? tr('是否把所有图片移动到「{name}」？', { name: basename(folder) })
+          : tr('是否把所选图片移动到「{name}」？', { name: basename(folder) })
+        const ok = await ask(msg)
+        if (!ok) return
+      }
+      const images = (wysiwygRef.current?.getLocalImages() ?? []).filter(
+        (img) => scope === 'all' || img.src === selectedSrc,
+      )
+      if (!images.length) return
+      const map: Record<string, string> = {}
+      const uniqueSrcs = [...new Set(images.map((i) => i.src))]
+      for (const src of uniqueSrcs) {
+        const abs = resolveLocalImageAbs(src)
+        if (!abs) continue
+        try {
+          const rel = await copyImage(folder, abs, folder)
+          const targetAbs = rel.startsWith(folder) || /^[A-Za-z]:[\\/]/.test(rel) || rel.startsWith('/')
+            ? rel
+            : joinPath(folder, basename(rel))
+          map[src] = imageSrcForPath(targetAbs)
+          if (move && !samePath(abs, targetAbs)) await deletePath(abs)
+        } catch (e) {
+          showError(e)
+        }
+      }
+      if (Object.keys(map).length) wysiwygRef.current?.replaceImageSrcs(map)
+    },
+    [imageSrcForPath, resolveLocalImageAbs, showError, tr],
+  )
 
   /** 偏好设置 → 导出 → 导出完成后：在文件管理器中显示 / 打开文件 / 什么也不做 */
   const afterExportAction = useCallback(async (path: string) => {
@@ -2257,7 +2516,7 @@ export default function App() {
 
   // Rust 侧拦下系统关窗（Alt+F4 / 任务栏关闭）后，走同一套确认流程
   useEffect(() => {
-    const p = listen('inkmark://close-requested', () => requestClose())
+    const p = getCurrentWindow().listen('inkmark://close-requested', () => requestClose())
     return () => {
       void p.then((f) => f())
     }
@@ -2302,6 +2561,16 @@ export default function App() {
   )
 
   // 快捷键：Ctrl+O 打开 / Ctrl+S 保存 / Ctrl+Shift+S 另存为 / Ctrl+N 新建 / Ctrl+/ 源码模式
+  const copyAsMarkdown = useCallback(async () => {
+    if (mode === 'wysiwyg') {
+      const md = await wysiwygRef.current?.getSelectionMarkdown()
+      if (md != null) await writeClipboardText(md)
+      return
+    }
+    const selected = window.getSelection()?.toString() ?? ''
+    await writeClipboardText(selected || (await freshMarkdown()))
+  }, [mode, freshMarkdown])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
@@ -2407,24 +2676,31 @@ export default function App() {
         setSidebarVisible(true)
         setSidebarTab('files')
         requestAnimationFrame(() => document.getElementById('file-library-search-input')?.focus())
+      } else if (e.shiftKey && k === 'n') {
+        e.preventDefault()
+        void newWindow().catch(showError)
       } else if (e.shiftKey && k === 'e') {
         e.preventDefault()
         if (modeRef.current !== 'wysiwyg') return
         void exportWithPrevious(false)
+      } else if (e.shiftKey && k === 'c') {
+        // 菜单标了 Ctrl+Shift+C（复制为 Markdown）：Linux/GTK 下原生加速键不保证派发，这里兜底
+        e.preventDefault()
+        void copyAsMarkdown()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
     // dialog/quickOpen/searchOpen 必须在依赖里：闭包拿的是注册时的值，
     // 少了它们 Esc 就关不掉后来才打开的弹窗（探针 ⑤f 抓出来的真 bug）
-  }, [doSave, saveAs, openFlow, newTab, closeTab, runEditorCommand, openQuickly, toggleMode, toggleSplit, dialog, quickOpen, searchOpen, findStep, cycleTab, showFilesView, exportWithPrevious])
+  }, [doSave, saveAs, openFlow, newTab, closeTab, runEditorCommand, openQuickly, toggleMode, toggleSplit, dialog, quickOpen, searchOpen, findStep, cycleTab, showFilesView, exportWithPrevious, copyAsMarkdown])
 
   // 关闭窗口前未保存确认：由 Rust 侧拦截系统关窗 + 标题栏关闭按钮走 requestClose()
   // （不用 JS 的 onCloseRequested：各平台 preventDefault 行为不一致）
 
   // 拖拽 .md 文件打开
   useEffect(() => {
-    const p = listen<{ paths: string[] }>('tauri://drag-drop', (e) => {
+    const p = getCurrentWindow().listen<{ paths: string[] }>('tauri://drag-drop', (e) => {
       const path = e.payload.paths?.[0]
       if (path && /\.(md|markdown)$/i.test(path)) {
         void openInTab(path)
@@ -2444,6 +2720,26 @@ export default function App() {
       void p.then((f) => f())
     }
   }, [checkExternalChange])
+
+  // 全屏状态以窗口实际值为准：Esc/系统按钮退出全屏时不会走 onMenu，靠 resize/focus 回读同步勾选态
+  useEffect(() => {
+    const win = getCurrentWindow()
+    const sync = () => {
+      void win
+        .isFullscreen()
+        .then((v) => setFullscreen(Boolean(v)))
+        .catch(() => {})
+    }
+    let un: (() => void) | null = null
+    let unFocus: (() => void) | null = null
+    void win.onResized(sync).then((f) => { un = f })
+    void win.onFocusChanged(({ payload }) => { if (payload) sync() }).then((f) => { unFocus = f })
+    sync()
+    return () => {
+      un?.()
+      unFocus?.()
+    }
+  }, [])
 
   // 启动时看有没有上次崩溃留下的未保存内容（兼容旧版单页快照）
   useEffect(() => {
@@ -2833,9 +3129,11 @@ export default function App() {
     [freshMarkdown, hasUnsavedChanges, loadDoc, showError],
   )
 
-  const copySelectedText = useCallback(async (kind: 'plain' | 'html') => {
+  /** 复制选区/全文为纯文本或 HTML；requireSelection=true 时没有选中内容就不复制（剪切用，避免空选区剪掉全文） */
+  const copySelectedText = useCallback(async (kind: 'plain' | 'html', opts?: { requireSelection?: boolean }) => {
     const domSel = window.getSelection()
     const selected = domSel?.toString() ?? ''
+    if (opts?.requireSelection && !selected) return
     if (kind === 'plain') {
       const text = selected || (await freshMarkdown())
       await writeClipboardText(text)
@@ -2853,16 +3151,89 @@ export default function App() {
     await writeClipboardText(html)
   }, [freshMarkdown, mode])
 
+  /** 复制并简化格式：去掉样式（图片/链接保留文字），写富文本 HTML + 纯文本兜底 */
+  const copySimpleHtml = useCallback(async () => {
+    const domSel = window.getSelection()
+    const selected = domSel?.toString() ?? ''
+    let html = ''
+    if (mode === 'wysiwyg' && domSel && domSel.rangeCount > 0 && selected) {
+      const box = document.createElement('div')
+      box.appendChild(domSel.getRangeAt(0).cloneContents())
+      box.querySelectorAll('img').forEach((img) => img.remove())
+      box.querySelectorAll('*').forEach((el) => {
+        el.removeAttribute('style')
+        el.removeAttribute('class')
+      })
+      html = box.innerHTML.replace(/<(\/?)(p|h[1-6]|li|ul|ol|blockquote|table|tr|td|th|div)\b[^>]*>/gi, '') + '<p></p>'
+    }
+    const plain = selected || (await freshMarkdown())
+    if (!html) {
+      // 源码/分栏模式：把 Markdown 语法去掉，只留纯文字段落
+      html = `<p>${htmlEscape(plain.replace(/[*_`#>~\-\[\]]/g, ''))}</p>`
+    }
+    if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+      try {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            'text/html': new Blob([html], { type: 'text/html' }),
+            'text/plain': new Blob([plain], { type: 'text/plain' }),
+          }),
+        ])
+        return
+      } catch {
+        /* 回退写纯文本 */
+      }
+    }
+    await writeClipboardText(plain)
+  }, [freshMarkdown, mode])
+
+  /** 复制到 MS Word：同时写富文本 HTML 与纯文本（Word/微信等优先取 HTML） */
+  const copyToWord = useCallback(async () => {
+    const domSel = window.getSelection()
+    const selected = domSel?.toString() ?? ''
+    let html = ''
+    if (mode === 'wysiwyg' && domSel && domSel.rangeCount > 0 && selected) {
+      const box = document.createElement('div')
+      box.appendChild(domSel.getRangeAt(0).cloneContents())
+      html = box.innerHTML
+    }
+    if (!html) html = (mode === 'wysiwyg' ? wysiwygRef.current?.toHTML() : null) ?? ''
+    const plain = selected || (await freshMarkdown())
+    if (!html) html = `<pre>${htmlEscape(plain)}</pre>`
+    if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+      try {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            'text/html': new Blob([html], { type: 'text/html' }),
+            'text/plain': new Blob([plain], { type: 'text/plain' }),
+          }),
+        ])
+        return
+      } catch {
+        /* 回退写 HTML 文本 */
+      }
+    }
+    await writeClipboardText(html)
+  }, [freshMarkdown, mode])
+
   const pastePlainText = useCallback(async () => {
     try {
       const text = await navigator.clipboard.readText()
       if (!text) return
-      if (mode === 'wysiwyg') wysiwygRef.current?.insertText(text)
-      else sourceRef.current?.insertText(text)
+      if (mode === 'wysiwyg') {
+        // 多行纯文本不能直接 insertText：换行会变成单个 text 节点里的字面 \n，在 white-space:normal 下视觉连行。
+        // 按行拆成多个段落（中间空行保留为空段落）。
+        const lines = text.replace(/\r\n?/g, '\n').split('\n')
+        if (lines.length === 1) wysiwygRef.current?.insertText(lines[0])
+        else wysiwygRef.current?.insertParagraphs(lines)
+      } else {
+        sourceRef.current?.insertText(text)
+      }
     } catch (e) {
       showError(e)
     }
   }, [mode, showError])
+
 
   const saveAllTabs = useCallback(async () => {
     const original = activeIdRef.current
@@ -2935,9 +3306,28 @@ export default function App() {
         changeTheme(tid)
         return
       }
+      if (id.startsWith('recent-dir:')) {
+        const dir = id.slice('recent-dir:'.length)
+        void loadFolder(dir).catch((e) => {
+          // 目录已不存在/无权访问：从最近目录里移除，避免一直置顶失效项
+          setRecentFolders((prev) => {
+            const next = prev.filter((x) => !samePath(x, dir))
+            try {
+              localStorage.setItem('inkmark.recentFolders.v1', JSON.stringify(next))
+            } catch {
+              /* 忽略 */
+            }
+            return next
+          })
+          showError(e)
+        })
+        return
+      }
       switch (id) {
         case 'new':
           return newTab()
+        case 'new-window':
+          return void newWindow().catch(showError)
         case 'open':
           return void openFlow()
         case 'open-folder':
@@ -2960,16 +3350,154 @@ export default function App() {
           return void reopenWithEncoding('gb18030')
         case 'properties':
           return setDialog('properties')
+        case 'clear-recent-folders':
+          setRecentFolders([])
+          try {
+            localStorage.removeItem('inkmark.recentFolders.v1')
+          } catch {
+            /* 忽略 localStorage 失败 */
+          }
+          return
+        case 'cut':
+          void (async () => {
+            const sel = window.getSelection()?.toString() ?? ''
+            if (!sel) return
+            await copySelectedText('plain', { requireSelection: true })
+            if (modeRef.current === 'wysiwyg') runEditorCommand('delete-range')
+            else sourceRef.current?.exec('delete-range')
+          })().catch(showError)
+          return
+        case 'copy': {
+          // 普通复制保持富文本：写 HTML + 纯文本兜底
+          void (async () => {
+            const sel = window.getSelection()?.toString() ?? ''
+            if (!sel) return
+            if (modeRef.current === 'wysiwyg') {
+              const domSel = window.getSelection()
+              let html = ''
+              if (domSel && domSel.rangeCount > 0) {
+                const box = document.createElement('div')
+                box.appendChild(domSel.getRangeAt(0).cloneContents())
+                html = box.innerHTML
+              }
+              if (html && navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+                try {
+                  await navigator.clipboard.write([
+                    new ClipboardItem({
+                      'text/html': new Blob([html], { type: 'text/html' }),
+                      'text/plain': new Blob([sel], { type: 'text/plain' }),
+                    }),
+                  ])
+                  return
+                } catch {
+                  /* 回退 */
+                }
+              }
+            }
+            await writeClipboardText(sel)
+          })().catch(showError)
+          return
+        }
+        case 'paste':
+          // 普通粘贴交给编辑器原生富文本粘贴（document.execCommand('paste') 不可用；触发粘贴事件需要剪贴板权限，
+          // 这里在 WYSIWYG 下聚焦编辑器后尽量走原生内容：有选区插纯文本，否则提示用户 Ctrl+V）
+          void pastePlainText()
+          return
+        case 'copy-to-word':
+          return void copyToWord()
+        case 'emoji-symbols':
+          return setDialog('emoji')
+        case 'link-open': {
+          const url = wysiwygRef.current?.getLinkUrl()
+          if (url) void openUrl(url).catch(showError)
+          else showError(new Error('请把光标放在链接上'))
+          return
+        }
+        case 'link-copy': {
+          const url = wysiwygRef.current?.getLinkUrl()
+          if (url) return void writeClipboardText(url).catch(showError)
+          showError(new Error('请把光标放在链接上'))
+          return
+        }
+        case 'copy-image': {
+          void (async () => {
+            const sel = window.getSelection()
+            let img: HTMLImageElement | null = null
+            if (sel && sel.rangeCount > 0) {
+              const frag = sel.getRangeAt(0).cloneContents()
+              img = frag.querySelector?.('img') ?? null
+            }
+            if (!img) img = document.querySelector('#write .ProseMirror-selectednode img') as HTMLImageElement | null
+            if (!img) {
+              showError(new Error('请先选中一张图片'))
+              return
+            }
+            // 原图 src 是编辑器里的相对路径/asset URL：用 getSelectedImageSrc 或 DOM 的 data-src/attr 找本地源码
+            const rawSrc = wysiwygRef.current?.getSelectedImageSrc() ?? img.getAttribute('src') ?? ''
+            const localAbs = rawSrc && !/^(https?:|data:|blob:|asset:|http:\/\/asset)/i.test(rawSrc)
+              ? resolveLocalImageAbs(rawSrc)
+              : null
+            const blob = await imageElementToPngBlob(img, localAbs)
+            if (!blob) return
+            if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+              await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+            } else {
+              showError(new Error('当前环境不支持复制图片'))
+            }
+          })().catch(showError)
+          return
+        }
+        case 'delete-current':
+          if (!pathRef.current) return
+          void (async () => {
+            const p = pathRef.current
+            if (!p) return
+            const md = await freshMarkdown()
+            const dirtyHint = hasUnsavedChanges(md) ? tr('\n当前文档有未保存的修改，删除后这些修改会丢失。') : ''
+            const ok = await ask(`是否要删除「${basename(p)}」？${dirtyHint}`)
+            if (ok) await deleteTreePath(p)
+          })().catch(showError)
+          return
+        case 'clear-recent':
+          return void clearRecentFiles()
+            .then(() => setRecentFiles([]))
+            .catch(showError)
         case 'copy-plain':
           return void copySelectedText('plain')
+        case 'copy-simple':
+          return void copySimpleHtml()
+        case 'copy-markdown':
+          return void copyAsMarkdown()
         case 'copy-html':
           return void copySelectedText('html')
         case 'paste-plain':
           return void pastePlainText()
+        case 'line-ending-lf':
+          return setDocLineEnding('lf')
+        case 'line-ending-crlf':
+          return setDocLineEnding('crlf')
+        case 'smart-quotes':
+          return updateSettings({ editor: { smartQuotes: !getSettings().editor.smartQuotes } })
+        case 'smart-dashes':
+          return updateSettings({ editor: { smartDashes: !getSettings().editor.smartDashes } })
+        case 'indent-first-line':
+          return updateSettings({ editor: { indentFirstLine: !getSettings().editor.indentFirstLine } })
+        case 'preserve-single-linebreak':
+          return updateSettings({
+            markdown: { preserveLineBreaks: !getSettings().markdown.preserveLineBreaks },
+          })
         case 'quick-start':
           return setDialog('quick-start')
         case 'markdown-reference':
           return setDialog('markdown-reference')
+        case 'pandoc-help':
+          return setDialog('pandoc-help')
+        case 'themes-help':
+          return setDialog('themes-help')
+        case 'images-help':
+          return setDialog('images-help')
+        case 'recovery-help':
+          return setDialog('recovery-help')
         case 'website':
           return void openUrl('https://inkmark.lhaox.com').catch(showError)
         case 'changelog':
@@ -3047,15 +3575,25 @@ export default function App() {
           setTimeout(() => document.getElementById('footer-word-count')?.click(), 80)
           return
         case 'toggle-fullscreen': {
-          const next = !fullscreen
-          setFullscreen(next)
-          void Promise.resolve(getCurrentWindow().setFullscreen(next)).catch(showError)
+          // 以窗口实际全屏态取反：Esc/系统按钮退出全屏后 state 可能滞后，直接 !state 会让第一次点击无反应
+          void getCurrentWindow()
+            .isFullscreen()
+            .catch(() => fullscreen)
+            .then((actual) => {
+              const next = !actual
+              setFullscreen(next)
+              return getCurrentWindow().setFullscreen(next)
+            })
+            .catch(showError)
           return
         }
         case 'toggle-always-on-top': {
           const next = !alwaysOnTop
           setAlwaysOnTop(next)
-          void Promise.resolve(getCurrentWindow().setAlwaysOnTop(next)).catch(showError)
+          void Promise.resolve(getCurrentWindow().setAlwaysOnTop(next)).catch((e) => {
+            setAlwaysOnTop(!next)
+            showError(e)
+          })
           return
         }
         case 'next-tab':
@@ -3105,11 +3643,86 @@ export default function App() {
           return
         case 'spellcheck-toggle':
           return updateSettings({ editor: { spellCheck: !getSettings().editor.spellCheck } })
+        case 'show-line-breaks':
+          return updateSettings({ markdown: { showLineBreaks: !getSettings().markdown.showLineBreaks } })
+        case 'unicode-punctuation':
+          return updateSettings({ markdown: { unicodePunctuation: !getSettings().markdown.unicodePunctuation } })
+        case 'smart-punctuation-input':
+          return updateSettings({ editor: { smartPunctuationMode: 'input' } })
+        case 'smart-punctuation-render':
+          return updateSettings({ editor: { smartPunctuationMode: 'render' } })
+        case 'spellcheck-now':
+          return runEditorCommand('spellcheck-now')
+        case 'spellcheck-grammar':
+          return updateSettings({ editor: { spellCheckGrammar: !getSettings().editor.spellCheckGrammar } })
+        case 'spellcheck-autocorrect':
+          return updateSettings({ editor: { autoCorrectSpelling: !getSettings().editor.autoCorrectSpelling } })
+        case 'spellcheck-lang-auto':
+          return updateSettings({ editor: { spellCheckLanguage: 'auto' } })
+        case 'spellcheck-lang-en':
+          return updateSettings({ editor: { spellCheckLanguage: 'en-US' } })
+        case 'spellcheck-lang-zh':
+          return updateSettings({ editor: { spellCheckLanguage: 'zh-CN' } })
+        case 'math-copy-mathml':
+          return runEditorCommand('math-copy-mathml')
+        case 'image':
+          return void insertImageFromDialog()
+        case 'image-upload':
+          return void uploadLocalImages()
+        case 'image-settings':
+          return setDialog('image-settings')
+        case 'image-copy-all':
+          return void transferImages('all', false)
+        case 'image-move-all':
+          return void transferImages('all', true)
+        case 'image-copy-current':
+          return void transferImages('selected', false)
+        case 'image-move-current':
+          return void transferImages('selected', true)
+        case 'image-set-root': {
+          void (async () => {
+            const dir = await openFolderDialog()
+            if (dir) updateSettings({ image: { rootPath: dir } })
+          })().catch(showError)
+          return
+        }
+        case 'image-reload':
+          window.dispatchEvent(new Event('inkmark:reload-images'))
+          return
+        case 'image-open-location': {
+          const src = wysiwygRef.current?.getSelectedImageSrc()
+          const abs = src ? resolveLocalImageAbs(src) : null
+          if (abs) void revealItemInDir(abs).catch(showError)
+          else showError(new Error(tr('请先选中一张本地图片')))
+          return
+        }
+        case 'image-delete': {
+          // 点选图片时是 NodeSelection，先按选中图片 src 删除（走 removeImageNodes），兜底再交编辑器命令
+          const src = wysiwygRef.current?.getSelectedImageSrc()
+          if (src) {
+            wysiwygRef.current?.removeImageNodes(src)
+            return
+          }
+          return runEditorCommand('image-delete-node')
+        }
+        case 'image-delete-file': {
+          const src = wysiwygRef.current?.getSelectedImageSrc()
+          const abs = src ? resolveLocalImageAbs(src) : null
+          if (!src || !abs) {
+            showError(new Error(tr('请先选中一张本地图片')))
+            return
+          }
+          void (async () => {
+            const ok = await ask(tr('是否删除图片文件「{name}」？', { name: abs }))
+            if (!ok) return
+            await deletePath(abs)
+            wysiwygRef.current?.removeImageNodes(src)
+          })().catch(showError)
+          return
+        }
         case 'link':
           setLinkUrl('')
           return setDialog('link')
-        case 'image':
-          return void insertImageFromDialog()
         case 'focus-mode':
           return setFocusMode((v) => !v)
         case 'typewriter-mode':
@@ -3199,11 +3812,22 @@ export default function App() {
       moveTreePath,
       reopenWithEncoding,
       copySelectedText,
+      copyToWord,
       pastePlainText,
+      copyAsMarkdown,
+      setDocLineEnding,
+      deleteTreePath,
+      clearRecentFiles,
       exportWithPrevious,
       openDevTools,
       showError,
       updateSettings,
+      newWindow,
+      loadFolder,
+      uploadLocalImages,
+      transferImages,
+      resolveLocalImageAbs,
+      deleteTreePath,
     ],
   )
 
@@ -3214,7 +3838,7 @@ export default function App() {
   const onMenuRef = useRef(onMenu)
   onMenuRef.current = onMenu
   useEffect(() => {
-    const p = listen<string>('inkmark://menu', (e) => onMenuRef.current(e.payload))
+    const p = getCurrentWindow().listen<string>('inkmark://menu', (e) => onMenuRef.current(e.payload))
     return () => {
       void p.then((f) => f())
     }
@@ -3390,7 +4014,7 @@ export default function App() {
       {dialog && (
         <div className="modal-overlay" role="presentation">
           <div
-            className={`modal panel-modal ${dialog === 'about' ? 'panel-modal-about' : ''} ${dialog === 'prefs' || dialog === 'export-settings' ? 'panel-modal-prefs' : ''}`}
+            className={`modal panel-modal ${dialog === 'about' ? 'panel-modal-about' : ''} ${dialog === 'markdown-reference' ? 'panel-modal-ref' : ''} ${dialog === 'prefs' || dialog === 'export-settings' || dialog === 'image-settings' ? 'panel-modal-prefs' : ''}`}
             role="dialog"
             aria-modal="true"
           >
@@ -3398,12 +4022,12 @@ export default function App() {
               ✕
             </button>
             <div className="panel-modal-body">
-              {(dialog === 'prefs' || dialog === 'export-settings') && (
+              {(dialog === 'prefs' || dialog === 'export-settings' || dialog === 'image-settings') && (
                 <PrefsPanel
                   key={dialog}
                   themes={themes}
                   hasPath={Boolean(doc.path)}
-                  initialCat={dialog === 'export-settings' ? 'export' : undefined}
+                  initialCat={dialog === 'export-settings' ? 'export' : dialog === 'image-settings' ? 'image' : undefined}
                   onOpenShortcuts={() => setDialog('shortcuts')}
                   onOpenHistory={() => setDialog('history')}
                 />
@@ -3458,17 +4082,51 @@ export default function App() {
                 </ul>
               </div>
             )}
-            {dialog === 'markdown-reference' && (
+            {dialog === 'markdown-reference' && <MarkdownReference />}
+            {dialog === 'pandoc-help' && (
               <div className="megamenu-menu-panel">
-                <h1>{tr('Markdown 参考')}</h1>
-                <ul>
-                  <li>{tr('标题：# 一级标题 到 ###### 六级标题；也可用 Ctrl+1…6 快速设置。')}</li>
-                  <li>{tr('强调：**粗体**、*斜体*、~~删除线~~、`行内代码`、==高亮==、^上标^、~下标~。')}</li>
-                  <li>{tr('列表：- 无序列表、1. 有序列表、- [ ] 任务列表；用 Tab / Shift+Tab 调整缩进。')}</li>
-                  <li>{tr('链接与图片：[文字](地址)、![描述](图片路径)；菜单「格式 → 链接 / 图片」可插入。')}</li>
-                  <li>{tr('代码块与公式：三个反引号包裹代码块；$$ 包裹公式块，$x$ 行内公式。')}</li>
-                  <li>{tr('表格：用 | 分隔单元格；菜单「段落 → 表格」可增删行列和移动行列。')}</li>
-                </ul>
+                <h1>{tr('安装与使用 Pandoc')}</h1>
+                <p>{tr('导入/导出 Word、EPUB、LaTeX、OpenOffice、RTF、MediaWiki 等格式需要本机安装 Pandoc（≥ v2.0）。')}</p>
+                <p>{tr('安装后在偏好设置 → 导出 → Pandoc 路径中填写可执行文件路径（留空使用系统 PATH）。')}</p>
+              </div>
+            )}
+            {dialog === 'themes-help' && (
+              <div className="megamenu-menu-panel">
+                <h1>{tr('自定义主题')}</h1>
+                <p>{tr('通过「主题 → 打开主题文件夹」打开目录，把 .css 主题文件放进去，重启或重新读取后会在主题菜单中出现。')}</p>
+              </div>
+            )}
+            {dialog === 'images-help' && (
+              <div className="megamenu-menu-panel">
+                <h1>{tr('使用图片')}</h1>
+                <p>{tr('支持本地图片与粘贴图片；偏好设置 → 图像可设置复制到 assets、相对路径、上传命令与 PicGo 预设。')}</p>
+              </div>
+            )}
+            {dialog === 'emoji' && (
+              <div className="megamenu-menu-panel">
+                <h1>{tr('表情与符号')}</h1>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {['😀','😁','😂','😊','😍','😎','😭','😡','👍','👎','👏','🙏','🎉','🔥','❤️','💡','✅','❌','⚡','🌟','📌','📝','🚀','🎯','☕','🌈','🍀','💯','✨','🤔','😅','🥳','😴','🤝','👀','💬','📎','📖','🔗','⚠️','ℹ️','❓','❗','⭐','🎵','🎨','🛠️','🧪'].map((em) => (
+                    <button
+                      key={em}
+                      type="button"
+                      style={{ fontSize: 20, padding: '4px 8px', cursor: 'pointer' }}
+                      onClick={() => {
+                        if (mode === 'wysiwyg') wysiwygRef.current?.insertText(em)
+                        else sourceRef.current?.insertText(em)
+                        setDialog(null)
+                      }}
+                    >
+                      {em}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {dialog === 'recovery-help' && (
+              <div className="megamenu-menu-panel">
+                <h1>{tr('数据恢复与版本控制')}</h1>
+                <p>{tr('偏好设置 → 通用可开启自动保存、崩溃快照恢复、历史版本（每次保存前留档、按上限清理）与外部改动监听。')}</p>
               </div>
             )}
             {dialog === 'link' && (

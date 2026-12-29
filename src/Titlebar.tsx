@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { createPortal } from 'react-dom'
 import { basename } from './paths'
 import { useI18n } from './i18n'
 import {
@@ -54,6 +55,86 @@ function TabFileIcon() {
   )
 }
 
+/** 子菜单挂到 body，避免被主菜单的纵向滚动裁剪；同时按视口边界夹住位置 */
+function SubmenuPanel({
+  path,
+  items,
+  openSub,
+  setOpenSub,
+  onPick,
+  rootPath,
+  onKeyDown,
+}: {
+  path: string
+  items: MenuEntry[]
+  openSub: string | null
+  setOpenSub: (key: string | null) => void
+  onPick: (id: string) => void
+  rootPath: string
+  onKeyDown?: (event: React.KeyboardEvent<HTMLDivElement>) => void
+}) {
+  const ref = useRef<HTMLDivElement | null>(null)
+  const [pos, setPos] = useState({ left: -9999, top: -9999 })
+
+  useLayoutEffect(() => {
+    const place = () => {
+      const trigger = document.querySelector<HTMLElement>(`button[data-menu-path="${path}"]`)
+      const panel = ref.current
+      if (!trigger || !panel) return
+      const rect = trigger.getBoundingClientRect()
+      const width = panel.offsetWidth || 220
+      const height = panel.offsetHeight || 200
+      let left = rect.right + 4
+      if (left + width > window.innerWidth - 8) left = Math.max(8, rect.left - width - 4)
+      let top = rect.top - 6
+      if (top + height > window.innerHeight - 8) top = window.innerHeight - 8 - height
+      top = Math.max(8, Math.min(top, Math.max(8, window.innerHeight - 8)))
+      setPos((prev) => (prev.left === left && prev.top === top ? prev : { left, top }))
+    }
+    place()
+    const raf = requestAnimationFrame(place)
+    const popup = document.querySelector<HTMLElement>('.menu-popup-scroll')
+    const popupRoot = document.getElementById('menu-popup')
+    window.addEventListener('resize', place)
+    popup?.addEventListener('scroll', place, { passive: true })
+    // 主菜单有 120ms 打开动画（translateY -3px）：动画结束位置变了，再量一次修正
+    let animTimer: number | null = null
+    const onAnimEnd = () => place()
+    popupRoot?.addEventListener('animationend', onAnimEnd)
+    animTimer = window.setTimeout(place, 160)
+    return () => {
+      cancelAnimationFrame(raf)
+      if (animTimer !== null) window.clearTimeout(animTimer)
+      popupRoot?.removeEventListener('animationend', onAnimEnd)
+      window.removeEventListener('resize', place)
+      popup?.removeEventListener('scroll', place)
+    }
+  }, [path])
+
+  return createPortal(
+    <div
+      ref={ref}
+      className="menu-subpanel menu-subpanel-portal"
+      data-subpanel-path={path}
+      style={{ left: pos.left, top: pos.top }}
+      role="menu"
+      onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={onKeyDown}
+    >
+      <MenuList
+        items={items}
+        openSub={openSub}
+        setOpenSub={setOpenSub}
+        onPick={onPick}
+        pathPrefix={path}
+        rootPath={rootPath}
+        onKeyDown={onKeyDown}
+      />
+    </div>,
+    document.body,
+  )
+}
+
 /** 一级/二级菜单列表（自绘弹层里的条目；子菜单展开在右侧） */
 function MenuList({
   items,
@@ -62,6 +143,7 @@ function MenuList({
   onPick,
   pathPrefix,
   rootPath,
+  onKeyDown,
 }: {
   items: MenuEntry[]
   openSub: string | null
@@ -69,6 +151,7 @@ function MenuList({
   onPick: (id: string) => void
   pathPrefix: string
   rootPath: string
+  onKeyDown?: (event: React.KeyboardEvent<HTMLDivElement>) => void
 }) {
   return (
     <ul className="menu-list" role="none">
@@ -99,16 +182,15 @@ function MenuList({
                 </span>
               </button>
               {open && (
-                <div className="menu-subpanel" role="menu">
-                  <MenuList
-                    items={it.items}
-                    openSub={openSub}
-                    setOpenSub={setOpenSub}
-                    onPick={onPick}
-                    pathPrefix={path}
-                    rootPath={rootPath}
-                  />
-                </div>
+                <SubmenuPanel
+                  path={path}
+                  items={it.items}
+                  openSub={openSub}
+                  setOpenSub={setOpenSub}
+                  onPick={onPick}
+                  rootPath={rootPath}
+                  onKeyDown={onKeyDown}
+                />
               )}
             </li>
           )
@@ -164,10 +246,71 @@ export function Titlebar({
   const [navX, setNavX] = useState(0)
   const [openSub, setOpenSub] = useState<string | null>(null)
   const popupRef = useRef<HTMLDivElement | null>(null)
+  const popupScrollRef = useRef<HTMLDivElement | null>(null)
+  const [scrollArrows, setScrollArrows] = useState({ up: false, down: false })
+  const holdTimerRef = useRef<number | null>(null)
+  const holdDelayRef = useRef<number | null>(null)
   const closeMenu = useCallback(() => {
     setOpenNav(null)
     setOpenSub(null)
   }, [])
+
+  const updateScrollArrows = useCallback(() => {
+    const el = popupScrollRef.current
+    if (!el) return
+    const up = el.scrollTop > 1
+    const down = el.scrollTop + el.clientHeight < el.scrollHeight - 1
+    setScrollArrows((prev) => (prev.up === up && prev.down === down ? prev : { up, down }))
+  }, [])
+
+  const stopHoldScroll = useCallback(() => {
+    if (holdTimerRef.current !== null) {
+      window.clearInterval(holdTimerRef.current)
+      holdTimerRef.current = null
+    }
+    if (holdDelayRef.current !== null) {
+      window.clearTimeout(holdDelayRef.current)
+      holdDelayRef.current = null
+    }
+  }, [])
+
+  const scrollMenuBy = useCallback((direction: 1 | -1, smooth = true) => {
+    setOpenSub(null)
+    const el = popupScrollRef.current
+    if (!el) return
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const step = Math.max(60, Math.round(el.clientHeight * 0.45))
+    if (smooth && !reduce) el.scrollBy({ top: direction * step, behavior: 'smooth' })
+    else el.scrollTop += direction * step
+    updateScrollArrows()
+  }, [updateScrollArrows])
+
+  const startHoldScroll = useCallback((direction: 1 | -1) => {
+    setOpenSub(null)
+    const el = popupScrollRef.current
+    if (!el) return
+    stopHoldScroll()
+    const step = Math.max(64, Math.round(el.clientHeight * 0.35))
+    el.scrollTop += direction * step
+    updateScrollArrows()
+    holdDelayRef.current = window.setTimeout(() => {
+      holdTimerRef.current = window.setInterval(() => {
+        const node = popupScrollRef.current
+        if (!node) return
+        const before = node.scrollTop
+        node.scrollTop += direction * 18
+        updateScrollArrows()
+        // 滚到顶/底后停止长按滚动，避免 interval 空转
+        if (node.scrollTop === before) stopHoldScroll()
+      }, 60)
+    }, 320)
+  }, [stopHoldScroll, updateScrollArrows])
+
+  useEffect(() => () => stopHoldScroll(), [stopHoldScroll])
+  // 菜单关闭时也停掉长按滚动 interval（closeMenu 不卸载组件，否则 interval 会继续空转/下次偷偷滚）
+  useEffect(() => {
+    if (!openNav) stopHoldScroll()
+  }, [openNav, stopHoldScroll])
 
   useEffect(() => {
     const win = getCurrentWindow()
@@ -198,12 +341,27 @@ export function Titlebar({
     }
   }, [])
 
-  // 弹出后把焦点给第一个可用菜单项
+  // 弹出后把焦点给第一个可用菜单项；切换菜单时回到顶部并刷新滚动箭头
   useEffect(() => {
     if (!openNav) return
+    const scroll = popupScrollRef.current
+    if (scroll) scroll.scrollTop = 0
+    updateScrollArrows()
     const first = popupRef.current?.querySelector<HTMLButtonElement>('button.menu-item:not(:disabled)')
     first?.focus()
-  }, [openNav])
+  }, [openNav, updateScrollArrows])
+
+  // 窗口缩放或内容高度变化后重新判断箭头是否显示
+  useLayoutEffect(() => {
+    if (!openNav) return
+    const raf = requestAnimationFrame(updateScrollArrows)
+    const onResize = () => updateScrollArrows()
+    window.addEventListener('resize', onResize)
+    return () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener('resize', onResize)
+    }
+  }, [openNav, openSub, menuState, updateScrollArrows])
 
   // 弹层挂载/子菜单变化后测量宽度并夹在窗口内，窗口改尺寸时重新定位
   useLayoutEffect(() => {
@@ -252,6 +410,7 @@ export function Titlebar({
       const target = e.target
       if (!(target instanceof Node)) return
       if (popupRef.current?.contains(target)) return
+      if (target instanceof Element && target.closest('.menu-subpanel')) return
       if (target instanceof Element && target.closest('.menu-nav-item')) return
       closeMenu()
     }
@@ -294,18 +453,17 @@ export function Titlebar({
     openMenuAt(nextId, document.getElementById(`menu-${nextId}`))
   }
   const focusFirstInSubmenu = (path: string) => {
-    const popup = popupRef.current
-    if (!popup) return
-    const trigger = Array.from(popup.querySelectorAll<HTMLButtonElement>('button[data-menu-path]')).find(
-      (el) => el.dataset.menuPath === path,
-    )
-    const first = trigger?.closest('li')?.querySelector<HTMLButtonElement>('.menu-subpanel button.menu-item:not(:disabled)')
+    const panel = document.querySelector<HTMLElement>(`.menu-subpanel[data-subpanel-path="${path}"]`)
+    const first = panel?.querySelector<HTMLButtonElement>('button.menu-item:not(:disabled)')
     first?.focus()
   }
   const onPopupKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const items = Array.from(popupRef.current?.querySelectorAll<HTMLButtonElement>('button.menu-item:not(:disabled)') ?? [])
-    if (items.length === 0) return
     const current = document.activeElement as HTMLElement | null
+    // 按焦点所在面板分别收集同级菜单项：主菜单和 portal 子菜单各自独立循环，不能混成一个数组
+    const inSubpanel = current?.closest('.menu-subpanel-portal') ?? null
+    const scopeRoot: ParentNode = inSubpanel ?? popupRef.current ?? document
+    const items = Array.from(scopeRoot.querySelectorAll<HTMLButtonElement>('button.menu-item:not(:disabled)'))
+    if (items.length === 0) return
     const currentIndex = current ? items.indexOf(current as HTMLButtonElement) : -1
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
       e.preventDefault()
@@ -338,12 +496,15 @@ export function Titlebar({
     if (e.key === 'ArrowLeft') {
       e.preventDefault()
       e.stopPropagation()
-      const subpanel = current?.closest('.menu-subpanel')
+      const subpanel = current?.closest<HTMLElement>('.menu-subpanel')
       if (!subpanel) {
         switchTopMenu(-1)
         return
       }
-      const trigger = subpanel.parentElement?.querySelector<HTMLButtonElement>(':scope > button.menu-item')
+      const subPath = subpanel.dataset.subpanelPath
+      const trigger = subPath
+        ? document.querySelector<HTMLButtonElement>(`button[data-menu-path="${subPath}"]`)
+        : null
       if (!trigger) return
       const triggerPath = trigger.dataset.menuPath
       if (triggerPath) {
@@ -529,14 +690,78 @@ export function Titlebar({
           onMouseDown={(e) => e.stopPropagation()}
           onKeyDown={onPopupKeyDown}
         >
-          <MenuList
-            items={buildMenu(openNav, menuState)}
-            openSub={openSub}
-            setOpenSub={setOpenSub}
-            onPick={pickMenu}
-            pathPrefix={openNav}
-            rootPath={openNav}
-          />
+          {scrollArrows.up && (
+            <button
+              type="button"
+              className="menu-scroll-arrow top"
+              aria-label={t('向上滚动菜单')}
+              title={t('向上滚动菜单')}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return
+                e.preventDefault()
+                startHoldScroll(-1)
+              }}
+              onPointerUp={stopHoldScroll}
+              onPointerLeave={stopHoldScroll}
+              onPointerCancel={stopHoldScroll}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  scrollMenuBy(-1)
+                }
+              }}
+            >
+              <svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M2.5 7.5 6 4l3.5 3.5" />
+              </svg>
+            </button>
+          )}
+          <div
+            ref={popupScrollRef}
+            className="menu-popup-scroll"
+            onScroll={updateScrollArrows}
+            onWheel={() => {
+              // 滚轮滚动主菜单时收起二级菜单：否则触发项滚出可视区后子菜单浮层会钉在视口顶部盖住导航栏
+              if (openSub) setOpenSub(null)
+              updateScrollArrows()
+            }}
+          >
+            <MenuList
+              items={buildMenu(openNav, menuState)}
+              openSub={openSub}
+              setOpenSub={setOpenSub}
+              onPick={pickMenu}
+              pathPrefix={openNav}
+              rootPath={openNav}
+              onKeyDown={onPopupKeyDown}
+            />
+          </div>
+          {scrollArrows.down && (
+            <button
+              type="button"
+              className="menu-scroll-arrow bottom"
+              aria-label={t('向下滚动菜单')}
+              title={t('向下滚动菜单')}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return
+                e.preventDefault()
+                startHoldScroll(1)
+              }}
+              onPointerUp={stopHoldScroll}
+              onPointerLeave={stopHoldScroll}
+              onPointerCancel={stopHoldScroll}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  scrollMenuBy(1)
+                }
+              }}
+            >
+              <svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M2.5 4.5 6 8l3.5-3.5" />
+              </svg>
+            </button>
+          )}
         </div>
       )}
     </>

@@ -47,6 +47,7 @@ import {
 import { parseHeadings } from '../headings.ts'
 import type { SearchOpts } from '../search.ts'
 import { getSettings, subscribeSettings } from '../settings'
+import { resolveLang } from '../i18n.ts'
 import { EMOJI_SHORTCODES } from './emojiShortcodes.ts'
 
 const EMOJI_KEYS = Object.keys(EMOJI_SHORTCODES)
@@ -115,6 +116,23 @@ function sourceSetup(compartments: EditorSettingCompartments) {
   ]
 }
 
+
+/** 把拼写检查相关偏好同步到 CodeMirror 编辑区 */
+function applySpellSettings(dom: HTMLElement): void {
+  const es = getSettings().editor
+  dom.spellcheck = Boolean(es.spellCheck)
+  // 直接按设置算界面语言：`<html lang>` 要等 React effect 才更新，同步订阅回调里读它会拿到旧语言
+  const lang =
+    es.spellCheckLanguage === 'auto'
+      ? resolveLang() === 'zh'
+        ? 'zh-CN'
+        : 'en-US'
+      : es.spellCheckLanguage
+  dom.lang = lang
+  dom.setAttribute('autocorrect', es.autoCorrectSpelling ? 'on' : 'off')
+  dom.setAttribute('data-grammar-check', es.spellCheckGrammar ? 'on' : 'off')
+}
+
 export interface SourceEditorHandle {
   jumpToHeading: (index: number) => void
   /** 当前光标在 markdown 文本里的偏移 */
@@ -177,7 +195,7 @@ export function SourceEditor({
   // 拼写检查：直接改 contentDOM 的 spellcheck 属性，不用重建视图
   useEffect(() => {
     const view = viewRef.current
-    if (view) view.contentDOM.spellcheck = Boolean(spellCheck)
+    if (view) applySpellSettings(view.contentDOM)
   }, [spellCheck])
   // 序列化去抖：doc 一变只重置计时器，停下 250ms 才把整篇 toString() 出来
   // （大文档每键 O(n) 的卡顿就是这么来的）。等不了去抖的路径由 App 的 freshMarkdown() 兜底
@@ -264,7 +282,7 @@ export function SourceEditor({
       }),
     })
     viewRef.current = view
-    view.contentDOM.spellcheck = Boolean(spellCheckRef.current)
+    applySpellSettings(view.contentDOM)
     let lastSettings = {
       autoPairBrackets: getSettings().editor.autoPairBrackets,
       codeWrap: getSettings().editor.codeWrap,
@@ -272,6 +290,7 @@ export function SourceEditor({
     }
     const unsubscribeSettings = subscribeSettings(() => {
       const e = getSettings().editor
+      if (viewRef.current) applySpellSettings(viewRef.current.contentDOM)
       const effects: StateEffect<unknown>[] = []
       if (e.autoPairBrackets !== lastSettings.autoPairBrackets) {
         effects.push(compartments.autoPair.reconfigure(e.autoPairBrackets ? [closeBrackets()] : []))
@@ -331,6 +350,12 @@ export function SourceEditor({
           view.focus()
         } else if (id === 'select-all') {
           view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } })
+          view.focus()
+        } else if (id === 'delete-range') {
+          // 剪切用：删除当前选区（空选区不动，App 侧已先判空）
+          const sel = view.state.selection.main
+          if (sel.from === sel.to) return
+          view.dispatch({ changes: { from: sel.from, to: sel.to, insert: '' }, selection: { anchor: sel.from } })
           view.focus()
         } else if (
           id === 'select-word' ||

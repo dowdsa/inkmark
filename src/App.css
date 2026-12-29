@@ -2795,3 +2795,153 @@ button {
     break-before: auto;
   }
 }
+
+/* ── 自绘菜单：长菜单在窗口内滚动 / 子菜单挂 body 不裁剪 ── */
+.menu-popup {
+  max-height: calc(100vh - var(--navbar-h, 36px) - 8px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.menu-popup::-webkit-scrollbar,
+.menu-subpanel::-webkit-scrollbar { width: 6px; height: 6px; }
+.menu-popup::-webkit-scrollbar-track,
+.menu-subpanel::-webkit-scrollbar-track { background: transparent; }
+.menu-popup::-webkit-scrollbar-thumb,
+.menu-subpanel::-webkit-scrollbar-thumb {
+  background: var(--control-text-color, rgba(91, 103, 120, 0.5));
+  border-radius: 6px;
+}
+.menu-subpanel-portal {
+  position: fixed;
+  z-index: 70;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+/* ── 帮助 → Markdown 参考（速查表） ── */
+.panel-modal.panel-modal-ref {
+  width: min(900px, calc(100vw - 48px));
+  max-width: 900px;
+}
+.md-ref-panel { max-width: 100%; }
+.md-ref-lead {
+  margin: -8px 0 14px;
+  font-size: 13px;
+  line-height: 1.6;
+  opacity: 0.65;
+}
+.md-ref-panel h1 { margin-bottom: 10px !important; }
+.md-ref-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.md-ref-section {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--window-border, #e3e7ee);
+  border-radius: 10px;
+  background: var(--card-bg, #fff);
+}
+.md-ref-section h2 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text-color);
+}
+.md-ref-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.md-ref-table td {
+  padding: 6px 0;
+  vertical-align: top;
+  border-top: 1px solid var(--window-border, #e3e7ee);
+}
+.md-ref-table tr:first-child td { border-top: 0; padding-top: 0; }
+.md-ref-table tr:last-child td { padding-bottom: 0; }
+.md-ref-table td:first-child { width: 48%; padding-right: 10px; }
+.md-ref-code {
+  display: inline-block;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--item-hover-bg-color, #f0f3f8);
+  font-family: var(--code-font, var(--font-mono, ui-monospace, monospace));
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-color);
+}
+.md-ref-desc { color: var(--text-color); opacity: 0.72; }
+.md-ref-note {
+  margin: 14px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  opacity: 0.6;
+}
+@media (max-width: 720px) {
+  .md-ref-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* 菜单不显示滚动条：默认窗口 1200×960 可完整容纳最长菜单；窗口被缩小时仍可滚轮滚动 */
+.menu-popup,
+.menu-subpanel-portal {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.menu-popup::-webkit-scrollbar,
+.menu-subpanel-portal::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* ── 菜单滚动：溢出时用上下箭头滚动（不显示滚动条，模仿 Typora）── */
+.menu-popup {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.menu-popup-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 6px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.menu-popup-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.menu-scroll-arrow {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: var(--card-bg, #ffffff);
+  color: var(--control-text-color, #6b7787);
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.menu-scroll-arrow.top { border-bottom: 1px solid var(--window-border, #e3e7ee); }
+.menu-scroll-arrow.bottom { border-top: 1px solid var(--window-border, #e3e7ee); }
+.menu-scroll-arrow:hover { background: var(--item-hover-bg-color, #f0f3f8); color: var(--text-color); }
+.menu-scroll-arrow svg { display: block; }

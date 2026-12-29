@@ -77,11 +77,11 @@
   --code-punctuation: #9aa3af;
   --code-invalid: #f87171;
   --mermaid-error-color: #c00;
-  --alert-note-color: #0969da;
-  --alert-tip-color: #1f883d;
-  --alert-important-color: #8250df;
-  --alert-warning-color: #9a6700;
-  --alert-caution-color: #cf222e;
+  --alert-note-color: #58a6ff;
+  --alert-tip-color: #3fb950;
+  --alert-important-color: #a371f7;
+  --alert-warning-color: #d29922;
+  --alert-caution-color: #f85149;
 }
 
 /* ── 内容层微调 ── */

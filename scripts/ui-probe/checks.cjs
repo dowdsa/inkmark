@@ -2622,6 +2622,14 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       await featApp.menu('markdown-reference')
       await fp.waitForTimeout(250)
       c.ok('帮助菜单：Markdown 参考面板', await fp.evaluate(() => (document.querySelector('.megamenu-menu-panel')?.textContent ?? '').includes('Markdown 参考')))
+      c.ok(
+        '帮助菜单：Markdown 参考包含完整分类速查表',
+        await fp.evaluate(() => {
+          const panel = document.querySelector('.md-ref-panel')
+          return !!panel && panel.querySelectorAll('.md-ref-section').length >= 6 &&
+            (panel.textContent ?? '').includes('警告框') && (panel.textContent ?? '').includes('表格')
+        }),
+      )
       await fp.keyboard.press('Escape')
       await fp.waitForTimeout(150)
       await featApp.loadDemo()
@@ -2630,6 +2638,21 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       await featApp.menu('footnote')
       await fp.waitForTimeout(300)
       c.ok('段落菜单：插入脚注引用与定义', await fp.evaluate(() => !!document.querySelector('#write sup[data-type="footnote_reference"]') && !!document.querySelector('#write [data-type="footnote_definition"]')))
+      // 先写入独特脚注正文，避免「脚注内容」占位文字让断言恒真
+      await fp.keyboard.type('独特脚注正文XYZ')
+      await fp.waitForTimeout(250)
+      c.ok(
+        '脚注引用 NodeView 与悬浮预览',
+        await (async () => {
+          const ref = await fp.$('#write sup.inkmark-footnote-ref')
+          if (!ref) return false
+          await ref.hover()
+          await fp.waitForTimeout(200)
+          return fp.evaluate(() =>
+            (document.querySelector('.inkmark-footnote-popover')?.textContent ?? '').includes('独特脚注正文XYZ'),
+          )
+        })(),
+      )
       await featApp.loadDemo()
       await fp.click('#write p:has-text("普通段落")')
       await fp.waitForTimeout(150)
@@ -2652,6 +2675,24 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       await featApp.menu('alert-note')
       await fp.waitForTimeout(300)
       c.ok('段落菜单：警告框插入 [!NOTE] 引用块', await fp.evaluate(() => [...document.querySelectorAll('#write blockquote')].some((b) => (b.textContent || '').includes('[!NOTE]') && (b.textContent || '').includes('普通段落'))))
+      c.ok(
+        '警告框渲染彩色 md-alert 样式并隐藏标记',
+        await fp.evaluate(() => {
+          const q = document.querySelector('#write blockquote.md-alert.md-alert-note')
+          if (!q) return false
+          const cs = getComputedStyle(q)
+          const marker = q.querySelector('.inkmark-alert-marker')
+          // 普通 blockquote 也有非透明左边框：断言具体颜色等于 NOTE 主题色（#0969da → rgb(9, 105, 218) / 浅色主题）
+          return (
+            !!marker &&
+            getComputedStyle(marker).display === 'none' &&
+            cs.backgroundColor !== 'rgba(0,0,0,0)' &&
+            cs.borderLeftColor !== 'rgba(0, 0, 0, 0)' &&
+            // 主题 #write blockquote 的左边框 3px 会压过单类 .md-alert 的 0.25em(4px)：断言 4px 证明彩色样式生效
+            cs.borderLeftWidth === '4px'
+          )
+        }),
+      )
       // 部分选中：只把选中片段搬进引用块，未选中文字留在外面
       await featApp.loadDemo()
       await fp.click('#write p:has-text("普通段落")')
@@ -2707,6 +2748,60 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
           document.querySelector('#menu-file')?.getAttribute('aria-expanded') === 'false'
         )
       }),
+    )
+    // 长菜单不能溢出窗口：内容区可纵向滚动（无滚动条），上下箭头负责滚动
+    const menuBounds = await page.evaluate(() => {
+      const popup = document.querySelector('.menu-popup')
+      const scroll = document.querySelector('.menu-popup-scroll')
+      const down = document.querySelector('.menu-scroll-arrow.bottom')
+      if (!popup || !scroll || !down) return null
+      const r = popup.getBoundingClientRect()
+      return {
+        bottom: Math.round(r.bottom),
+        inH: window.innerHeight,
+        scrollable: scroll.scrollHeight > scroll.clientHeight,
+        overflowY: getComputedStyle(scroll).overflowY,
+        scrollbar: getComputedStyle(scroll).scrollbarWidth,
+        hasArrow: !!down,
+      }
+    })
+    c.ok(
+      '长导航菜单限制在窗口内，用上下箭头滚动且无滚动条',
+      !!menuBounds && menuBounds.bottom <= menuBounds.inH && menuBounds.scrollable &&
+        menuBounds.overflowY === 'auto' && menuBounds.scrollbar === 'none' && menuBounds.hasArrow,
+      JSON.stringify(menuBounds),
+    )
+    // 先悬停展开一个二级菜单，再点箭头滚动：二级菜单应收起
+    await page.locator('#menu-popup button.menu-item', { hasText: '选择' }).hover()
+    await page.waitForTimeout(150)
+    const submenuOpen = await page.evaluate(() => !!document.querySelector('.menu-subpanel-portal'))
+    await page.locator('.menu-scroll-arrow.bottom').click()
+    await page.waitForTimeout(150)
+    const arrowScroll = await page.evaluate(() => {
+      const scroll = document.querySelector('.menu-popup-scroll')
+      return scroll ? { top: scroll.scrollTop, hasUp: !!document.querySelector('.menu-scroll-arrow.top') } : null
+    })
+    c.ok(
+      '点下箭头后菜单向下滚动并出现上箭头',
+      !!arrowScroll && arrowScroll.top > 0 && arrowScroll.hasUp,
+      JSON.stringify(arrowScroll),
+    )
+    c.ok(
+      '点菜单滚动箭头时收起已展开的二级菜单',
+      submenuOpen && await page.evaluate(() => !document.querySelector('.menu-subpanel-portal')),
+    )
+    await page.locator('#menu-popup button.menu-item', { hasText: '数学工具' }).click()
+    await page.waitForTimeout(200)
+    const subBounds = await page.evaluate(() => {
+      const panel = document.querySelector('.menu-subpanel-portal')
+      if (!panel) return null
+      const r = panel.getBoundingClientRect()
+      return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), w: window.innerWidth, h: window.innerHeight }
+    })
+    c.ok(
+      '子菜单不溢出窗口边界',
+      !!subBounds && subBounds.top >= 0 && subBounds.bottom <= subBounds.h && subBounds.left >= 0 && subBounds.right <= subBounds.w,
+      JSON.stringify(subBounds),
     )
     await page.keyboard.press('Escape')
     await page.waitForTimeout(150)

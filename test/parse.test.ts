@@ -13,7 +13,7 @@ import assert from 'node:assert/strict'
 import { remark } from 'remark'
 import remarkStringify from 'remark-stringify'
 import type { Processor } from 'unified'
-import { syntaxRemarkPlugins, type SyntaxSwitches } from '../src/editor/syntaxRemark.ts'
+import { preprocessUnicodePunctuation, syntaxRemarkPlugins, type SyntaxSwitches } from '../src/editor/syntaxRemark.ts'
 
 const sw = (patch: Partial<SyntaxSwitches> = {}): SyntaxSwitches => ({
   highlight: false,
@@ -234,4 +234,28 @@ test('写入文件的 Markdown 风格：标题 setext / 无序列表符号 *', (
   // 默认 atx + '-'
   const [def] = roundTrip(sw(), '# Title\n\n- a\n')
   assert.ok(def.startsWith('# Title'), def)
+})
+
+
+test('Unicode 标点解析预处理：》块引用与弯引号标题', () => {
+  assert.equal(preprocessUnicodePunctuation('》 引用内容\n'), '> 引用内容\n')
+  assert.equal(preprocessUnicodePunctuation('  》引用内容'), '  > 引用内容')
+  assert.equal(
+    preprocessUnicodePunctuation('[链接](https://example.com ’标题’)'),
+    "[链接](https://example.com '标题')",
+  )
+  assert.equal(preprocessUnicodePunctuation('[链接](https://example.com “标题”)'), "[链接](https://example.com '标题')")
+  assert.equal(preprocessUnicodePunctuation('普通文字 ’未闭合'), '普通文字 ’未闭合')
+  // 标题内含撇号时不能用单引号定界（CommonMark 解析失败会丢链接），改用双引号
+  assert.equal(
+    preprocessUnicodePunctuation('[a](https://example.com “don\'t”)'),
+    '[a](https://example.com "don\'t")',
+  )
+  // 代码块、缩进代码块、行内代码里的符号原样保留，不能改写用户代码
+  const fenced = "```\n》代码里的引用符号\n[a](x “t”)\n```\n"
+  assert.equal(preprocessUnicodePunctuation(fenced), fenced)
+  const indented = '    》缩进代码块\n'
+  assert.equal(preprocessUnicodePunctuation(indented), indented)
+  assert.equal(preprocessUnicodePunctuation('`[a](x “t”)`'), '`[a](x “t”)`')
+  assert.equal(preprocessUnicodePunctuation('`》代码`\n》引用'), '`》代码`\n> 引用')
 })

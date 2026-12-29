@@ -198,25 +198,89 @@ export const metaBlockSchema = $nodeSchema('meta_block', () => ({
   },
 }))
 
-export const metaBlockView = $view(metaBlockSchema.node, () => (initialNode: PMNode) => {
-  let node = initialNode
-  const dom = document.createElement('pre')
-  dom.className = 'md-meta-block'
-  const sync = () => {
-    dom.dataset.value = String(node.attrs.value ?? '')
-    dom.textContent = dom.dataset.value
-  }
-  sync()
-  return {
-    dom,
-    update(next: PMNode) {
-      if (next.type.name !== node.type.name) return false
-      if (next.attrs.value !== node.attrs.value) {
-        node = next
-        sync()
+export const metaBlockView = $view(metaBlockSchema.node, () => {
+  return (initialNode: PMNode, view: EditorView, getPos: () => number | undefined) => {
+    let node = initialNode
+    const dom = document.createElement('pre')
+    dom.className = 'md-meta-block'
+    let editor: HTMLTextAreaElement | null = null
+    const sync = () => {
+      if (!editor) {
+        dom.dataset.value = String(node.attrs.value ?? '')
+        dom.textContent = dom.dataset.value
       }
-      return true
-    },
+    }
+    const closeEditor = (commit: boolean) => {
+      if (!editor) return
+      const ta = editor
+      const nextValue = ta.value
+      editor = null
+      ta.remove()
+      dom.classList.remove('meta-editing')
+      const pos = getPos()
+      if (commit && typeof pos === 'number' && nextValue !== String(node.attrs.value ?? '')) {
+        view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, value: nextValue }))
+        return
+      }
+      sync()
+    }
+    const openEditor = () => {
+      if (editor || !view.editable) return
+      const pos = getPos()
+      if (typeof pos !== 'number') return
+      dom.textContent = ''
+      dom.classList.add('meta-editing')
+      const ta = document.createElement('textarea')
+      ta.className = 'md-meta-editor'
+      ta.value = String(node.attrs.value ?? '')
+      ta.spellcheck = false
+      ta.addEventListener('keydown', (e) => {
+        if (e.isComposing || e.keyCode === 229) return
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          closeEditor(false)
+          view.focus()
+        } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+          e.preventDefault()
+          closeEditor(true)
+          view.focus()
+        }
+      })
+      ta.addEventListener('blur', () => closeEditor(true))
+      editor = ta
+      dom.appendChild(ta)
+      ta.focus()
+    }
+    sync()
+    dom.title = t('双击编辑 YAML Front Matter（Ctrl+Enter 确认）')
+    const onDblClick = (e: MouseEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      openEditor()
+    }
+    dom.addEventListener('dblclick', onDblClick)
+    return {
+      dom,
+      update(next: PMNode) {
+        if (next.type.name !== node.type.name) return false
+        if (next.attrs.value !== node.attrs.value) {
+          node = next
+          sync()
+        }
+        return true
+      },
+      stopEvent(event: Event) {
+        return Boolean(editor && (event.target === editor || event.type === 'dblclick'))
+      },
+      ignoreMutation() {
+        return Boolean(editor)
+      },
+      destroy() {
+        dom.removeEventListener('dblclick', onDblClick)
+        closeEditor(false)
+      },
+    }
   }
 })
 
@@ -257,12 +321,14 @@ function katexView(displayMode: boolean, editContext?: { view: EditorView; getPo
       dom.classList.add('math-error')
       dom.title = t('公式渲染失败：{message}', { message: String(err).slice(0, 120) })
     }
+    const onRefresh = () => render()
+    window.addEventListener('inkmark:refresh-math', onRefresh)
     const render = () => {
       const value = String(node.attrs.value ?? '')
       dom.dataset.value = value
       dom.classList.remove('math-error')
       dom.removeAttribute('title')
-      if (!displayMode && !editor) dom.title = t('双击编辑公式')
+      if (!editor) dom.title = t('双击编辑公式')
       dom.textContent = value
       void loadKatex()
         .then((katex) => {
@@ -299,7 +365,7 @@ function katexView(displayMode: boolean, editContext?: { view: EditorView; getPo
       render()
     }
     const openEditor = () => {
-      if (displayMode || !editContext || editor || !editContext.view.editable) return
+      if (!editContext || editor || !editContext.view.editable) return
       const pos = editContext.getPos()
       if (typeof pos !== 'number') return
       dom.textContent = ''
@@ -332,15 +398,13 @@ function katexView(displayMode: boolean, editContext?: { view: EditorView; getPo
       input.focus()
       input.select()
     }
-    if (!displayMode) {
-      dom.title = t('双击编辑公式')
-      dom.addEventListener('dblclick', (e) => {
-        e.preventDefault()
-        e.stopPropagation()
-        openEditor()
-      })
-      inlineMathEditors.set(dom, openEditor)
-    }
+    dom.title = t('双击编辑公式')
+    dom.addEventListener('dblclick', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      openEditor()
+    })
+    inlineMathEditors.set(dom, openEditor)
     render()
     return {
       dom,
@@ -360,6 +424,7 @@ function katexView(displayMode: boolean, editContext?: { view: EditorView; getPo
       },
       destroy() {
         disposed = true
+        window.removeEventListener('inkmark:refresh-math', onRefresh)
         if (editor) {
           editor = null
         }
@@ -374,7 +439,11 @@ export const mathInlineView = $view(
   () => (initialNode: PMNode, view: EditorView, getPos: () => number | undefined) =>
     katexView(false, { view, getPos })(initialNode),
 )
-export const mathBlockView = $view(mathBlockSchema.node, () => katexView(true))
+export const mathBlockView = $view(
+  mathBlockSchema.node,
+  () => (initialNode: PMNode, view: EditorView, getPos: () => number | undefined) =>
+    katexView(true, { view, getPos })(initialNode),
+)
 
 /* ── mermaid 图表 ───────────────────────────────────────────────────────────
    ```mermaid 代码块下方渲染一张图（widget 装饰器）。代码块本体不动（还是 CodeMirror），

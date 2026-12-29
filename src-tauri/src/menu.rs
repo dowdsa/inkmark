@@ -31,12 +31,20 @@ pub struct MenuState {
     views: Vec<(String, CheckMenuItem<Wry>)>,
     /// 最近使用的文件：内容动态重建
     recent: Submenu<Wry>,
+    /// 最近使用的目录：内容动态重建
+    recent_folders: Submenu<Wry>,
     /// 最近一次成功重建的最近文件路径（去重后）；相同则跳过重建
     recent_files: Option<Vec<String>>,
+    recent_folder_paths: Option<Vec<String>>,
     /// 依赖当前文档路径是否存在的菜单项（打开文件位置 / 在侧边栏中显示）
     file_path_items: Vec<MenuItem<Wry>>,
     /// 依赖 Markdown 语法开关的格式项（高亮/上标/下标）
     format_marks: Vec<(String, MenuItem<Wry>)>,
+    /// 新补的状态型勾选项（智能标点/换行符/空格与换行/拼写检查/Unicode 标点）：
+    /// 菜单项 id → 勾选态由 MenuSync 决定（之前是普通 MenuItem，原生菜单看不到勾选）
+    toggles: Vec<(String, CheckMenuItem<Wry>)>,
+    /// 只在所见即所得下可用的图像/拼写/编辑命令（源码/分栏模式下禁用）
+    edit_only_items: Vec<MenuItem<Wry>>,
     /// 当前菜单语言（zh / en），空最近文件占位文案用
     lang: String,
     /// 最近一次 update_menu 推来的状态；切换语言重建菜单后重放，避免勾选/禁用/最近文件回退
@@ -105,7 +113,23 @@ mod id {
     pub const REOPEN_UTF8_BOM: &str = "reopen-utf8-bom";
     pub const REOPEN_GB18030: &str = "reopen-gb18030";
     pub const PROPERTIES: &str = "properties";
+    pub const DELETE_CURRENT: &str = "delete-current";
+    pub const CLEAR_RECENT: &str = "clear-recent";
     pub const COPY_PLAIN: &str = "copy-plain";
+    pub const COPY_SIMPLE: &str = "copy-simple";
+    pub const COPY_MARKDOWN: &str = "copy-markdown";
+    pub const MATH_REFRESH: &str = "math-refresh";
+    pub const MATH_COPY_TEX: &str = "math-copy-tex";
+    pub const LINE_LF: &str = "line-ending-lf";
+    pub const LINE_CRLF: &str = "line-ending-crlf";
+    pub const SMART_QUOTES: &str = "smart-quotes";
+    pub const SMART_DASHES: &str = "smart-dashes";
+    pub const INDENT_FIRST_LINE: &str = "indent-first-line";
+    pub const PRESERVE_SINGLE: &str = "preserve-single-linebreak";
+    pub const PANDOC_HELP: &str = "pandoc-help";
+    pub const THEMES_HELP: &str = "themes-help";
+    pub const IMAGES_HELP: &str = "images-help";
+    pub const RECOVERY_HELP: &str = "recovery-help";
     pub const COPY_HTML: &str = "copy-html";
     pub const PASTE_PLAIN: &str = "paste-plain";
     pub const QUICK_START: &str = "quick-start";
@@ -117,6 +141,38 @@ mod id {
     pub const CHANGELOG: &str = "changelog";
     pub const FEEDBACK: &str = "feedback";
     pub const DEVTOOLS: &str = "devtools";
+    pub const NEW_WINDOW: &str = "new-window";
+    pub const CLEAR_RECENT_FOLDERS: &str = "clear-recent-folders";
+    pub const RECENT_DIR_PREFIX: &str = "recent-dir:";
+    pub const SHOW_LINE_BREAKS: &str = "show-line-breaks";
+    pub const UNICODE_PUNCTUATION: &str = "unicode-punctuation";
+    pub const SMART_PUNCTUATION_INPUT: &str = "smart-punctuation-input";
+    pub const SMART_PUNCTUATION_RENDER: &str = "smart-punctuation-render";
+    pub const SPELLCHECK_NOW: &str = "spellcheck-now";
+    pub const SPELLCHECK_GRAMMAR: &str = "spellcheck-grammar";
+    pub const SPELLCHECK_AUTOCORRECT: &str = "spellcheck-autocorrect";
+    pub const SPELLCHECK_LANG_AUTO: &str = "spellcheck-lang-auto";
+    pub const SPELLCHECK_LANG_EN: &str = "spellcheck-lang-en";
+    pub const SPELLCHECK_LANG_ZH: &str = "spellcheck-lang-zh";
+    pub const MATH_COPY_MATHML: &str = "math-copy-mathml";
+    pub const IMAGE_UPLOAD: &str = "image-upload";
+    pub const IMAGE_SETTINGS: &str = "image-settings";
+    pub const IMAGE_COPY_ALL: &str = "image-copy-all";
+    pub const IMAGE_MOVE_ALL: &str = "image-move-all";
+    pub const IMAGE_COPY_CURRENT: &str = "image-copy-current";
+    pub const IMAGE_MOVE_CURRENT: &str = "image-move-current";
+    pub const IMAGE_SET_ROOT: &str = "image-set-root";
+    pub const IMAGE_OPEN_LOCATION: &str = "image-open-location";
+    pub const IMAGE_DELETE: &str = "image-delete";
+    pub const IMAGE_DELETE_FILE: &str = "image-delete-file";
+    pub const IMAGE_RELOAD: &str = "image-reload";
+    pub const MATH_BLOCK: &str = "math-block";
+    pub const FRONT_MATTER: &str = "front-matter";
+    pub const DELETE_BLOCK: &str = "delete-block";
+    pub const CODE_AUTO_INDENT: &str = "code-auto-indent";
+    pub const LINK_OPEN: &str = "link-open";
+    pub const LINK_COPY: &str = "link-copy";
+    pub const EMOJI_SYMBOLS: &str = "emoji-symbols";
     pub const OPEN_FILE_LOCATION: &str = "open-file-location";
     pub const REVEAL_IN_SIDEBAR: &str = "reveal-in-sidebar";
     pub const IMPORT_RST: &str = "import-rst";
@@ -315,6 +371,7 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
     )?;
     let i_move_to = item(MOVE_TO, l("移动到…", "Move To…"), None)?;
     let i_properties = item(PROPERTIES, l("属性…", "Properties…"), None)?;
+    let i_delete = item(DELETE_CURRENT, l("删除…", "Delete…"), None)?;
     let reopen_encoding = Submenu::with_items(
         app,
         l("选择编码重新打开", "Reopen with Encoding"),
@@ -326,12 +383,27 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             &item(REOPEN_GB18030, "GB18030", None)?,
         ],
     )?;
+    let recent_folders = Submenu::with_items(
+        app,
+        l("最近使用的目录", "Recent Locations"),
+        true,
+        &[&item(
+            id::CLEAR_RECENT_FOLDERS,
+            l("清除最近使用的目录", "Clear Recent Locations"),
+            None,
+        )?],
+    )?;
     let file = Submenu::with_items(
         app,
         l("文件(&F)", "File(&F)"),
         true,
         &[
             &item(NEW, l("新建", "New"), Some("CmdOrCtrl+N"))?,
+            &item(
+                NEW_WINDOW,
+                l("新建窗口", "New Window"),
+                Some("CmdOrCtrl+Shift+N"),
+            )?,
             &item(OPEN, l("打开…", "Open…"), Some("CmdOrCtrl+O"))?,
             &item(
                 OPEN_FOLDER,
@@ -347,6 +419,7 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             &import,
             &sep()?,
             &recent,
+            &recent_folders,
             &sep()?,
             &item(SAVE, l("保存", "Save"), Some("CmdOrCtrl+S"))?,
             &item(SAVE_AS, l("另存为…", "Save As…"), Some("CmdOrCtrl+Shift+S"))?,
@@ -356,6 +429,8 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             &i_open_location,
             &i_reveal_sidebar,
             &i_properties,
+            &i_delete,
+            &item(CLEAR_RECENT, l("清除最近文件", "Clear Recent Files"), None)?,
             &sep()?,
             &export,
             &i_print,
@@ -403,6 +478,103 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             )?,
         ],
     )?;
+    let math_menu = Submenu::with_items(
+        app,
+        l("数学工具", "Math Tools"),
+        true,
+        &[
+            &item(
+                MATH_REFRESH,
+                l("刷新所有数学公式", "Refresh All Math Expressions"),
+                None,
+            )?,
+            &item(MATH_COPY_TEX, l("复制公式 TeX", "Copy as TeX"), None)?,
+            &item(MATH_COPY_MATHML, l("复制为 MathML", "Copy as MathML"), None)?,
+        ],
+    )?;
+    let t_smart_input = check(SMART_PUNCTUATION_INPUT, l("输入时转换", "Convert on Input"), false, None)?;
+    let t_smart_render = check(SMART_PUNCTUATION_RENDER, l("渲染时转换", "Convert on Rendering"), false, None)?;
+    let t_smart_quotes = check(SMART_QUOTES, l("智能引号", "Smart Quotes"), true, None)?;
+    let t_smart_dashes = check(SMART_DASHES, l("智能破折号", "Smart Dashes"), true, None)?;
+    let t_unicode_punct = check(
+        UNICODE_PUNCTUATION,
+        l("解析 Markdown 时允许并转化 Unicode 标点", "Remap Unicode Punctuation on Parse"),
+        false,
+        None,
+    )?;
+    let smart_menu = Submenu::with_items(
+        app,
+        l("智能标点", "Smart Punctuation"),
+        true,
+        &[
+            &t_smart_input,
+            &t_smart_render,
+            &sep()?,
+            &t_smart_quotes,
+            &t_smart_dashes,
+            &sep()?,
+            &t_unicode_punct,
+        ],
+    )?;
+    let t_line_lf = check(LINE_LF, l("Unix 换行符 (LF)", "Unix Line Endings (LF)"), true, None)?;
+    let t_line_crlf = check(
+        LINE_CRLF,
+        l("Windows 换行符 (CRLF)", "Windows Line Endings (CRLF)"),
+        false,
+        None,
+    )?;
+    let eol_menu = Submenu::with_items(app, l("换行符", "Line Endings"), true, &[&t_line_lf, &t_line_crlf])?;
+    let t_indent = check(INDENT_FIRST_LINE, l("首行缩进", "Indent First Line"), false, None)?;
+    let t_preserve = check(
+        PRESERVE_SINGLE,
+        l("保留单换行符", "Preserve Single Line Break"),
+        true,
+        None,
+    )?;
+    let t_show_br = check(SHOW_LINE_BREAKS, l("显示 <br/>", "Visible <br/>"), false, None)?;
+    let space_menu = Submenu::with_items(
+        app,
+        l("空格与换行", "Whitespace and Line Breaks"),
+        true,
+        &[&t_indent, &t_preserve, &t_show_br],
+    )?;
+    let i_spell_now = item(SPELLCHECK_NOW, l("立即检查文稿", "Check Document Now"), None)?;
+    let t_spell_toggle = check(
+        SPELLCHECK_TOGGLE,
+        l("键入时检查拼写", "Check Spelling While Typing"),
+        false,
+        None,
+    )?;
+    let t_spell_grammar = check(
+        SPELLCHECK_GRAMMAR,
+        l("检查拼写和语法", "Check Grammar With Spelling"),
+        false,
+        None,
+    )?;
+    let t_spell_autocorrect = check(
+        SPELLCHECK_AUTOCORRECT,
+        l("自动纠正拼写", "Correct Spelling Automatically"),
+        false,
+        None,
+    )?;
+    let t_spell_auto = check(SPELLCHECK_LANG_AUTO, l("自动检测语言", "Auto Detect Language"), true, None)?;
+    let t_spell_en = check(SPELLCHECK_LANG_EN, l("English (US)", "English (US)"), false, None)?;
+    let t_spell_zh = check(SPELLCHECK_LANG_ZH, l("简体中文", "Simplified Chinese"), false, None)?;
+    let spell_menu = Submenu::with_items(
+        app,
+        l("拼写检查", "Spell Check"),
+        true,
+        &[
+            &i_spell_now,
+            &t_spell_toggle,
+            &t_spell_grammar,
+            &t_spell_autocorrect,
+            &sep()?,
+            &t_spell_auto,
+            &t_spell_en,
+            &t_spell_zh,
+        ],
+    )?;
     let edit = Submenu::with_items(
         app,
         l("编辑(&E)", "Edit(&E)"),
@@ -414,6 +586,16 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             &select_menu,
             &delete_menu,
             &sep()?,
+            &item(
+                COPY_MARKDOWN,
+                l("复制为 Markdown", "Copy as Markdown"),
+                Some("CmdOrCtrl+Shift+C"),
+            )?,
+            &item(
+                COPY_SIMPLE,
+                l("复制内容并简化格式", "Copy without Theme Styling"),
+                None,
+            )?,
             &item(COPY_PLAIN, l("复制为纯文本", "Copy as Plain Text"), None)?,
             &item(COPY_HTML, l("复制为 HTML 代码", "Copy as HTML Code"), None)?,
             &item(
@@ -421,6 +603,12 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
                 l("粘贴为纯文本", "Paste as Plain Text"),
                 Some("CmdOrCtrl+Shift+V"),
             )?,
+            &item(EMOJI_SYMBOLS, l("表情与符号", "Emoji and Symbols"), None)?,
+            &sep()?,
+            &math_menu,
+            &smart_menu,
+            &eol_menu,
+            &space_menu,
             &sep()?,
             &item(FIND, l("查找…", "Find…"), Some("CmdOrCtrl+F"))?,
             &item(FIND_NEXT, l("查找下一个", "Find Next"), Some("F3"))?,
@@ -436,7 +624,7 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             )?,
             &item(REPLACE_NEXT, l("替换下一个", "Replace Next"), None)?,
             &sep()?,
-            &item(SPELLCHECK_TOGGLE, l("拼写检查", "Spell Check"), None)?,
+            &spell_menu,
         ],
     )?;
 
@@ -483,7 +671,8 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         true,
         &[
             &item(CODE_COPY, l("复制代码块内容", "Copy Code Content"), None)?,
-            &item(CODE_DELETE, l("删除代码块", "Delete Code Block"), None)?,
+            &item(CODE_AUTO_INDENT, l("自动缩进代码", "Auto Indent Code"), None)?,
+        &item(CODE_DELETE, l("删除代码块", "Delete Code Block"), None)?,
         ],
     )?;
     let task_status = Submenu::with_items(
@@ -542,6 +731,11 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         Box::new(sep()?),
         Box::new(table_menu),
         Box::new(item(
+            MATH_BLOCK,
+            l("公式块", "Math Block"),
+            None,
+        )?),
+        Box::new(item(
             CODE_BLOCK,
             l("代码块", "Code Block"),
             Some("CmdOrCtrl+Shift+K"),
@@ -574,6 +768,8 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         Box::new(item(LINK_REFERENCE, l("链接引用", "Link Reference"), None)?),
         Box::new(item(FOOTNOTE, l("脚注", "Footnotes"), None)?),
         Box::new(item(TOC, l("内容目录", "Table of Contents"), None)?),
+        Box::new(item(FRONT_MATTER, l("YAML Front Matter", "YAML Front Matter"), None)?),
+        Box::new(item(DELETE_BLOCK, l("删除块", "Delete Block"), None)?),
         Box::new(alert_menu),
         Box::new(sep()?),
         Box::new(item(
@@ -598,6 +794,47 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
     let i_highlight = item(HIGHLIGHT, l("高亮", "Highlight"), None)?;
     let i_superscript = item(SUPERSCRIPT, l("上标", "Superscript"), None)?;
     let i_subscript = item(SUBSCRIPT, l("下标", "Subscript"), None)?;
+    let link_actions = Submenu::with_items(
+        app,
+        l("链接操作", "Hyperlink Actions"),
+        true,
+        &[
+            &item(LINK_OPEN, l("打开链接", "Open Link"), None)?,
+            &item(LINK_COPY, l("复制链接地址", "Copy Link Address"), None)?,
+        ],
+    )?;
+    let i_image = item(IMAGE, l("插入本地图片…", "Insert Local Images…"), Some("CmdOrCtrl+Shift+I"))?;
+    let i_image_upload = item(IMAGE_UPLOAD, l("上传本地图片", "Upload Local Images"), None)?;
+    let i_image_copy_current = item(IMAGE_COPY_CURRENT, l("复制图片到文件夹", "Copy Image to Folder"), None)?;
+    let i_image_copy_all = item(IMAGE_COPY_ALL, l("复制所有图片到…", "Copy All Images to…"), None)?;
+    let i_image_move_current = item(IMAGE_MOVE_CURRENT, l("移动图片到…", "Rename or Move Image to…"), None)?;
+    let i_image_move_all = item(IMAGE_MOVE_ALL, l("移动所有图片到…", "Move All Images to…"), None)?;
+    let i_image_set_root = item(IMAGE_SET_ROOT, l("设置图片根目录…", "Use Image Root Path…"), None)?;
+    let i_image_open_loc = item(IMAGE_OPEN_LOCATION, l("打开图片位置", "Open Image Location"), None)?;
+    let i_image_delete = item(IMAGE_DELETE, l("删除图片", "Delete Image"), None)?;
+    let i_image_delete_file = item(IMAGE_DELETE_FILE, l("删除图片文件", "Delete Image File"), None)?;
+    let i_image_reload = item(IMAGE_RELOAD, l("重新加载所有图片", "Reload All Images"), None)?;
+    let i_image_settings = item(IMAGE_SETTINGS, l("全局图像设置…", "Global Image Settings…"), None)?;
+    let image_menu = Submenu::with_items(
+        app,
+        l("图像", "Image"),
+        true,
+        &[
+            &i_image,
+            &i_image_upload,
+            &i_image_settings,
+            &sep()?,
+            &i_image_copy_current,
+            &i_image_copy_all,
+            &i_image_move_current,
+            &i_image_move_all,
+            &i_image_set_root,
+            &i_image_open_loc,
+            &i_image_delete,
+            &i_image_delete_file,
+            &i_image_reload,
+        ],
+    )?;
     let format = Submenu::with_items(
         app,
         l("格式(&O)", "Format(&O)"),
@@ -624,7 +861,8 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             &item(COMMENT, l("注释", "Comment"), None)?,
             &sep()?,
             &item(LINK, l("链接…", "Link…"), Some("CmdOrCtrl+K"))?,
-            &item(IMAGE, l("图片…", "Image…"), Some("CmdOrCtrl+Shift+I"))?,
+            &link_actions,
+            &image_menu,
             &sep()?,
             &item(
                 CLEAR_FORMAT,
@@ -667,6 +905,24 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         false,
         Some("F9"),
     )?;
+    let v_statusbar = check(
+        TOGGLE_STATUSBAR,
+        l("显示状态栏", "Show Status Bar"),
+        true,
+        None,
+    )?;
+    let v_fullscreen = check(
+        TOGGLE_FULLSCREEN,
+        l("切换全屏", "Toggle Fullscreen"),
+        false,
+        Some("F11"),
+    )?;
+    let v_always_on_top = check(
+        TOGGLE_ALWAYS_ON_TOP,
+        l("保持窗口在最前端", "Always on Top"),
+        false,
+        None,
+    )?;
     let view = Submenu::with_items(
         app,
         l("视图(&V)", "View(&V)"),
@@ -705,18 +961,10 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
                 Some("CmdOrCtrl+Shift+0"),
             )?,
             &sep()?,
-            &item(TOGGLE_STATUSBAR, l("显示状态栏", "Show Status Bar"), None)?,
+            &v_statusbar,
             &item(WORD_COUNT, l("字数统计窗口", "Word Count"), None)?,
-            &item(
-                TOGGLE_FULLSCREEN,
-                l("切换全屏", "Toggle Fullscreen"),
-                Some("F11"),
-            )?,
-            &item(
-                TOGGLE_ALWAYS_ON_TOP,
-                l("保持窗口在最前端", "Always on Top"),
-                None,
-            )?,
+            &v_fullscreen,
+            &v_always_on_top,
             &item(
                 NEXT_TAB,
                 l("应用内窗口切换", "Switch Between Opened Documents"),
@@ -781,6 +1029,18 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
                 l("Markdown 参考", "Markdown Reference"),
                 None,
             )?,
+            &item(
+                PANDOC_HELP,
+                l("安装与使用 Pandoc", "Install and Use Pandoc"),
+                None,
+            )?,
+            &item(THEMES_HELP, l("自定义主题", "Custom Themes"), None)?,
+            &item(IMAGES_HELP, l("使用图片", "Use Images"), None)?,
+            &item(
+                RECOVERY_HELP,
+                l("数据恢复与版本控制", "Data Recovery and Version Control"),
+                None,
+            )?,
             &sep()?,
             &item(SHORTCUTS, l("快捷键", "Keyboard Shortcuts"), None)?,
             &sep()?,
@@ -818,12 +1078,50 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             i_print,
         ],
         export_history_items: vec![i_export_previous, i_export_overwrite],
-        file_path_items: vec![i_move_to, i_open_location, i_reveal_sidebar, i_properties],
+        file_path_items: vec![
+            i_move_to,
+            i_open_location,
+            i_reveal_sidebar,
+            i_properties,
+            i_delete,
+        ],
         format_marks: vec![
             (INLINE_MATH.to_string(), i_inline_math),
             (HIGHLIGHT.to_string(), i_highlight),
             (SUPERSCRIPT.to_string(), i_superscript),
             (SUBSCRIPT.to_string(), i_subscript),
+        ],
+        toggles: vec![
+            (SMART_PUNCTUATION_INPUT.to_string(), t_smart_input),
+            (SMART_PUNCTUATION_RENDER.to_string(), t_smart_render),
+            (SMART_QUOTES.to_string(), t_smart_quotes),
+            (SMART_DASHES.to_string(), t_smart_dashes),
+            (UNICODE_PUNCTUATION.to_string(), t_unicode_punct),
+            (LINE_LF.to_string(), t_line_lf),
+            (LINE_CRLF.to_string(), t_line_crlf),
+            (INDENT_FIRST_LINE.to_string(), t_indent),
+            (PRESERVE_SINGLE.to_string(), t_preserve),
+            (SHOW_LINE_BREAKS.to_string(), t_show_br),
+            (SPELLCHECK_TOGGLE.to_string(), t_spell_toggle),
+            (SPELLCHECK_GRAMMAR.to_string(), t_spell_grammar),
+            (SPELLCHECK_AUTOCORRECT.to_string(), t_spell_autocorrect),
+            (SPELLCHECK_LANG_AUTO.to_string(), t_spell_auto),
+            (SPELLCHECK_LANG_EN.to_string(), t_spell_en),
+            (SPELLCHECK_LANG_ZH.to_string(), t_spell_zh),
+        ],
+        edit_only_items: vec![
+            i_image,
+            i_image_upload,
+            i_image_copy_current,
+            i_image_copy_all,
+            i_image_move_current,
+            i_image_move_all,
+            i_image_set_root,
+            i_image_open_loc,
+            i_image_delete,
+            i_image_delete_file,
+            i_image_reload,
+            i_spell_now,
         ],
         themes,
         views: vec![
@@ -834,9 +1132,14 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
             (TOGGLE_SPLIT.to_string(), v_split),
             (FOCUS_MODE.to_string(), v_focus),
             (TYPEWRITER_MODE.to_string(), v_typewriter),
+            (TOGGLE_STATUSBAR.to_string(), v_statusbar),
+            (TOGGLE_FULLSCREEN.to_string(), v_fullscreen),
+            (TOGGLE_ALWAYS_ON_TOP.to_string(), v_always_on_top),
         ],
         recent,
+        recent_folders,
         recent_files: None,
+        recent_folder_paths: None,
         lang: lang.to_string(),
         last_sync: None,
     };
@@ -860,12 +1163,17 @@ pub fn set_menu_language(
         new_state.last_sync = Some(sync);
     }
     app.set_menu(menu).map_err(|e| e.to_string())?;
-    if let Some(win) = app.get_webview_window("main") {
+    // 重建菜单会把原生菜单栏重新挂到每个窗口上：多窗口下逐个隐藏（只隐藏 main 会让新窗口露出原生菜单）
+    for (_, win) in app.webview_windows() {
         let _ = win.hide_menu();
     }
     let mut guard = state.lock().map_err(|e| e.to_string())?;
     *guard = new_state;
     Ok(())
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// 前端推过来的菜单状态（一个结构体而不是 10 个参数，clippy 的 too_many_arguments 就是因为这个）
@@ -884,11 +1192,53 @@ pub struct MenuSync {
     pub superscript: bool,
     pub subscript: bool,
     pub inline_math: bool,
+    #[serde(default = "default_true")]
+    pub status_bar_visible: bool,
+    #[serde(default)]
+    pub fullscreen: bool,
+    #[serde(default)]
+    pub always_on_top: bool,
     pub has_path: bool,
     /// 是否存在可复用的导出记录（前端 localStorage `inkmark.lastExport.v1`）
     #[serde(default)]
     pub has_last_export: bool,
     pub recent_files: Vec<String>,
+    #[serde(default)]
+    pub recent_folders: Vec<String>,
+    // 新补的状态型菜单项勾选态（缺省值与前端默认设置一致）
+    #[serde(default)]
+    pub spell_check: bool,
+    #[serde(default)]
+    pub spell_check_grammar: bool,
+    #[serde(default)]
+    pub auto_correct_spelling: bool,
+    #[serde(default = "default_auto_text")]
+    pub spell_check_language: String,
+    #[serde(default = "default_true")]
+    pub smart_quotes: bool,
+    #[serde(default = "default_true")]
+    pub smart_dashes: bool,
+    #[serde(default = "default_auto_text")]
+    pub smart_punctuation_mode: String,
+    #[serde(default)]
+    pub show_line_breaks: bool,
+    #[serde(default)]
+    pub unicode_punctuation: bool,
+    #[serde(default)]
+    pub indent_first_line: bool,
+    #[serde(default = "default_true")]
+    pub preserve_line_breaks: bool,
+    /// 当前文档行尾（lf / crlf）
+    #[serde(default = "default_lf_text")]
+    pub line_ending: String,
+}
+
+fn default_auto_text() -> String {
+    "auto".into()
+}
+
+fn default_lf_text() -> String {
+    "lf".into()
 }
 
 /// 递归把子菜单及其所有菜单项设成同一可用状态。
@@ -925,7 +1275,33 @@ fn apply_sync(app: &AppHandle, state: &mut MenuState, sync: &MenuSync) -> Result
         it.set_enabled(sync.can_edit).map_err(e)?;
     }
     for it in &state.export_history_items {
-        it.set_enabled(sync.can_edit && sync.has_last_export).map_err(e)?;
+        it.set_enabled(sync.can_edit && sync.has_last_export)
+            .map_err(e)?;
+    }
+    for it in &state.edit_only_items {
+        it.set_enabled(sync.can_edit).map_err(e)?;
+    }
+    for (tid, it) in &state.toggles {
+        let checked = match tid.as_str() {
+            id::SMART_PUNCTUATION_INPUT => sync.smart_punctuation_mode == "input",
+            id::SMART_PUNCTUATION_RENDER => sync.smart_punctuation_mode == "render",
+            id::SMART_QUOTES => sync.smart_quotes,
+            id::SMART_DASHES => sync.smart_dashes,
+            id::UNICODE_PUNCTUATION => sync.unicode_punctuation,
+            id::LINE_LF => sync.line_ending != "crlf",
+            id::LINE_CRLF => sync.line_ending == "crlf",
+            id::INDENT_FIRST_LINE => sync.indent_first_line,
+            id::PRESERVE_SINGLE => sync.preserve_line_breaks,
+            id::SHOW_LINE_BREAKS => sync.show_line_breaks,
+            id::SPELLCHECK_TOGGLE => sync.spell_check,
+            id::SPELLCHECK_GRAMMAR => sync.spell_check_grammar,
+            id::SPELLCHECK_AUTOCORRECT => sync.auto_correct_spelling,
+            id::SPELLCHECK_LANG_AUTO => sync.spell_check_language == "auto",
+            id::SPELLCHECK_LANG_EN => sync.spell_check_language == "en-US",
+            id::SPELLCHECK_LANG_ZH => sync.spell_check_language == "zh-CN",
+            _ => false,
+        };
+        it.set_checked(checked).map_err(e)?;
     }
     for it in &state.file_path_items {
         it.set_enabled(sync.has_path).map_err(e)?;
@@ -953,6 +1329,9 @@ fn apply_sync(app: &AppHandle, state: &mut MenuState, sync: &MenuSync) -> Result
             id::TOGGLE_SPLIT => sync.split_mode,
             id::FOCUS_MODE => sync.focus_mode,
             id::TYPEWRITER_MODE => sync.typewriter_mode,
+            id::TOGGLE_STATUSBAR => sync.status_bar_visible,
+            id::TOGGLE_FULLSCREEN => sync.fullscreen,
+            id::TOGGLE_ALWAYS_ON_TOP => sync.always_on_top,
             _ => false,
         };
         it.set_checked(checked).map_err(e)?;
@@ -1015,6 +1394,76 @@ fn apply_sync(app: &AppHandle, state: &mut MenuState, sync: &MenuSync) -> Result
         }
         state.recent_files = Some(recent_paths.into_iter().map(str::to_string).collect());
     }
+
+    // 最近使用的目录：与最近文件同样按去重后的列表重建
+    let mut seen_dirs = HashSet::new();
+    let recent_dirs: Vec<&str> = sync
+        .recent_folders
+        .iter()
+        .map(String::as_str)
+        .filter(|path| seen_dirs.insert(*path))
+        .collect();
+    let dirs_unchanged = state.recent_folder_paths.as_ref().is_some_and(|prev| {
+        prev.len() == recent_dirs.len()
+            && prev.iter().zip(&recent_dirs).all(|(a, b)| a.as_str() == *b)
+    });
+    if !dirs_unchanged {
+        let mut new_dirs: Vec<MenuItem<Wry>> = Vec::with_capacity(recent_dirs.len() + 1);
+        if recent_dirs.is_empty() {
+            let empty_text = if state.lang == "en" {
+                "(Empty)"
+            } else {
+                "（空）"
+            };
+            let empty = MenuItem::with_id(
+                app,
+                "unsupported:recent-dir-empty",
+                empty_text,
+                false,
+                None::<&str>,
+            )
+            .map_err(e)?;
+            new_dirs.push(empty);
+        } else {
+            for path in &recent_dirs {
+                let name = Path::new(path)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| (*path).to_string());
+                let it = MenuItem::with_id(
+                    app,
+                    format!("{}{path}", id::RECENT_DIR_PREFIX),
+                    name,
+                    true,
+                    None::<&str>,
+                )
+                .map_err(e)?;
+                new_dirs.push(it);
+            }
+        }
+        let clear_label = if state.lang == "en" {
+            "Clear Recent Locations"
+        } else {
+            "清除最近使用的目录"
+        };
+        let clear_item = MenuItem::with_id(
+            app,
+            id::CLEAR_RECENT_FOLDERS,
+            clear_label,
+            true,
+            None::<&str>,
+        )
+        .map_err(e)?;
+        new_dirs.push(clear_item);
+        for it in state.recent_folders.items().map_err(e)? {
+            state.recent_folders.remove(&it).map_err(e)?;
+        }
+        for it in &new_dirs {
+            state.recent_folders.append(it).map_err(e)?;
+        }
+        state.recent_folder_paths = Some(recent_dirs.into_iter().map(str::to_string).collect());
+    }
+
     Ok(())
 }
 

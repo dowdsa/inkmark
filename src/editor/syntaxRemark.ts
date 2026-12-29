@@ -350,6 +350,85 @@ export const subSupToMarkdown = {
  * - autoLink 关闭时根本不注册 autolink 的 tokenizer / fromMarkdown transform / toMarkdown unsafe，
  *   不依赖上游函数名或内部数据结构做后处理删除（上游改名/压缩后也不会静默失效）。
  */
+
+/**
+ * 「解析 Markdown 时允许并转化 Unicode 标点」：在送入 Markdown 解析器前把常见 Unicode 标点
+ * 当作 ASCII 语法符号处理（》→ > 引用；链接/图片标题里的弯引号 → ASCII 引号）。
+ * 只用于解析入口（WYSIWYG / 分栏预览），源码模式不看它。
+ *
+ * 必须跳过代码区域：围栏代码块（``` / ~~~）、缩进代码块、行内代码片段里的 `》` 和弯引号是代码原文，
+ * 改了会在保存时永久改写代码内容。标题里的引号按内部是否有 `'` / `"` 选择安全定界符，
+ * 避免把 `“don't”` 变成非法单引号标题导致链接解析失败、保存后丢链接。
+ */
+export function preprocessUnicodePunctuation(markdown: string): string {
+  const convertTitle = (a: string, b: string): string => {
+    const title = b
+    if (!title.includes("'")) return `](${a}'${title}')`
+    if (!title.includes('"')) return `](${a}"${title}")`
+    return `](${a}'${title.replace(/'/g, "\\'")}')`
+  }
+  const convertSegment = (seg: string): string => {
+    let out = seg.replace(/^([ \t]*)[》＞][ \t]?/gm, '$1> ')
+    out = out.replace(/\]\(([^()\n]*?)[‘’]([^()\n]*?)[‘’]\)/g, (_, a: string, b: string) => convertTitle(a, b))
+    out = out.replace(/\]\(([^()\n]*?)[“”]([^()\n]*?)[“”]\)/g, (_, a: string, b: string) => convertTitle(a, b))
+    return out
+  }
+  /** 把一行按行内代码片段拆开：只处理代码外的部分（支持多反引号围起来的行内代码） */
+  const convertInline = (line: string): string => {
+    let out = ''
+    let i = 0
+    while (i < line.length) {
+      if (line[i] === '`') {
+        let ticks = 0
+        while (line[i + ticks] === '`') ticks++
+        const fence = '`'.repeat(ticks)
+        const end = line.indexOf(fence, i + ticks)
+        // 找不到闭合就把剩余部分当普通文本处理（不吞内容）
+        if (end >= 0) {
+          out += line.slice(i, end + ticks)
+          i = end + ticks
+          continue
+        }
+      }
+      // 取到下一个行内代码起点前的普通片段
+      const next = line.indexOf('`', i)
+      if (next < 0) {
+        out += convertSegment(line.slice(i))
+        break
+      }
+      out += convertSegment(line.slice(i, next))
+      i = next
+    }
+    return out
+  }
+  const lines = markdown.split('\n')
+  let fence: string | null = null
+  const outLines: string[] = []
+  for (const line of lines) {
+    const fenceMatch = /^ {0,3}(`{3,}|~{3,})/.exec(line)
+    if (fence) {
+      // 围栏内原样保留；遇到同字符且长度不短的闭合围栏结束
+      outLines.push(line)
+      if (fenceMatch && fenceMatch[1][0] === fence[0] && fenceMatch[1].length >= fence.length) {
+        fence = null
+      }
+      continue
+    }
+    if (fenceMatch) {
+      fence = fenceMatch[1]
+      outLines.push(line)
+      continue
+    }
+    // 缩进代码块（4 空格 / tab 开头）原样保留
+    if (/^( {4}|\t)/.test(line)) {
+      outLines.push(line)
+      continue
+    }
+    outLines.push(convertInline(line))
+  }
+  return outLines.join('\n')
+}
+
 export function registerSyntaxExtensions(processor: Processor, switches: SyntaxSwitches) {
   // SAFETY: remark 的 Data 类型没有索引签名，但 micromarkExtensions 等字段就是
   // remark 官方文档约定的数组字段（remark-gfm 自己也是这么往里推的）
@@ -389,6 +468,7 @@ export function registerSyntaxExtensions(processor: Processor, switches: SyntaxS
   processor.use(function (this: Processor) {
     const prevCompiler = this.compiler
     if (!prevCompiler) return
+    // SAFETY: 仅转发 unified compiler 的签名，运行时由 remark-stringify 提供
     this.compiler = ((node: MdastNode, file: unknown) => {
       encodeUnderlineEdgeSpaces(node)
       return (prevCompiler as (n: unknown, f: unknown) => unknown).call(this, node, file)

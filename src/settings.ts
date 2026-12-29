@@ -33,7 +33,12 @@ export interface AppSettings {
     autoPairMarkdown: boolean
     smartQuotes: boolean
     smartDashes: boolean
+    /** 智能标点模式：输入时转换 / 渲染时转换 */
+    smartPunctuationMode: 'input' | 'render'
     spellCheck: boolean
+    spellCheckLanguage: 'auto' | 'en-US' | 'zh-CN'
+    spellCheckGrammar: boolean
+    autoCorrectSpelling: boolean
     typewriterCenter: boolean
     codeLineNumbers: boolean
     codeWrap: boolean
@@ -60,6 +65,8 @@ export interface AppSettings {
     emoji: boolean
     autoLink: boolean
     preserveLineBreaks: boolean
+    showLineBreaks: boolean
+    unicodePunctuation: boolean
     mathNumbering: boolean
   }
   image: {
@@ -69,6 +76,7 @@ export interface AppSettings {
     addDotSlash: boolean
     autoEscape: boolean
     uploadCommand: string
+    rootPath: string
   }
   export: {
     pdfPageSize: 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal' | 'Tabloid'
@@ -116,7 +124,11 @@ export const DEFAULT_SETTINGS: AppSettings = deepFreeze({
     autoPairMarkdown: true,
     smartQuotes: false,
     smartDashes: false,
+    smartPunctuationMode: 'input',
     spellCheck: true,
+    spellCheckLanguage: 'auto',
+    spellCheckGrammar: false,
+    autoCorrectSpelling: false,
     typewriterCenter: true,
     codeLineNumbers: false,
     codeWrap: true,
@@ -143,6 +155,8 @@ export const DEFAULT_SETTINGS: AppSettings = deepFreeze({
     emoji: false,
     autoLink: true,
     preserveLineBreaks: true,
+    showLineBreaks: false,
+    unicodePunctuation: false,
     mathNumbering: false,
   },
   image: {
@@ -152,6 +166,7 @@ export const DEFAULT_SETTINGS: AppSettings = deepFreeze({
     addDotSlash: false,
     autoEscape: true,
     uploadCommand: '',
+    rootPath: '',
   },
   export: {
     pdfPageSize: 'A4',

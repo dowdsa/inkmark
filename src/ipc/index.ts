@@ -82,6 +82,14 @@ export function openDevTools(): Promise<void> {
   return invoke('open_devtools')
 }
 
+export function clearRecentFiles(): Promise<void> {
+  return invoke('clear_recent_files')
+}
+
+export function newWindow(): Promise<void> {
+  return invoke('new_window')
+}
+
 /** 保存文件；不传 encoding 时沿用该路径读入时记住的字符集。返回新的 mtime 与实际字符集 */
 export function writeFile(
   path: string,
@@ -226,9 +234,25 @@ export function updateMenu(state: {
   superscript: boolean
   subscript: boolean
   inlineMath: boolean
+  statusBarVisible: boolean
+  fullscreen: boolean
+  alwaysOnTop: boolean
   hasPath: boolean
   hasLastExport: boolean
   recentFiles: string[]
+  recentFolders: string[]
+  spellCheck: boolean
+  spellCheckGrammar: boolean
+  autoCorrectSpelling: boolean
+  spellCheckLanguage: string
+  smartQuotes: boolean
+  smartDashes: boolean
+  smartPunctuationMode: 'input' | 'render'
+  showLineBreaks: boolean
+  unicodePunctuation: boolean
+  indentFirstLine: boolean
+  preserveLineBreaks: boolean
+  lineEnding: string
 }): Promise<void> {
   // Rust 侧收的是一个 MenuSync 结构体（避开 clippy 的 too_many_arguments），所以包一层 sync
   return invoke('update_menu', { sync: state })

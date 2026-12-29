@@ -75,6 +75,27 @@ body {
   outline: none;
 }
 
+#write pre.md-meta-block.meta-editing {
+  padding: 0;
+}
+
+#write .md-meta-editor {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 120px;
+  padding: 1rem;
+  font: inherit;
+  line-height: inherit;
+  color: var(--text-color, #252a32);
+  background: var(--bg-color, #fff);
+  border: none;
+  border-radius: 5px;
+  outline: none;
+  resize: vertical;
+  white-space: pre;
+}
+
 #write > p:first-child {
   margin-top: 0;
 }
@@ -555,10 +576,19 @@ p > .md-image:only-child:not(.md-img-error) > img {
 
 .math-block {
   display: block;
+  position: relative;
   margin: 1rem 0;
   overflow-x: auto;
   overflow-y: hidden;
   text-align: center;
+}
+
+/* 块级公式编辑输入框：相对 .math-block 定位在公式下方、水平居中 */
+.math-block .math-inline-editor {
+  left: 50%;
+  top: 100%;
+  transform: translateX(-50%);
+  width: min(480px, 90%);
 }
 
 .katex {
@@ -591,11 +621,26 @@ p > .md-image:only-child:not(.md-img-error) > img {
   fill: var(--text-color);
 }
 
-/* ── 提示块（GitHub 风格，Typora 的 .md-alert）── */
+/* ── 提示块（GitHub 风格，Typora 的 .md-alert）──
+   选择器带 `#write blockquote` 前缀：主题 CSS 的 `#write blockquote`（1-0-1）会覆盖单类 .md-alert-note 的
+   左边框颜色/宽度，且主题注入在 content.css 之后，必须同或更高特异性才能让彩色左边框生效。 */
+#write blockquote.md-alert,
 .md-alert {
-  padding: 0 1em;
-  margin-bottom: 16px;
+  padding: 10px 14px;
+  margin: 12px 0 16px;
   border-left: 0.25em solid var(--window-border);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--window-border) 8%, transparent);
+}
+
+#write blockquote.md-alert::before,
+.md-alert::before {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--window-border);
 }
 
 .md-alert-text {
@@ -603,20 +648,193 @@ p > .md-image:only-child:not(.md-img-error) > img {
   font-weight: 700;
 }
 
+#write blockquote.md-alert-note,
 .md-alert-note {
   border-left-color: var(--alert-note-color, #0969da);
+  background: color-mix(in srgb, var(--alert-note-color, #0969da) 9%, transparent);
 }
+#write blockquote.md-alert-note::before,
+.md-alert-note::before {
+  content: 'NOTE';
+  color: var(--alert-note-color, #0969da);
+}
+#write blockquote.md-alert-tip,
 .md-alert-tip {
   border-left-color: var(--alert-tip-color, #1f883d);
+  background: color-mix(in srgb, var(--alert-tip-color, #1f883d) 9%, transparent);
 }
+#write blockquote.md-alert-tip::before,
+.md-alert-tip::before {
+  content: 'TIP';
+  color: var(--alert-tip-color, #1f883d);
+}
+#write blockquote.md-alert-important,
 .md-alert-important {
   border-left-color: var(--alert-important-color, #8250df);
+  background: color-mix(in srgb, var(--alert-important-color, #8250df) 9%, transparent);
 }
+#write blockquote.md-alert-important::before,
+.md-alert-important::before {
+  content: 'IMPORTANT';
+  color: var(--alert-important-color, #8250df);
+}
+#write blockquote.md-alert-warning,
 .md-alert-warning {
   border-left-color: var(--alert-warning-color, #9a6700);
+  background: color-mix(in srgb, var(--alert-warning-color, #9a6700) 9%, transparent);
 }
+#write blockquote.md-alert-warning::before,
+.md-alert-warning::before {
+  content: 'WARNING';
+  color: var(--alert-warning-color, #9a6700);
+}
+#write blockquote.md-alert-caution,
 .md-alert-caution {
   border-left-color: var(--alert-caution-color, #cf222e);
+  background: color-mix(in srgb, var(--alert-caution-color, #cf222e) 9%, transparent);
+}
+#write blockquote.md-alert-caution::before,
+.md-alert-caution::before {
+  content: 'CAUTION';
+  color: var(--alert-caution-color, #cf222e);
+}
+.inkmark-alert-marker {
+  display: none;
+}
+
+/* ── 脚注引用 / 定义 / 悬浮预览 ── */
+.inkmark-footnote-ref {
+  color: var(--primary-color, #0969da);
+  cursor: pointer;
+  font-size: 0.75em;
+  vertical-align: super;
+  line-height: 0;
+  padding: 0 0.12em;
+  border-radius: 3px;
+}
+.inkmark-footnote-ref:hover {
+  background: color-mix(in srgb, var(--primary-color, #0969da) 14%, transparent);
+}
+.inkmark-footnote-popover {
+  position: fixed;
+  z-index: 95;
+  max-width: 360px;
+  padding: 9px 12px;
+  border: 1px solid var(--panel-border-color, rgba(0, 0, 0, 0.12));
+  border-radius: 8px;
+  background: var(--card-bg, #fff);
+  color: var(--text-color, #24292f);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  font-size: 13px;
+  line-height: 1.5;
+  pointer-events: none;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.inkmark-footnote-definition {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin: 10px 0;
+  padding: 4px 0 4px 10px;
+  border-left: 2px solid color-mix(in srgb, var(--primary-color, #0969da) 45%, transparent);
+  color: var(--text-color, #24292f);
+}
+.inkmark-footnote-definition-label {
+  flex: none;
+  color: var(--primary-color, #0969da);
+  font-size: 0.82em;
+  font-weight: 600;
+  line-height: 1.9;
+  user-select: none;
+}
+.inkmark-footnote-definition-body {
+  flex: 1;
+  min-width: 0;
+}
+.inkmark-footnote-definition-body > :first-child {
+  margin-top: 0;
+}
+.inkmark-footnote-flash {
+  animation: inkmark-footnote-flash 1.2s ease;
+}
+@keyframes inkmark-footnote-flash {
+  0%,
+  35% {
+    background: color-mix(in srgb, var(--primary-color, #0969da) 18%, transparent);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+/* ── 显示 <br/> ── */
+.inkmark-br-marker {
+  margin: 0 2px;
+  color: var(--meta-text-color, #8a919b);
+  font-family: var(--monospace, monospace);
+  font-size: 0.72em;
+  opacity: 0.85;
+  user-select: none;
+  white-space: nowrap;
+}
+
+/* ── 智能标点「渲染时转换」──
+   保留父元素字号（标题/上标里不能缩成 1rem）：原字符透明，伪元素绝对定位覆盖并继承真实颜色 */
+.inkmark-smart-dash-em,
+.inkmark-smart-dash-en,
+.inkmark-smart-quote-double-open,
+.inkmark-smart-quote-double-close,
+.inkmark-smart-quote-single-open,
+.inkmark-smart-quote-single-close {
+  position: relative;
+  display: inline-block;
+  min-width: 0.55em;
+  text-align: center;
+  -webkit-text-fill-color: transparent;
+}
+.inkmark-smart-dash-em,
+.inkmark-smart-quote-double-open,
+.inkmark-smart-quote-double-close {
+  min-width: 0.8em;
+}
+.inkmark-smart-dash-em::after,
+.inkmark-smart-dash-en::after,
+.inkmark-smart-quote-double-open::after,
+.inkmark-smart-quote-double-close::after,
+.inkmark-smart-quote-single-open::after,
+.inkmark-smart-quote-single-close::after {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  text-align: center;
+  -webkit-text-fill-color: currentColor;
+}
+.inkmark-smart-dash-en::after {
+  content: '–';
+}
+.inkmark-smart-dash-em::after {
+  content: '—';
+}
+.inkmark-smart-quote-double-open::after {
+  content: '“';
+}
+.inkmark-smart-quote-double-close::after {
+  content: '”';
+}
+.inkmark-smart-quote-single-open::after {
+  content: '‘';
+}
+.inkmark-smart-quote-single-close::after {
+  content: '’';
+}
+
+/* ── 拼写/语法检查的简单语法提示（重复词） ── */
+.inkmark-grammar-mark {
+  text-decoration: underline wavy #d19a00;
+  text-decoration-skip-ink: none;
+  text-underline-offset: 2px;
 }
 
 /* ── 打印 / 导出 PDF ──
