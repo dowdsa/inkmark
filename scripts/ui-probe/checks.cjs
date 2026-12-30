@@ -56,7 +56,7 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       const menus = ['file', 'edit', 'paragraph', 'format', 'view', 'theme', 'help']
       const okMenus = menus.every((m) => !!nav.querySelector(`#menu-${m}`))
       const okBtns = ['#tb-search', '#tb-source', '#tb-min', '#tb-max', '#tb-close'].every((sel) => !!nav.querySelector(sel))
-      return okMenus && okBtns && !nav.querySelector('#tb-sidebar') && !nav.querySelector('#tb-menu') &&
+      return okMenus && !nav.querySelector('#menu-window') && okBtns && !nav.querySelector('#tb-sidebar') && !nav.querySelector('#tb-menu') &&
         Math.round(nr.height) === 36 && Math.round(nr.top) === 0 &&
         Math.round(tr.height) === 40 && Math.round(tr.top) === 36 &&
         // 文件标签栏在正文上方（侧栏右侧）；侧栏的 文件/大纲 与它在同一带（36~76）齐平
@@ -262,11 +262,11 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
 
     await app.menu('preferences')
     c.ok('菜单「偏好设置」→ 弹窗', await app.has('.panel-modal'))
-    c.ok('偏好设置左侧分类导航（复刻 Inkora，除外观）：通用/编辑器/图像/Markdown/导出/文件 + 快捷键', await page.evaluate(() => {
+    c.ok('偏好设置左侧分类导航（复刻 Inkora，除外观）：通用/编辑器/图像/Markdown/导出/文件/安全 + 快捷键', await page.evaluate(() => {
       const items = [...document.querySelectorAll('.pref-nav .pref-nav-item')]
       const active = document.querySelector('.pref-nav .pref-nav-item.active')
       const content = document.querySelector('.pref-content')?.textContent ?? ''
-      return items.map((b) => b.textContent?.trim()).join('|') === '通用|编辑器|图像|Markdown|导出|文件|快捷键' &&
+      return items.map((b) => b.textContent?.trim()).join('|') === '通用|编辑器|图像|Markdown|导出|文件|安全|快捷键' &&
         active?.getAttribute('data-pref') === 'general' &&
         content.includes('自动保存') && content.includes('恢复未保存的草稿') &&
         content.includes('启动时') && content.includes('恢复默认') &&
@@ -280,13 +280,14 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       markdown: ['内联公式', '下标', '上标', '高亮', '表情短代码', '图表', '自动把网址转换为链接', '公式块自动编号', '严格模式', '保留单换行符', '标题样式', '无序列表符号'],
       export: ['导出使用的主题', '导出完成后', '纸张大小', '方向', '页边距', '页眉', '页脚', '每个一级标题另起一页', '在 HTML 中内嵌本地图片', '保留大纲侧边栏', '图片分辨率', 'Pandoc 路径', '已安装'],
       files: ['默认扩展名', '仅 Markdown 文件', '显示隐藏文件', '文件夹优先', '排序方式', '升序', '降序'],
+      security: ['打开外部链接前确认', '允许打开开发者工具'],
     })) {
       await page.click(`#pref-nav-${cat}`)
       await page.waitForTimeout(150)
       const text = await page.evaluate(() => document.querySelector('.pref-content')?.textContent ?? '')
       catProbe[cat] = labels.every((t) => text.includes(t))
     }
-    c.ok('偏好设置分类内容齐全（编辑器/图像/Markdown/导出/文件）', Object.values(catProbe).every(Boolean), JSON.stringify(catProbe))
+    c.ok('偏好设置分类内容齐全（编辑器/图像/Markdown/导出/文件/安全）', Object.values(catProbe).every(Boolean), JSON.stringify(catProbe))
     await page.click('#pref-nav-editor')
     await page.waitForTimeout(150)
     const pinned = await page.evaluate(() => {
@@ -482,6 +483,115 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       const first = document.querySelector('#write .ProseMirror > *')
       return !!first && getComputedStyle(first).color !== blur
     }, await blurColor()))
+
+    // F8/F9 键盘兜底（原生菜单加速键在 Linux 下不保证派发）：前端 keydown 直接切模式
+    await page.keyboard.press('F8')
+    await page.waitForTimeout(200)
+    const f8On = await page.evaluate(() => document.getElementById('root').firstElementChild.className.includes('on-focus-mode'))
+    await page.keyboard.press('F8')
+    await page.waitForTimeout(200)
+    const f8Off = await page.evaluate(() => !document.getElementById('root').firstElementChild.className.includes('on-focus-mode'))
+    await page.keyboard.press('F9')
+    await page.waitForTimeout(200)
+    const f9On = await page.evaluate(() => document.getElementById('root').firstElementChild.className.includes('ty-on-typewriter-mode'))
+    await page.keyboard.press('F9')
+    await page.waitForTimeout(200)
+    const f9Off = await page.evaluate(() => !document.getElementById('root').firstElementChild.className.includes('ty-on-typewriter-mode'))
+    c.ok('F8/F9 键盘兜底切换专注模式/打字机模式', f8On && f8Off && f9On && f9Off, JSON.stringify({ f8On, f8Off, f9On, f9Off }))
+
+    // Linux 下原生菜单加速键兜底：Ctrl+F 查找 / Ctrl+H 替换 / F11 全屏 / Ctrl+Shift+= 缩放
+    await page.evaluate(() => (window.__calls.length = 0))
+    await page.keyboard.press('Control+f')
+    await page.waitForTimeout(250)
+    const scF = await page.evaluate(() => !!document.querySelector('#md-searchpanel'))
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(150)
+    await page.keyboard.press('Control+h')
+    await page.waitForTimeout(250)
+    const scH = await page.evaluate(() => !!document.querySelector('#md-searchpanel.searchpanel-replace-mode'))
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(150)
+    await page.keyboard.press('F11')
+    await page.waitForTimeout(250)
+    const scF11 = await page.evaluate(() => window.__calls.some((c) => c[0] === 'plugin:window|set_fullscreen'))
+    await page.keyboard.press('F11')
+    await page.waitForTimeout(250)
+    await page.evaluate(() => {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: '+', code: 'Equal', ctrlKey: true, shiftKey: true, bubbles: true }),
+      )
+    })
+    await page.waitForTimeout(200)
+    const scZoom = await page.evaluate(() =>
+      window.__calls.some((c) => c[0] === 'plugin:webview|set_webview_zoom' && Number(c[1]?.value) > 1))
+    c.ok('快捷键兜底：Ctrl+F 查找 / Ctrl+H 替换 / F11 全屏 / Ctrl+Shift+= 放大', scF && scH && scF11 && scZoom, JSON.stringify({ scF, scH, scF11, scZoom }))
+
+    // 打字机模式居中（长文档，含文档末尾）+ 源码模式的专注/打字机
+    const modeDoc = Array.from({ length: 120 }, (_, i) => `## 标题 ${i}\n\n这是第 ${i} 段测试内容，用来让正文足够长可以滚动到中间位置。`).join('\n\n') + '\n'
+    const modeApp = await openApp({ chromium, docText: modeDoc })
+    try {
+      const mp = modeApp.page
+      await modeApp.loadDemo()
+      await mp.waitForTimeout(300)
+      await mp.keyboard.press('F9')
+      await mp.waitForTimeout(300)
+      const caretBox = (scrollerSel) => mp.evaluate((sel) => {
+        const s = document.querySelector(sel)
+        if (!s) return null
+        const r = window.getSelection()?.rangeCount ? window.getSelection().getRangeAt(0).getBoundingClientRect() : null
+        const b = s.getBoundingClientRect()
+        return { st: Math.round(s.scrollTop), max: Math.round(s.scrollHeight - s.clientHeight), caretTop: r?.top ?? -999, mid: b.top + b.height / 2 }
+      }, scrollerSel)
+      await mp.click('#write p:has-text("这是第 60 段")')
+      await mp.waitForTimeout(450)
+      const midPos = await caretBox('.write-scroll')
+      c.ok('打字机模式：光标移到中部段落 → 位于卡片垂直中心', !!midPos && Math.abs(midPos.caretTop - midPos.mid) <= 45, JSON.stringify(midPos))
+      await mp.click('#write p:has-text("这是第 119 段")')
+      await mp.keyboard.press('End')
+      await mp.keyboard.type('尾部')
+      await mp.waitForTimeout(450)
+      const endPos = await caretBox('.write-scroll')
+      c.ok(
+        '打字机模式：文档末尾打字也能居中（滚动容器留了半屏底部空白）',
+        !!endPos && Math.abs(endPos.caretTop - endPos.mid) <= 45,
+        JSON.stringify(endPos),
+      )
+      await modeApp.menu('toggle-source')
+      await mp.waitForTimeout(700)
+      await mp.click('.source-scroll .cm-content')
+      await mp.keyboard.press('Control+Home')
+      for (let i = 0; i < 30; i++) await mp.keyboard.press('ArrowDown')
+      await mp.waitForTimeout(450)
+      const srcPos = await caretBox('.source-scroll')
+      c.ok('源码模式打字机：光标保持在源码滚动容器垂直中心', !!srcPos && Math.abs(srcPos.caretTop - srcPos.mid) <= 45, JSON.stringify(srcPos))
+      await mp.keyboard.press('F8')
+      await mp.waitForTimeout(400)
+      const srcFocus = await mp.evaluate(() => {
+        const root = document.getElementById('root').firstElementChild
+        const focused = document.querySelectorAll('.source-editor .cm-line.inkmark-focus-line')
+        const other = document.querySelector('.source-editor .cm-line:not(.inkmark-focus-line)')
+        const blur = getComputedStyle(root).getPropertyValue('--blur-text-color').trim()
+        const probe = document.createElement('div')
+        probe.style.color = blur
+        root.appendChild(probe)
+        const blurHex = getComputedStyle(probe).color
+        probe.remove()
+        return {
+          root: root.className.includes('on-focus-mode'),
+          count: focused.length,
+          dimmed: other ? getComputedStyle(other).color : null,
+          blurHex,
+        }
+      })
+      c.ok(
+        '源码模式专注模式：只给光标行加 inkmark-focus-line，其余行压暗到 --blur-text-color',
+        srcFocus.root && srcFocus.count === 1 && srcFocus.dimmed === srcFocus.blurHex,
+        JSON.stringify(srcFocus),
+      )
+      c.ok('打字机/专注（源码）无 pageerror', modeApp.realErrors().length === 0, modeApp.realErrors().join(' | ').slice(0, 200))
+    } finally {
+      await modeApp.close()
+    }
 
     // ④ 查找/替换
     await app.menu('find')
@@ -708,6 +818,37 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       () => document.querySelector('#write .ProseMirror')?.getAttribute('spellcheck'),
     )
     c.ok('拼写检查默认开（contenteditable spellcheck=true）', spell === 'true', String(spell))
+    // 精确光标映射：点正文第一段里的「粗体」（Markdown 是行内 `**粗体**`，旧 findOffset 近似匹配不上、会退回文档开头），
+    // 切到源码模式后光标应落在 `**粗` 之后（哨兵精确映射）；再切回所见即所得输入应进入粗体内部（反向映射）。
+    await page.click('#write strong')
+    await page.waitForTimeout(200)
+    await app.menu('toggle-source')
+    await page.waitForSelector('.cm-content', { timeout: 5000 })
+    await page.waitForTimeout(450)
+    const srcCaret = await page.evaluate(() => {
+      const line = document.querySelector('.cm-activeLine')
+      const sel = window.getSelection()
+      if (!line || !sel || !sel.anchorNode) return null
+      const range = document.createRange()
+      range.selectNodeContents(line)
+      range.setEnd(sel.anchorNode, sel.anchorOffset)
+      return { line: line.textContent ?? '', before: range.toString() }
+    })
+    c.ok(
+      '所见即所得切源码模式：行内粗体位置精确映射（不退回到文档开头）',
+      Boolean(srcCaret) &&
+        srcCaret.line.includes('**粗体**') &&
+        srcCaret.before.startsWith('这是一个用来对照') &&
+        srcCaret.before.endsWith('**粗'),
+      JSON.stringify({ beforeTail: srcCaret?.before?.slice(-12), lineHead: srcCaret?.line?.slice(0, 30) }),
+    )
+    await app.menu('toggle-source')
+    await page.waitForSelector('#write .ProseMirror', { timeout: 5000 }).catch(() => {})
+    await page.waitForTimeout(500)
+    await page.keyboard.type('X')
+    await page.waitForTimeout(300)
+    const boldAfterBack = await page.evaluate(() => document.querySelector('#write strong')?.textContent ?? '')
+    c.ok('源码切回所见即所得：光标保留在行内粗体内（输入进入粗体）', boldAfterBack.includes('粗X'), boldAfterBack)
 
     // 优先使用相对路径（默认开）：插图不复制、直接用相对路径
     await page.evaluate(() => (window.__calls.length = 0))
@@ -719,6 +860,45 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
     })
     const copied = await page.evaluate(() => window.__calls.some((c) => c[0] === 'copy_image'))
     c.ok('优先相对路径：插图直接引用、不复制到 assets/', img.raw === 'demo.md' && img.src === FIXTURES.demoFile && !copied, `raw=${img.raw} src=${img.src} copied=${copied}`)
+    // 图片缩放：点击图片选中 → 菜单调整大小 → 写入 width/height 属性
+    await page.click('#write img[src]')
+    await page.waitForTimeout(250)
+    await app.menu('image-resize')
+    await page.waitForTimeout(250)
+    const resizeInputs = page.locator('.modal input[type="number"]')
+    await resizeInputs.nth(0).fill('320')
+    await resizeInputs.nth(1).fill('180')
+    await page.click('.modal button:has-text("应用")')
+    await page.waitForTimeout(300)
+    const sized = await page.evaluate(() => {
+      const el = document.querySelector('#write img[src]')
+      return { w: el?.getAttribute('width') ?? null, h: el?.getAttribute('height') ?? null }
+    })
+    c.ok('图片调整大小：选中图片输入宽高后 DOM 写入 width/height', sized.w === '320' && sized.h === '180', JSON.stringify(sized))
+    // Markdown ↔ HTML 图片语法互转
+    await app.menu('image-to-html')
+    await page.waitForTimeout(300)
+    const htmlImg = await page.evaluate(() => {
+      const el = document.querySelector('#write span[data-type="html"]')
+      return el?.textContent ?? ''
+    })
+    c.ok('图片转换为 HTML：图片节点变成 <img> HTML 标签并保留尺寸', htmlImg.includes('<img') && htmlImg.includes('width="320"') && htmlImg.includes('height="180"'), htmlImg)
+    await page.click('#write span[data-type="html"]')
+    await page.waitForTimeout(200)
+    await app.menu('image-from-html')
+    await page.waitForTimeout(300)
+    const backImg = await page.evaluate(() => {
+      const el = document.querySelector('#write img[src]')
+      return { src: el?.getAttribute('data-md-src') ?? null, w: el?.getAttribute('width') ?? null, h: el?.getAttribute('height') ?? null }
+    })
+    c.ok('HTML 图片转换回 Markdown：恢复图片节点与尺寸', backImg.src === 'demo.md' && backImg.w === '320' && backImg.h === '180', JSON.stringify(backImg))
+    await app.menu('save')
+    await page.waitForTimeout(350)
+    const savedMd = await page.evaluate(() => {
+      const writes = window.__calls.filter((c) => c[0] === 'write_file')
+      return writes[writes.length - 1]?.[1]?.content ?? ''
+    })
+    c.ok('保存 Markdown 时图片尺寸写成 Typora 语法 =320x180', savedMd.includes('(demo.md =320x180)'), savedMd.slice(0, 160))
 
     // 偏好设置「编辑器」分类：拼写检查 / 相对路径 / 行号 / 缩进控件
     await app.menu('preferences')
@@ -813,6 +993,11 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
     }))
     await page.click('#file-view-toggle')
     await page.waitForTimeout(700)
+    c.ok('文档列表请求带上偏好设置 → 文件的过滤/隐藏/排序选项', await page.evaluate(() => {
+      const o = window.__listDocsArgs?.opts ?? null
+      return !!o && o.filter === 'markdown' && o.showHidden === false && o.sort === 'natural' && o.sortDir === 'asc' &&
+        typeof o.glob === 'string' && o.glob.length > 0
+    }), JSON.stringify(await page.evaluate(() => window.__listDocsArgs?.opts ?? null)))
     c.ok('切到文档列表：卡片条目（标题/摘要/日期），只列文件不显示文件夹，按相对路径排序，按钮状态与设置持久化', await page.evaluate(() => {
       const rows = [...document.querySelectorAll('#file-library-list .file-list-doc')].map((r) => ({
         title: r.querySelector('.file-list-doc-title')?.textContent,
@@ -1004,6 +1189,18 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       exported.includes('<svg') && !exported.includes('language-mermaid'),
     )
     c.ok('导出的 HTML 内联了 KaTeX 样式（单文件自包含）', exported.includes('.katex'))
+
+    // 导出 PNG：html2canvas-pro 能解析 color-mix() 产生的 color(srgb …) 计算值（旧 html2canvas 直接抛错）
+    await app.loadDemo()
+    await page.waitForTimeout(400)
+    await page.evaluate(() => (window.__calls.length = 0))
+    await app.menu('export-image')
+    await page.waitForFunction(() => window.__calls.some((c) => c[0] === 'write_base64_file'), undefined, { timeout: 10000 }).catch(() => {})
+    c.ok(
+      '「导出图片（PNG）」→ 写出 PNG（含删除线/引用/表格等 color-mix 样式的文档不报错）',
+      await page.evaluate(() => window.__calls.some((c) => c[0] === 'write_base64_file') && !document.querySelector('.errorbar')),
+      await page.evaluate(() => document.querySelector('.errorbar')?.textContent ?? ''),
+    )
 
     // ⑥ 导出的三条路
     await app.loadDemo()
@@ -1467,16 +1664,17 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
           afterResize.sidebarW === afterResize.stored && afterResize.contentL === afterResize.sidebarW,
         JSON.stringify({ duringResize, afterResize }),
       )
-      c.ok('侧栏 文件/大纲 tab 随侧栏宽度自适应（两等分）', await up.evaluate(() => {
+      c.ok('侧栏 文件/大纲/开发者 tab 随侧栏宽度自适应（等分）', await up.evaluate(() => {
         const sbEl = document.querySelector('#typora-sidebar')
+        const tabs = [...document.querySelectorAll('.info-panel-tab')]
         const fEl = document.querySelector('#info-panel-tab-file')
         const oEl = document.querySelector('#info-panel-tab-outline')
-        if (!sbEl || !fEl || !oEl) return false
+        const dEl = document.querySelector('#info-panel-tab-devtools')
+        if (!sbEl || !fEl || !oEl || !dEl || tabs.length !== 3) return false
         const sb = sbEl.getBoundingClientRect()
-        const f = fEl.getBoundingClientRect()
-        const o = oEl.getBoundingClientRect()
-        const expect = (sb.width - 20 - 4) / 2
-        return Math.abs(f.width - expect) <= 2 && Math.abs(o.width - expect) <= 2 && o.left >= f.right
+        const rects = tabs.map((t) => t.getBoundingClientRect())
+        const expect = (sb.width - 20 - 4 * (tabs.length - 1)) / tabs.length
+        return rects.every((r, i) => Math.abs(r.width - expect) <= 2 && (i === 0 || r.left >= rects[i - 1].right))
       }))
 
       await uiApp.menu('open-folder')
@@ -1864,6 +2062,47 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
         '偏好设置·上传命令：选 PicGo-Core 预设后插图调用 upload_image 并用返回 URL 作为图片地址',
         up.call?.command === 'picgo upload' && up.call?.src === '/tmp/pic.png' && up.src === 'https://cdn.example.com/uploaded.png',
         JSON.stringify(up),
+      )
+      // 内置 HTTP 图床：切上传方式为 http，填地址/令牌，插图走 upload_image_http
+      await pf.menu('preferences')
+      await pp.click('#pref-nav-image')
+      await pp.waitForTimeout(150)
+      // 显式把「插入图片时 → 本地图片」设为「上传到图床」：不能依赖前一个 PicGo 用例遗留的 insertAction
+      await pp.locator('.pref-row:has-text("本地图片") select').selectOption('upload')
+      await pp.waitForTimeout(120)
+      await pp.locator('.pref-row:has-text("上传方式") select').selectOption('http')
+      await pp.waitForTimeout(150)
+      const httpEndpoint = pp.locator('.pref-row:has-text("图床上传地址") input')
+      await httpEndpoint.fill('https://img.example.com/upload')
+      await httpEndpoint.blur()
+      await pp.locator('.pref-row:has-text("访问令牌") input').fill('tok123')
+      await pp.locator('.pref-row:has-text("访问令牌") input').blur()
+      await pp.waitForTimeout(150)
+      await pp.keyboard.press('Escape')
+      await pp.waitForTimeout(250)
+      await pp.evaluate(() => {
+        window.__dialogPath = '/tmp/http.png'
+        // Rust 的 extract_upload_url 只返回 http(s) URL（不会返回 data:），桩也要用真实形状
+        window.__uploadHttpUrl = 'https://cdn.example.com/uploaded-http.png'
+        window.__calls.length = 0
+      })
+      await pf.menu('image')
+      await pp.waitForTimeout(700)
+      const upHttp = await pp.evaluate(() => ({
+        call: window.__calls.find((c) => c[0] === 'upload_image_http')?.[1] ?? null,
+        src: [...document.querySelectorAll('#write img[data-md-src]')].pop()?.getAttribute('data-md-src') ?? '',
+      }))
+      c.ok(
+        '偏好设置·内置 HTTP 图床：插图调用 upload_image_http 并带上地址/字段/令牌/入参并按响应 URL 插入',
+        upHttp.call?.endpoint === 'https://img.example.com/upload' &&
+          upHttp.call?.src === '/tmp/http.png' &&
+          upHttp.call?.field === 'file' &&
+          upHttp.call?.token === 'tok123' &&
+          upHttp.call?.tokenHeader === 'Authorization' &&
+          upHttp.call?.tokenPrefix === 'Bearer ' &&
+          upHttp.call?.responsePath === 'data.url' &&
+          upHttp.src === 'https://cdn.example.com/uploaded-http.png',
+        JSON.stringify(upHttp),
       )
       c.ok('偏好设置新接线：无 pageerror', pf.realErrors().length === 0, pf.realErrors().join(' | ').slice(0, 200))
     } finally {
@@ -2334,12 +2573,22 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       const fText = await menuText('format')
       c.ok('格式菜单补齐：下划线/注释/内联公式/高亮/上标/下标入口可用', ['下划线', '注释', '内联公式', '高亮', '上标', '下标'].every((s) => fText.includes(s)), fText.slice(0, 100))
       const eText = await menuText('edit')
-      c.ok('编辑菜单补齐：选择/删除子菜单、复制/粘贴纯文本、查找上下一个、替换下一个、拼写检查', ['选择', '删除', '复制为纯文本', '复制为 HTML 代码', '粘贴为纯文本', '查找下一个', '查找上一个', '替换下一个', '拼写检查'].every((s) => eText.includes(s)), eText.slice(0, 160))
+      c.ok('编辑菜单补齐：选择/删除/查找子菜单、复制/粘贴纯文本、拼写检查', ['选择', '删除', '复制为纯文本', '复制为 HTML 代码', '粘贴为纯文本', '查找', '拼写检查'].every((s) => eText.includes(s)), eText.slice(0, 160))
+      await fp.click('#menu-edit')
+      await fp.waitForTimeout(150)
+      await fp.hover('.menu-li-sub:has-text("查找")')
+      await fp.waitForTimeout(200)
+      c.ok('编辑 → 查找二级菜单：查找…/查找下一个/查找上一个/查找与替换…/替换下一个', await fp.evaluate(() => {
+        const sub = [...document.querySelectorAll('.menu-subpanel')].find((el) => (el.textContent ?? '').includes('查找下一个'))
+        const text = sub?.textContent ?? ''
+        return ['查找…', '查找下一个', '查找上一个', '查找与替换…', '替换下一个'].every((s) => text.includes(s))
+      }))
+      await fp.keyboard.press('Escape')
+      await fp.waitForTimeout(150)
       const fileText = await menuText('file')
       c.ok('文件菜单补齐：保存全部、编码重开、打开位置、属性、侧边栏显示、导入导出', ['保存全部打开的文件', '选择编码重新打开', '移动到', '打开文件位置', '在侧边栏中显示', '属性…', '导入', '导出'].every((s) => fileText.includes(s)), fileText.slice(0, 180))
       const vText = await menuText('view')
       c.ok('视图菜单补齐：文档列表/文件树/搜索、状态栏、字数窗口、全屏、置顶、窗口切换、开发者工具', ['文档列表', '文件树', '搜索', '显示状态栏', '字数统计窗口', '切换全屏', '保持窗口在最前端', '应用内窗口切换', '开发者工具'].every((s) => vText.includes(s)), vText.slice(0, 140))
-
       await fp.evaluate(() => {
         window.__copied = []
         Object.defineProperty(navigator, 'clipboard', {
@@ -2569,8 +2818,47 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       c.ok('视图菜单：应用内窗口切换（Ctrl+Tab）切到下一个标签', Boolean(activeBefore && activeAfter && activeBefore !== activeAfter), JSON.stringify({ activeBefore, activeAfter }))
       await fp.evaluate(() => (window.__calls.length = 0))
       await featApp.menu('devtools')
+      await fp.waitForSelector('#devtools-panel #eruda .eruda-container', { timeout: 5000 }).catch(() => {})
+      await fp.waitForTimeout(200)
+      c.ok(
+        '视图菜单：开发者工具作为左侧边栏打开（内嵌 Eruda，无弹窗 IPC）',
+        await fp.evaluate(() =>
+          document.querySelector('.app')?.className.includes('active-tab-devtools') &&
+          !!document.querySelector('#typora-sidebar #devtools-panel #eruda .eruda-container') &&
+          !!document.querySelector('#devtools-panel .eruda-tab') &&
+          !window.__calls.some((c) => c[0] === 'open_devtools')
+        ),
+      )
+      // 安全设置：关闭「允许打开开发者工具」后，菜单与 Shift+F12 都被拦截（原生菜单禁用后快捷键会落到页面 keydown）
+      await featApp.menu('preferences')
       await fp.waitForTimeout(250)
-      c.ok('视图菜单：开发者工具调用 open_devtools', await fp.evaluate(() => window.__calls.some((c) => c[0] === 'open_devtools')))
+      await fp.click('#pref-nav-security')
+      await fp.waitForTimeout(150)
+      await fp.locator('input[aria-label="允许打开开发者工具"]').uncheck()
+      await fp.waitForTimeout(150)
+      await fp.keyboard.press('Escape')
+      await fp.waitForTimeout(200)
+      await fp.evaluate(() => (window.__calls.length = 0))
+      await fp.keyboard.press('Shift+F12')
+      await fp.waitForTimeout(250)
+      c.ok(
+        '关闭允许开发者工具后：侧栏隐藏开发者 tab，Shift+F12 不打开并显示错误条',
+        await fp.evaluate(() =>
+          !document.querySelector('#info-panel-tab-devtools') &&
+          !document.querySelector('#devtools-panel') &&
+          !window.__calls.some((c) => c[0] === 'open_devtools') &&
+          !!document.querySelector('.errorbar')
+        ),
+      )
+      await fp.evaluate(() => document.querySelector('.errorbar')?.click())
+      await featApp.menu('preferences')
+      await fp.waitForTimeout(200)
+      await fp.click('#pref-nav-security')
+      await fp.waitForTimeout(120)
+      await fp.locator('input[aria-label="允许打开开发者工具"]').check()
+      await fp.waitForTimeout(100)
+      await fp.keyboard.press('Escape')
+      await fp.waitForTimeout(150)
       // 第二轮：编码重开 / 属性 / 复制粘贴 / 内置帮助
       await featApp.loadDemo()
       await fp.evaluate(() => (window.__calls.length = 0))
@@ -2750,6 +3038,11 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       }),
     )
     // 长菜单不能溢出窗口：内容区可纵向滚动（无滚动条），上下箭头负责滚动
+    // （编辑菜单把查找收进二级菜单后不再溢出，用文件菜单继续守这条）
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(120)
+    await page.click('#menu-file')
+    await page.waitForTimeout(150)
     const menuBounds = await page.evaluate(() => {
       const popup = document.querySelector('.menu-popup')
       const scroll = document.querySelector('.menu-popup-scroll')
@@ -2772,7 +3065,7 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       JSON.stringify(menuBounds),
     )
     // 先悬停展开一个二级菜单，再点箭头滚动：二级菜单应收起
-    await page.locator('#menu-popup button.menu-item', { hasText: '选择' }).hover()
+    await page.locator('.menu-li-sub:has-text("导出")').hover()
     await page.waitForTimeout(150)
     const submenuOpen = await page.evaluate(() => !!document.querySelector('.menu-subpanel-portal'))
     await page.locator('.menu-scroll-arrow.bottom').click()
@@ -2790,6 +3083,10 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       '点菜单滚动箭头时收起已展开的二级菜单',
       submenuOpen && await page.evaluate(() => !document.querySelector('.menu-subpanel-portal')),
     )
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(120)
+    await page.click('#menu-edit')
+    await page.waitForTimeout(150)
     await page.locator('#menu-popup button.menu-item', { hasText: '数学工具' }).click()
     await page.waitForTimeout(200)
     const subBounds = await page.evaluate(() => {

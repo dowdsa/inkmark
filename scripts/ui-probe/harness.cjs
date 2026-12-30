@@ -167,14 +167,26 @@ window.__TAURI_INTERNALS__ = {
     ];
     if (cmd === 'search_in_folder') return { hits: ${hits}, truncated: false };
     if (cmd === 'list_markdown_files') return { files: ['/tmp/folder/demo.md', '/tmp/folder/todo.md', '/tmp/folder/notes/journal.md', '/tmp/folder/notes/readme.txt'], truncated: false };
-    if (cmd === 'list_documents') return [
+    if (cmd === 'list_documents') {
+      window.__listDocsArgs = args;
+      return [
       { path: '/tmp/folder/demo.md', excerpt: '这是一个用来对照 Typora 排版的中文段落。', mtime: Math.floor(Date.now() / 1000) - 86400 },
       { path: '/tmp/folder/notes/journal.md', excerpt: '今天的想法记录：把列表做成宽卡片。', mtime: Math.floor(Date.now() / 1000) - 3 * 86400 },
       { path: '/tmp/folder/notes/readme.txt', excerpt: '', mtime: null },
-      { path: '/tmp/folder/todo.md', excerpt: '待办事项：检查搜索结果与滚动条。', mtime: Math.floor(Date.now() / 1000) - 9 * 86400 },
-    ];
+        { path: '/tmp/folder/todo.md', excerpt: '待办事项：检查搜索结果与滚动条。', mtime: Math.floor(Date.now() / 1000) - 9 * 86400 },
+      ];
+    }
+    if (cmd === 'create_tree_entry') return String(args.parent).replace(/[\\/]+$/, '') + '/' + args.name;
+    if (cmd === 'unique_duplicate_path') {
+      const p = String(args.path);
+      const dot = p.lastIndexOf('.');
+      const base = dot > p.lastIndexOf('/') ? p.slice(0, dot) : p;
+      const ext = dot > p.lastIndexOf('/') ? p.slice(dot) : '';
+      return base + ' 副本' + ext;
+    }
     if (cmd === 'copy_image') return 'assets/img.png';
     if (cmd === 'upload_image') return window.__uploadUrl ?? 'https://cdn.example.com/uploaded.png';
+    if (cmd === 'upload_image_http') return window.__uploadHttpUrl ?? 'https://cdn.example.com/uploaded-http.png';
     if (cmd === 'save_history_version') {
       window.__historySaved = (window.__historySaved || []).concat([args]);
       return null;

@@ -677,6 +677,12 @@ Section Install
     {{/each}}
   {{/each}}
 
+  ; Add "New > Markdown Document" on Windows Explorer
+  SetRegView 64
+  WriteRegStr SHCTX "Software\Classes\.md\ShellNew" "NullFile" ""
+  WriteRegStr SHCTX "Software\Classes\.markdown\ShellNew" "NullFile" ""
+  SetRegView lastused
+
   ; Register deep links
   {{#each deep_link_protocols as |protocol| ~}}
     WriteRegStr SHCTX "Software\Classes\\{{protocol}}" "URL Protocol" ""
@@ -811,6 +817,12 @@ Section Uninstall
       !insertmacro APP_UNASSOCIATE "{{ext}}" "{{or association.name ext}}"
     {{/each}}
   {{/each}}
+
+  ; Remove "New" menu entries
+  SetRegView 64
+  DeleteRegValue SHCTX "Software\Classes\.md\ShellNew" "NullFile"
+  DeleteRegValue SHCTX "Software\Classes\.markdown\ShellNew" "NullFile"
+  SetRegView lastused
 
   ; Delete deep links
   {{#each deep_link_protocols as |protocol| ~}}

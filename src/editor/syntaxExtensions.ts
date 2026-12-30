@@ -13,6 +13,40 @@ import type { SequenceDiagramModule } from '@rokt33r/js-sequence-diagrams'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import { NodeSelection } from '@milkdown/kit/prose/state'
+import { flushLazyBlocks, observeLazyBlock } from './lazyRender.ts'
+
+/** 图片宽高只接受正整数字符串；百分比/auto 等非法值归 null（避免序列化出 =50% / NaN） */
+export function parseImageDimension(value: unknown): string | null {
+  if (value === null || value === undefined) return null
+  const s = String(value).trim()
+  if (!/^\d+$/.test(s)) return null
+  const n = Number(s)
+  return Number.isFinite(n) && n > 0 ? String(n) : null
+}
+
+/** 懒渲染中的异步渲染任务（katex / mermaid / flow / sequence），导出前要等它们全部完成 */
+const pendingLazyRenders = new Set<Promise<unknown>>()
+function trackLazyRender(p: Promise<unknown>): void {
+  pendingLazyRenders.add(p)
+  void p.finally(() => {
+    pendingLazyRenders.delete(p)
+  })
+}
+
+/** 强制渲染所有懒加载块并等待完成（PDF/图片/打印导出前调用：打印不触发 IntersectionObserver） */
+export async function flushLazyRenders(): Promise<void> {
+  flushLazyBlocks()
+  // 渲染可能级联触发新的异步任务（例如 katex 加载完成后再渲染），循环直到清空
+  while (pendingLazyRenders.size) {
+    await Promise.allSettled([...pendingLazyRenders])
+  }
+}
+
+/** 懒渲染 widget DOM → 清理函数（PM widget spec.destroy 在 DOM 被移除时调用，避免观察器/定时器泄漏） */
+const lazyWidgetCleanups = new WeakMap<Element, () => void>()
+
+/** 文档超过该字符数时，块级公式/图表才启用按视口懒渲染（小文档保持同步渲染） */
+const LAZY_BLOCK_DOC_SIZE = 50_000
 // 重库（mermaid ~1MB、katex、flowchart.js）全部改成按需动态 import：编辑器 chunk 本身已经拆出首屏，
 // 这三个只在文档里真的出现公式/图表时才加载（见下方 loadKatex / loadMermaid / loadFlowchartLib）
 import 'katex/dist/katex.min.css'
@@ -21,6 +55,7 @@ import {
   type SyntaxSwitches,
 } from './syntaxRemark.ts'
 import { t } from '../i18n.ts'
+import { imageSchema } from '@milkdown/kit/preset/commonmark'
 
 export type { SyntaxSwitches }
 
@@ -37,6 +72,85 @@ export function remarkSyntax(switches: SyntaxSwitches) {
     }
   })
 }
+
+/**
+ * 图片节点扩展：在 src/alt/title 之外记住 width/height。
+ * Markdown 里用 Typora 的 `![alt](src =300x200)` 表示尺寸；
+ * 序列化时仍写成 `image` 节点（title 暂存 `=WxH`，由 postprocessImageSizeSyntax 去引号）。
+ */
+export const sizedImageSchema = imageSchema.extendSchema((prev) => (ctx) => {
+  const base = prev(ctx)
+  const dimOf = (node: { attrs?: Record<string, unknown> } | undefined): { w: string | null; h: string | null } => {
+    return {
+      w: parseImageDimension(node?.attrs?.width),
+      h: parseImageDimension(node?.attrs?.height),
+    }
+  }
+  return {
+    ...base,
+    attrs: {
+      ...base.attrs,
+      width: { default: null },
+      height: { default: null },
+    },
+    parseDOM: [
+      {
+        tag: 'img[src]',
+        getAttrs: (dom: HTMLElement) => {
+          return {
+            src: dom.getAttribute('src') || '',
+            alt: dom.getAttribute('alt') || '',
+            title: dom.getAttribute('title') || dom.getAttribute('alt') || '',
+            width: parseImageDimension(dom.getAttribute('width')),
+            height: parseImageDimension(dom.getAttribute('height')),
+          }
+        },
+      },
+    ],
+    toDOM: (node: PMNode) => {
+      const { w, h } = dimOf(node)
+      const attrs: Record<string, string> = {
+        src: String(node.attrs.src ?? ''),
+        alt: String(node.attrs.alt ?? ''),
+        title: String(node.attrs.title ?? ''),
+      }
+      if (w) attrs.width = w
+      if (h) attrs.height = h
+      return ['img', attrs] as const
+    },
+    parseMarkdown: {
+      match: base.parseMarkdown.match,
+      runner: (state: ParserState, node: MarkdownNode, type: NodeType) => {
+        const rawTitle = String(node.title ?? '')
+        // 支持 =W / =WxH / =xH（仅高度）
+        const m = /^=(?:(\d+)(?:x(\d+))?|x(\d+))$/.exec(rawTitle)
+        state.addNode(type, {
+          src: String(node.url ?? ''),
+          alt: String(node.alt ?? ''),
+          title: m ? '' : rawTitle,
+          width: m ? (m[1] ?? null) : null,
+          height: m ? (m[2] ?? m[3] ?? null) : null,
+        })
+      },
+    },
+    toMarkdown: {
+      match: base.toMarkdown.match,
+      runner: (state: SerializerState, node: PMNode) => {
+        const { w, h } = dimOf(node)
+        if (w || h) {
+          const dim = h ? `${w ?? ''}x${h}` : (w ?? '')
+          state.addNode('image', undefined, undefined, {
+            title: `=${dim}`,
+            url: String(node.attrs.src ?? ''),
+            alt: String(node.attrs.alt ?? ''),
+          })
+          return
+        }
+        base.toMarkdown.runner(state, node)
+      },
+    },
+  }
+})
 
 // underlineSchema 已移到 structureSchemas.ts（无 CSS/DOM 依赖，Node 单测可直跑真实 PM schema）
 
@@ -315,6 +429,9 @@ function katexView(displayMode: boolean, editContext?: { view: EditorView; getPo
     let node = initialNode
     let disposed = false
     let editor: HTMLInputElement | null = null
+    const lazyBlock = displayMode && (editContext?.view.state.doc.content.size ?? 0) > LAZY_BLOCK_DOC_SIZE
+    let visible = !lazyBlock
+    let stopObserve: (() => void) | null = null
     const dom = document.createElement(displayMode ? 'div' : 'span')
     dom.className = displayMode ? 'math-block' : 'math-inline'
     const markError = (err: unknown) => {
@@ -330,21 +447,29 @@ function katexView(displayMode: boolean, editContext?: { view: EditorView; getPo
       dom.removeAttribute('title')
       if (!editor) dom.title = t('双击编辑公式')
       dom.textContent = value
-      void loadKatex()
-        .then((katex) => {
-          if (disposed || editor || String(node.attrs.value ?? '') !== value) return
-          try {
-            katex.render(value, dom, { throwOnError: false, displayMode })
-          } catch (err) {
+      // 块级公式在滚到附近前只显示 TeX 源码占位，避免大文档一次创建大量 KaTeX DOM
+      if (!visible) {
+        dom.classList.add('inkmark-lazy-block')
+        return
+      }
+      dom.classList.remove('inkmark-lazy-block')
+      trackLazyRender(
+        loadKatex()
+          .then((katex) => {
+            if (disposed || editor || String(node.attrs.value ?? '') !== value) return
+            try {
+              katex.render(value, dom, { throwOnError: false, displayMode })
+            } catch (err) {
+              dom.textContent = value
+              markError(err)
+            }
+          })
+          .catch((err: unknown) => {
+            if (disposed) return
             dom.textContent = value
             markError(err)
-          }
-        })
-        .catch((err: unknown) => {
-          if (disposed) return
-          dom.textContent = value
-          markError(err)
-        })
+          }),
+      )
     }
     const commitAndClose = () => {
       if (!editor) return
@@ -406,6 +531,15 @@ function katexView(displayMode: boolean, editContext?: { view: EditorView; getPo
     })
     inlineMathEditors.set(dom, openEditor)
     render()
+    if (lazyBlock) {
+      stopObserve = observeLazyBlock(dom, (isVisible) => {
+        if (!isVisible || visible) return
+        visible = true
+        stopObserve?.()
+        stopObserve = null
+        if (!editor) render()
+      })
+    }
     return {
       dom,
       update(next: PMNode) {
@@ -424,6 +558,8 @@ function katexView(displayMode: boolean, editContext?: { view: EditorView; getPo
       },
       destroy() {
         disposed = true
+        stopObserve?.()
+        stopObserve = null
         window.removeEventListener('inkmark:refresh-math', onRefresh)
         if (editor) {
           editor = null
@@ -648,7 +784,7 @@ export async function renderMermaidSvg(code: string): Promise<Element | null> {
   }
 }
 
-function mermaidDeco(after: number, code: string): Decoration {
+function mermaidDeco(after: number, code: string, lazy: boolean): Decoration {
   return Decoration.widget(
     after,
     (view, getPos) => {
@@ -674,32 +810,69 @@ function mermaidDeco(after: number, code: string): Decoration {
           // 位置已失效（文档刚变）就不处理
         }
       })
-      // 渲染是异步的：4 秒还没出 SVG 就把诊断写在原地（远程排障用，用户截图即得）
-      const timer = setTimeout(() => {
-        if (!div.querySelector('svg')) {
-          div.classList.add('mermaid-error')
-          div.textContent = t('图表渲染超时——请截图反馈')
-        }
-      }, 4000)
-      void renderMermaidSvg(code)
-        .then((el) => {
-          // 落地路径都要先撤看门狗，否则它会把结果盖成「渲染超时」
-          clearTimeout(timer)
-          if (!el) {
+      if (lazy) div.classList.add('inkmark-lazy-block')
+      // 大文档块级懒渲染：靠近视口才开始渲染，避免一次拉起所有图表库/SVG
+      let stopObserve: (() => void) | null = null
+      let timer: ReturnType<typeof setTimeout> | null = null
+      let disposed = false
+      const startRender = () => {
+        // 渲染是异步的：4 秒还没出 SVG 就把诊断写在原地（远程排障用，用户截图即得）
+        timer = setTimeout(() => {
+          if (disposed) return
+          if (!div.querySelector('svg')) {
             div.classList.add('mermaid-error')
-            div.textContent = t('图表渲染失败：SVG 解析不出来——请截图反馈')
-            return
+            div.textContent = t('图表渲染超时——请截图反馈')
           }
-          div.replaceChildren(el)
+        }, 4000)
+        trackLazyRender(
+          renderMermaidSvg(code)
+            .then((el) => {
+              // 落地路径都要先撤看门狗，否则它会把结果盖成「渲染超时」
+              if (timer) clearTimeout(timer)
+              if (disposed) return
+              div.classList.remove('inkmark-lazy-block')
+              if (!el) {
+                div.classList.add('mermaid-error')
+                div.textContent = t('图表渲染失败：SVG 解析不出来——请截图反馈')
+                return
+              }
+              div.replaceChildren(el)
+            })
+            .catch((e: unknown) => {
+              if (timer) clearTimeout(timer)
+              if (disposed) return
+              div.classList.remove('inkmark-lazy-block')
+              div.classList.add('mermaid-error')
+              div.textContent = t('图表渲染失败：{message}', { message: String(e).slice(0, 200) })
+            }),
+        )
+      }
+      if (lazy) {
+        stopObserve = observeLazyBlock(div, (isVisible) => {
+          if (!isVisible) return
+          stopObserve?.()
+          stopObserve = null
+          startRender()
         })
-        .catch((e: unknown) => {
-          clearTimeout(timer)
-          div.classList.add('mermaid-error')
-          div.textContent = t('图表渲染失败：{message}', { message: String(e).slice(0, 200) })
-        })
+      } else {
+        startRender()
+      }
+      lazyWidgetCleanups.set(div, () => {
+        disposed = true
+        if (timer) clearTimeout(timer)
+        stopObserve?.()
+        stopObserve = null
+      })
       return div
     },
-    { key: `mermaid-${simpleHash(code)}`, side: -1 },
+    {
+      key: `mermaid-${simpleHash(code)}`,
+      side: -1,
+      destroy: (dom) => {
+        lazyWidgetCleanups.get(dom as Element)?.()
+        lazyWidgetCleanups.delete(dom as Element)
+      },
+    },
   )
 }
 
@@ -764,39 +937,72 @@ export async function renderFenceSvg(lang: string, code: string): Promise<Elemen
   return svg ? sanitizeDiagramSvg(svg) : null
 }
 
-function fenceDiagramDeco(pos: number, code: string, lang: string): Decoration {
+function fenceDiagramDeco(pos: number, code: string, lang: string, lazy: boolean): Decoration {
   return Decoration.widget(
     pos,
     () => {
       const div = document.createElement('div')
-      div.className = 'mermaid-diagram diagram-flow'
-      void renderFenceSvg(lang, code)
-        .then((svg) => {
-          if (svg) div.replaceChildren(svg)
-          else div.textContent = code
+      div.className = `mermaid-diagram diagram-flow${lazy ? ' inkmark-lazy-block' : ''}`
+      let stopObserve: (() => void) | null = null
+      let disposed = false
+      const startRender = () => {
+        trackLazyRender(
+          renderFenceSvg(lang, code)
+            .then((svg) => {
+              if (disposed) return
+              div.classList.remove('inkmark-lazy-block')
+              if (svg) div.replaceChildren(svg)
+              else div.textContent = code
+            })
+            .catch((e: unknown) => {
+              if (disposed) return
+              div.classList.remove('inkmark-lazy-block')
+              div.classList.add('mermaid-error')
+              div.textContent = t('图表渲染失败：{message}', { message: String(e).slice(0, 120) })
+            }),
+        )
+      }
+      if (lazy) {
+        stopObserve = observeLazyBlock(div, (isVisible) => {
+          if (!isVisible) return
+          stopObserve?.()
+          stopObserve = null
+          startRender()
         })
-        .catch((e: unknown) => {
-          div.classList.add('mermaid-error')
-          div.textContent = t('图表渲染失败：{message}', { message: String(e).slice(0, 120) })
-        })
+      } else {
+        startRender()
+      }
+      lazyWidgetCleanups.set(div, () => {
+        disposed = true
+        stopObserve?.()
+        stopObserve = null
+      })
       return div
     },
-    { key: `diagram-${lang}-${simpleHash(code)}`, side: -1 },
+    {
+      key: `diagram-${lang}-${simpleHash(code)}`,
+      side: -1,
+      destroy: (dom) => {
+        lazyWidgetCleanups.get(dom as Element)?.()
+        lazyWidgetCleanups.delete(dom as Element)
+      },
+    },
   )
 }
 
 function scanMermaid(doc: PMNode): DecorationSet {
   const decos: Decoration[] = []
+  const lazy = doc.content.size > LAZY_BLOCK_DOC_SIZE
   doc.descendants((node, pos) => {
     if (node.type.name !== 'code_block') return true
     const lang = String(node.attrs.language ?? '')
     const after = pos + node.nodeSize
     if (lang === 'mermaid') {
-      decos.push(mermaidDeco(after, node.textContent))
+      decos.push(mermaidDeco(after, node.textContent, lazy))
       return false
     }
     if (lang === 'flow' || lang === 'sequence') {
-      decos.push(fenceDiagramDeco(after, node.textContent, lang))
+      decos.push(fenceDiagramDeco(after, node.textContent, lang, lazy))
       return false
     }
     return true
@@ -836,6 +1042,7 @@ export const mermaidPlugin = $prose(
             const add: Decoration[] = []
             // 边界插入（from === to 且正好在块尾）时 nodesBetween 不会下钻到结束于 from 的块，
             // 往左多扫一位；widget 用 side: -1 才不会随文档插入漂到下一段
+            const lazy = newState.doc.content.size > LAZY_BLOCK_DOC_SIZE
             newState.doc.nodesBetween(Math.max(0, from - 1), to, (node, pos) => {
               if (node.type.name === 'code_block') {
                 const lang = String(node.attrs.language ?? '')
@@ -845,8 +1052,8 @@ export const mermaidPlugin = $prose(
                   if (olds.length) decos = decos.remove(olds)
                   add.push(
                     lang === 'mermaid'
-                      ? mermaidDeco(pos + node.nodeSize, node.textContent)
-                      : fenceDiagramDeco(pos + node.nodeSize, node.textContent, lang),
+                      ? mermaidDeco(pos + node.nodeSize, node.textContent, lazy)
+                      : fenceDiagramDeco(pos + node.nodeSize, node.textContent, lang, lazy),
                   )
                 }
                 return false

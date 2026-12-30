@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { version } from '../package.json'
 import appIcon from '../src-tauri/icons/128x128.png'
-import { useSettings, updateSettings, resetSettings, type AppSettings } from './settings'
+import { useSettings, updateSettings, resetSettings, getSettings, type AppSettings } from './settings'
 import {
   systemInfo,
   pandocStatus,
   listHistoryVersions,
   readHistoryVersion,
   openFolderDialog,
+  confirmDialog,
   type HistoryVersion,
 } from './ipc'
 import { openUrl } from '@tauri-apps/plugin-opener'
@@ -21,7 +22,7 @@ import { useI18n } from './i18n'
  * 数据存 src/settings.ts（localStorage），控件直接 updateSettings。
  */
 
-type PrefCat = 'general' | 'editor' | 'image' | 'markdown' | 'export' | 'files'
+type PrefCat = 'general' | 'editor' | 'image' | 'markdown' | 'export' | 'files' | 'security'
 
 const PREFS_NAV: [PrefCat, string][] = [
   ['general', '通用'],
@@ -30,6 +31,7 @@ const PREFS_NAV: [PrefCat, string][] = [
   ['markdown', 'Markdown'],
   ['export', '导出'],
   ['files', '文件'],
+  ['security', '安全'],
 ]
 
 /** 一行设置：左标签 + 右侧控件 + 可选说明（同 Inkora 的 pref-row） */
@@ -179,16 +181,35 @@ function TextCommit({
   placeholder,
   mono,
   disabled,
+  multiline,
   onCommit,
 }: {
   value: string
   placeholder?: string
   mono?: boolean
   disabled?: boolean
+  /** 多行文本（textarea）：Enter 插入换行、失焦才提交；用于「每行一个 Key: Value」这类输入 */
+  multiline?: boolean
   onCommit: (v: string) => void
 }) {
   const [v, setV] = useState(value)
   useEffect(() => setV(value), [value])
+  if (multiline) {
+    return (
+      <textarea
+        className={`pref-input pref-input-text pref-input-multiline ${mono ? 'is-mono' : ''}`}
+        rows={3}
+        value={v}
+        placeholder={placeholder}
+        disabled={disabled}
+        spellCheck={false}
+        onChange={(e) => setV(e.target.value)}
+        onBlur={() => {
+          if (v !== value) onCommit(v)
+        }}
+      />
+    )
+  }
   return (
     <input
       type="text"
@@ -404,7 +425,7 @@ function EditorPane({ s }: { s: AppSettings }) {
             onChange={(v) => setE({ emojiAutocomplete: v })}
           />
         </Row>
-        <Row label={t('自动补全括号和引号')} hint={t('源码模式与代码块内输入括号/引号时自动配对')}>
+        <Row label={t('自动补全括号和引号')} hint={t('所见即所得、源码模式与代码块内输入括号/引号时自动配对')}>
           <Toggle
             checked={e.autoPairBrackets}
             label={t('自动补全括号和引号')}
@@ -534,7 +555,7 @@ function ImagePane({ s }: { s: AppSettings }) {
               { value: 'copyAssets', label: t('复制到 ./assets 文件夹') },
               { value: 'copyNamedAssets', label: t('复制到 ./${filename}.assets 文件夹') },
               { value: 'custom', label: t('复制到指定文件夹') },
-              { value: 'upload', label: t('通过命令上传') },
+              { value: 'upload', label: t('上传到图床') },
             ]}
           />
         </Row>
@@ -571,32 +592,106 @@ function ImagePane({ s }: { s: AppSettings }) {
         </Row>
       </Group>
       <Group title={t('图片上传')}>
-        <Row label={t('上传命令')} hint={t('执行命令上传图片，并把图片路径追加为最后一个参数；从输出里提取 http(s) URL。')}>
-          <TextCommit
-            value={im.uploadCommand}
-            placeholder="picgo upload"
-            mono
-            onCommit={(v) => updateSettings({ image: { uploadCommand: v } })}
+        <Row label={t('上传方式')}>
+          <Select
+            value={im.uploadMode}
+            onChange={(v) => updateSettings({ image: { uploadMode: v } })}
+            options={[
+              { value: 'command', label: t('命令行上传（PicGo/PicList/自定义命令）') },
+              { value: 'http', label: t('内置 HTTP 图床') },
+            ]}
           />
         </Row>
-        <Row label={t('预设')}>
-          <div className="pref-inline-row">
-            <button
-              type="button"
-              className="pref-btn"
-              onClick={() => updateSettings({ image: { uploadCommand: 'picgo upload', insertAction: 'upload' } })}
-            >
-              PicGo-Core
-            </button>
-            <button
-              type="button"
-              className="pref-btn"
-              onClick={() => updateSettings({ image: { uploadCommand: 'piclist upload', insertAction: 'upload' } })}
-            >
-              PicList
-            </button>
-          </div>
-        </Row>
+        {im.uploadMode === 'http' ? (
+          <>
+            <Row label={t('图床上传地址')} hint={t('接收 multipart/form-data 上传的 http(s) 接口地址')}>
+              <TextCommit
+                value={im.httpEndpoint}
+                placeholder="https://example.com/api/upload"
+                mono
+                onCommit={(v) => updateSettings({ image: { httpEndpoint: v.trim() } })}
+              />
+            </Row>
+            <Row label={t('表单字段名')} hint={t('文件字段名，默认 file')}>
+              <TextCommit
+                value={im.httpField}
+                placeholder="file"
+                mono
+                onCommit={(v) => updateSettings({ image: { httpField: v.trim() } })}
+              />
+            </Row>
+            <Row label={t('响应 URL 路径')} hint={t('JSON 路径如 data.url；留空则从响应文本提取首个 http(s) URL')}>
+              <TextCommit
+                value={im.httpResponsePath}
+                placeholder="data.url"
+                mono
+                onCommit={(v) => updateSettings({ image: { httpResponsePath: v.trim() } })}
+              />
+            </Row>
+            <Row label={t('访问令牌')} hint={t('可选；需要鉴权的图床填写')}>
+              <TextCommit
+                value={im.httpToken}
+                placeholder=""
+                mono
+                onCommit={(v) => updateSettings({ image: { httpToken: v.trim() } })}
+              />
+            </Row>
+            <Row label={t('令牌请求头')}>
+              <TextCommit
+                value={im.httpTokenHeader}
+                placeholder="Authorization"
+                mono
+                onCommit={(v) => updateSettings({ image: { httpTokenHeader: v.trim() } })}
+              />
+            </Row>
+            <Row label={t('令牌前缀')} hint={t('例如 Bearer ；留空则直接发送令牌')}>
+              <TextCommit
+                value={im.httpTokenPrefix}
+                placeholder="Bearer "
+                mono
+                onCommit={(v) => updateSettings({ image: { httpTokenPrefix: v } })}
+              />
+            </Row>
+            <Row label={t('额外请求头')} hint={t('每行一个 Key: Value')}>
+              <TextCommit
+                value={im.httpExtraHeaders}
+                placeholder={'X-API-Key: ...\nX-Other: ...'}
+                mono
+                multiline
+                onCommit={(v) => updateSettings({ image: { httpExtraHeaders: v } })}
+              />
+            </Row>
+          </>
+        ) : (
+          <>
+            <Row label={t('上传命令')} hint={t('执行命令上传图片，并把图片路径追加为最后一个参数；从输出里提取 http(s) URL。')}>
+              <TextCommit
+                value={im.uploadCommand}
+                placeholder="picgo upload"
+                mono
+                onCommit={(v) => updateSettings({ image: { uploadCommand: v } })}
+              />
+            </Row>
+            <Row label={t('预设')}>
+              <div className="pref-inline-row">
+                <button
+                  type="button"
+                  className="pref-btn"
+                  onClick={() => updateSettings({ image: { uploadCommand: 'picgo upload', insertAction: 'upload' } })}
+                >
+                  PicGo-Core
+                </button>
+                <button
+                  type="button"
+                  className="pref-btn"
+                  onClick={() => updateSettings({ image: { uploadCommand: 'piclist upload', insertAction: 'upload' } })}
+                >
+                  PicList
+                </button>
+              </div>
+            </Row>
+          </>
+        )}
       </Group>
     </>
   )
@@ -842,7 +937,20 @@ function ExportPane({ s, themes }: { s: AppSettings; themes: Theme[] }) {
               <button
                 type="button"
                 className="pref-btn"
-                onClick={() => void openUrl('https://pandoc.org/installing.html').catch(() => {})}
+                onClick={() => {
+                  void (async () => {
+                    const url = 'https://pandoc.org/installing.html'
+                    if (getSettings().security.confirmExternalLinks) {
+                      const ok = await confirmDialog(t('要打开外部链接吗？\n{url}', { url }), {
+                        title: t('打开链接'),
+                        okLabel: t('打开'),
+                        cancelLabel: t('取消'),
+                      })
+                      if (!ok) return
+                    }
+                    await openUrl(url)
+                  })().catch(() => {})
+                }}
               >
                 {t('获取 Pandoc')}
               </button>
@@ -855,6 +963,21 @@ function ExportPane({ s, themes }: { s: AppSettings; themes: Theme[] }) {
             placeholder="/opt / homebrew / bin / pandoc"
             mono
             onCommit={(v) => setEx({ pandocPath: v.trim() })}
+          />
+        </Row>
+        <Row label={t('额外参数')} hint={t('传给 Pandoc 的自定义参数，如 --toc --pdf-engine=xelatex')}>
+          <TextCommit
+            value={ex.pandocExtraArgs}
+            placeholder="--toc"
+            mono
+            onCommit={(v) => setEx({ pandocExtraArgs: v.trim() })}
+          />
+        </Row>
+        <Row label={t('生成完整文档')} hint={t('给 Pandoc 加 --standalone')}>
+          <Toggle
+            checked={ex.pandocStandalone}
+            label={t('生成完整文档')}
+            onChange={(v) => setEx({ pandocStandalone: v })}
           />
         </Row>
       </Group>
@@ -940,6 +1063,34 @@ function FilesPane({ s }: { s: AppSettings }) {
   )
 }
 
+function SecurityPane({ s }: { s: AppSettings }) {
+  const { t } = useI18n()
+  const sec = s.security
+  const setSec = (patch: Partial<AppSettings['security']>) => updateSettings({ security: patch })
+  return (
+    <>
+      <Group title={t('外部内容')}>
+        <Row label={t('打开外部链接前确认')} hint={t('点击官网、反馈等外部链接时先弹出确认')}>
+          <Toggle
+            checked={sec.confirmExternalLinks}
+            label={t('打开外部链接前确认')}
+            onChange={(v) => setSec({ confirmExternalLinks: v })}
+          />
+        </Row>
+      </Group>
+      <Group title={t('调试')}>
+        <Row label={t('允许打开开发者工具')} hint={t('关闭后视图菜单的开发者工具不可用')}>
+          <Toggle
+            checked={sec.allowDevTools}
+            label={t('允许打开开发者工具')}
+            onChange={(v) => setSec({ allowDevTools: v })}
+          />
+        </Row>
+      </Group>
+    </>
+  )
+}
+
 export function PrefsPanel({
   themes,
   hasPath = false,
@@ -999,6 +1150,7 @@ export function PrefsPanel({
           {cat === 'markdown' && <MarkdownPane s={s} />}
           {cat === 'export' && <ExportPane s={s} themes={themes} />}
           {cat === 'files' && <FilesPane s={s} />}
+          {cat === 'security' && <SecurityPane s={s} />}
         </div>
       </div>
     </div>
@@ -1185,17 +1337,20 @@ export function AboutPanel() {
 export function ShortcutsPanel() {
   const { t } = useI18n()
   const rows: [string, string][] = [
-    ['Ctrl+O / Ctrl+S / Ctrl+Shift+S / Ctrl+N', t('打开 / 保存 / 另存为 / 新建')],
-    ['Ctrl+/', t('切换源代码模式')],
-    ['Ctrl+Shift+M', t('切换分栏预览模式')],
-    ['Ctrl+Shift+L', t('显示／隐藏侧边栏')],
-    ['Ctrl+Shift+1 / 2 / 3', t('大纲 / 文件')],
-    ['Ctrl+B / Ctrl+I', t('粗体 / 斜体')],
-    ['Ctrl+1…6 / Ctrl+0', t('一到六级标题 / 正文')],
-    ['Ctrl+Shift+Q / Ctrl+Shift+K', t('引用 / 代码块')],
-    ['Ctrl+T', t('表格')],
-    ['Ctrl+Z / Ctrl+Shift+Z', t('撤销 / 重做')],
-    [t('Alt+F 等'), t('打开对应菜单（文件/编辑/段落/格式/视图/主题/帮助）')],
+    ['Ctrl+O / Ctrl+S / Ctrl+Shift+S / Ctrl+N / Ctrl+W', t('打开 / 保存 / 另存为 / 新建标签页 / 关闭标签页')],
+    ['Ctrl+P / Ctrl+F / Ctrl+H', t('快速打开 / 查找 / 查找与替换')],
+    ['Ctrl+/ / Ctrl+Shift+M', t('切换源代码模式 / 切换分栏预览模式')],
+    ['Ctrl+Shift+L / Ctrl+Shift+1 / 2 / 3', t('显示／隐藏侧边栏 / 大纲 / 文档列表 / 文件树')],
+    ['Ctrl+Shift+N / Ctrl+Shift+O / Ctrl+Shift+F', t('新建窗口 / 打开文件夹 / 搜索当前文件夹')],
+    ['Ctrl+B / Ctrl+I / Ctrl+U / Ctrl+K', t('粗体 / 斜体 / 下划线 / 链接')],
+    ['Ctrl+1…6 / Ctrl+0 / Ctrl+= / Ctrl+-', t('一到六级标题 / 正文 / 提升或降低标题级别')],
+    ['Ctrl+Shift+Q / Ctrl+Shift+K / Ctrl+Shift+[ / Ctrl+Shift+]', t('引用 / 代码块 / 有序列表 / 无序列表')],
+    ['Ctrl+T / Ctrl+Shift+I / Ctrl+\\', t('表格 / 图片 / 清除格式')],
+    ['Ctrl+Shift+X / Ctrl+Shift+C / Ctrl+Shift+V', t('任务列表 / 复制为 Markdown / 粘贴为纯文本')],
+    ['F8 / F9 / F3 / Shift+F3', t('专注模式 / 打字机模式 / 查找下一个 / 查找上一个')],
+    ['F11 / Shift+F12', t('切换全屏 / 开发者工具')],
+    ['Ctrl+Shift+= / Ctrl+Shift+- / Ctrl+Shift+0', t('放大 / 缩小 / 实际大小')],
+    ['Ctrl+Z / Ctrl+Shift+Z / Ctrl+Tab', t('撤销 / 重做 / 切换标签页')],
   ]
   return (
     <div className="megamenu-menu-panel">

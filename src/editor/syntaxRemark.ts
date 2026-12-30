@@ -31,6 +31,116 @@ import type { Processor } from 'unified'
 import remarkMath from 'remark-math'
 import { EMOJI_SHORTCODES } from './emojiShortcodes.ts'
 
+/**
+ * 在 Markdown 文本的代码区之外应用转换：跳过围栏代码块（``` / ~~~）、4 空格/tab 缩进代码行、
+ * 以及行内代码片段（支持多个反引号包裹）。很多解析前/序列化后的文本预处理都要用，
+ * 不能直接对整篇字符串跑正则（会改写用户代码块内容）。
+ */
+function mapMarkdownOutsideCode(markdown: string, transformSegment: (segment: string) => string): string {
+  const lines = markdown.split('\n')
+  let fence: string | null = null
+  const outLines: string[] = []
+  for (const line of lines) {
+    const fenceMatch = /^ {0,3}(`{3,}|~{3,})/.exec(line)
+    if (fence) {
+      // 围栏内原样保留；遇到同字符且长度不短的闭合围栏结束
+      outLines.push(line)
+      if (fenceMatch && fenceMatch[1][0] === fence[0] && fenceMatch[1].length >= fence.length) fence = null
+      continue
+    }
+    if (fenceMatch) {
+      fence = fenceMatch[1]
+      outLines.push(line)
+      continue
+    }
+    // 缩进代码块（4 空格 / tab 开头）原样保留
+    if (/^( {4}|\t)/.test(line)) {
+      outLines.push(line)
+      continue
+    }
+    // 按行内代码片段拆开：只转换代码外的部分。
+    // 反引号未闭合时按普通文本保留并前进（旧实现 indexOf 返回 i 会原地死循环）；
+    // 反斜杠转义的 \` 不算代码分隔符。
+    let out = ''
+    let plain = ''
+    const flushPlain = () => {
+      if (plain) {
+        out += transformSegment(plain)
+        plain = ''
+      }
+    }
+    let i = 0
+    while (i < line.length) {
+      if (line[i] === '\\' && i + 1 < line.length) {
+        plain += line.slice(i, i + 2)
+        i += 2
+        continue
+      }
+      if (line[i] === '`') {
+        let ticks = 0
+        while (line[i + ticks] === '`') ticks++
+        // 找与起始长度相同的闭合反引号串（CommonMark code span 规则）
+        let j = i + ticks
+        let close = -1
+        while (j < line.length) {
+          if (line[j] === '`') {
+            let run = 0
+            while (line[j + run] === '`') run++
+            if (run === ticks) {
+              close = j
+              break
+            }
+            j += run
+          } else {
+            j += 1
+          }
+        }
+        if (close >= 0) {
+          flushPlain()
+          out += line.slice(i, close + ticks)
+          i = close + ticks
+        } else {
+          // 未闭合：当普通文本保留，继续处理同一行后面的内容
+          plain += line.slice(i, i + ticks)
+          i += ticks
+        }
+        continue
+      }
+      plain += line[i]
+      i += 1
+    }
+    flushPlain()
+    outLines.push(out)
+  }
+  return outLines.join('\n')
+}
+
+const IMAGE_OPEN = String.raw`(!\[(?:\\.|[^\]\\\n])*\]\(\s*)`
+const IMAGE_DEST = String.raw`((?:[^()\n]|\([^()\n]*\))+?)`
+const IMAGE_SIZE_DIM = String.raw`(?:(\d+)x(\d+)|(\d+)|x(\d+))`
+
+/** Typora 图片尺寸语法 `![alt](src =300x200)` / `=300` / `=x200`：解析前转成合法 Markdown title，序列化后去掉引号 */
+export function preprocessImageSizeSyntax(md: string): string {
+  const re = new RegExp(`${IMAGE_OPEN}${IMAGE_DEST}(\\s+=)${IMAGE_SIZE_DIM}(\\s*\\))`, 'g')
+  return mapMarkdownOutsideCode(md, (segment) =>
+    segment.replace(
+      re,
+      (_m, open: string, dest: string, _eq: string, w1: string | undefined, h1: string | undefined, w2: string | undefined, h2: string | undefined, close: string) => {
+        const dim = w1 != null && h1 != null ? `${w1}x${h1}` : w2 != null ? w2 : `x${h2}`
+        return `${open}${dest} "=${dim}"${close}`
+      },
+    ),
+  )
+}
+
+/** 把序列化后 `![alt](src "=300x200")` 还原成 Typora 的 `![alt](src =300x200)`（跳过代码区） */
+export function postprocessImageSizeSyntax(md: string): string {
+  const re = new RegExp(`${IMAGE_OPEN}${IMAGE_DEST}\\s+"=((?:\\d+x\\d+)|(?:\\d+)|(?:x\\d+))"\\)`, 'g')
+  return mapMarkdownOutsideCode(md, (segment) =>
+    segment.replace(re, (_m, open: string, dest: string, dim: string) => `${open}${dest} =${dim})`),
+  )
+}
+
 export interface SyntaxSwitches {
   highlight: boolean
   subscript: boolean
@@ -367,66 +477,12 @@ export function preprocessUnicodePunctuation(markdown: string): string {
     if (!title.includes('"')) return `](${a}"${title}")`
     return `](${a}'${title.replace(/'/g, "\\'")}')`
   }
-  const convertSegment = (seg: string): string => {
+  return mapMarkdownOutsideCode(markdown, (seg) => {
     let out = seg.replace(/^([ \t]*)[》＞][ \t]?/gm, '$1> ')
     out = out.replace(/\]\(([^()\n]*?)[‘’]([^()\n]*?)[‘’]\)/g, (_, a: string, b: string) => convertTitle(a, b))
     out = out.replace(/\]\(([^()\n]*?)[“”]([^()\n]*?)[“”]\)/g, (_, a: string, b: string) => convertTitle(a, b))
     return out
-  }
-  /** 把一行按行内代码片段拆开：只处理代码外的部分（支持多反引号围起来的行内代码） */
-  const convertInline = (line: string): string => {
-    let out = ''
-    let i = 0
-    while (i < line.length) {
-      if (line[i] === '`') {
-        let ticks = 0
-        while (line[i + ticks] === '`') ticks++
-        const fence = '`'.repeat(ticks)
-        const end = line.indexOf(fence, i + ticks)
-        // 找不到闭合就把剩余部分当普通文本处理（不吞内容）
-        if (end >= 0) {
-          out += line.slice(i, end + ticks)
-          i = end + ticks
-          continue
-        }
-      }
-      // 取到下一个行内代码起点前的普通片段
-      const next = line.indexOf('`', i)
-      if (next < 0) {
-        out += convertSegment(line.slice(i))
-        break
-      }
-      out += convertSegment(line.slice(i, next))
-      i = next
-    }
-    return out
-  }
-  const lines = markdown.split('\n')
-  let fence: string | null = null
-  const outLines: string[] = []
-  for (const line of lines) {
-    const fenceMatch = /^ {0,3}(`{3,}|~{3,})/.exec(line)
-    if (fence) {
-      // 围栏内原样保留；遇到同字符且长度不短的闭合围栏结束
-      outLines.push(line)
-      if (fenceMatch && fenceMatch[1][0] === fence[0] && fenceMatch[1].length >= fence.length) {
-        fence = null
-      }
-      continue
-    }
-    if (fenceMatch) {
-      fence = fenceMatch[1]
-      outLines.push(line)
-      continue
-    }
-    // 缩进代码块（4 空格 / tab 开头）原样保留
-    if (/^( {4}|\t)/.test(line)) {
-      outLines.push(line)
-      continue
-    }
-    outLines.push(convertInline(line))
-  }
-  return outLines.join('\n')
+  })
 }
 
 export function registerSyntaxExtensions(processor: Processor, switches: SyntaxSwitches) {

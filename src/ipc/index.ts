@@ -78,10 +78,6 @@ export function takeLaunchFiles(): Promise<string[]> {
   return invoke<string[]>('take_launch_files')
 }
 
-export function openDevTools(): Promise<void> {
-  return invoke('open_devtools')
-}
-
 export function clearRecentFiles(): Promise<void> {
   return invoke('clear_recent_files')
 }
@@ -90,14 +86,27 @@ export function newWindow(): Promise<void> {
   return invoke('new_window')
 }
 
+/** 侧栏新建文件/文件夹 */
+export function createTreeEntry(parent: string, name: string, isDir: boolean): Promise<string> {
+  return invoke<string>('create_tree_entry', { parent, name, isDir })
+}
+
+/** 为「创建副本」生成同目录不冲突的新路径 */
+export function uniqueDuplicatePath(path: string): Promise<string> {
+  return invoke<string>('unique_duplicate_path', { path })
+}
+
 /** 保存文件；不传 encoding 时沿用该路径读入时记住的字符集。返回新的 mtime 与实际字符集 */
 export function writeFile(
   path: string,
   content: string,
   encoding?: TextEncoding,
+  /** 独占新建：目标已存在直接失败（不覆盖） */
+  exclusive?: boolean,
 ): Promise<WriteResult> {
   const args: Record<string, unknown> = { path, content }
   if (encoding) args.encoding = encoding
+  if (exclusive) args.exclusive = true
   return invoke<WriteResult>('write_file', args)
 }
 
@@ -253,6 +262,12 @@ export function updateMenu(state: {
   indentFirstLine: boolean
   preserveLineBreaks: boolean
   lineEnding: string
+  hasFolder: boolean
+  pinnedFiles: string[]
+  pinnedFolders: string[]
+  allowDevTools: boolean
+  /** 当前是所见即所得模式（源码/分栏模式下大量富文本命令未实现／不可用） */
+  wysiwyg: boolean
 }): Promise<void> {
   // Rust 侧收的是一个 MenuSync 结构体（避开 clippy 的 too_many_arguments），所以包一层 sync
   return invoke('update_menu', { sync: state })
@@ -289,6 +304,35 @@ export function uploadImage(
 ): Promise<string> {
   return invoke<string>('upload_image', {
     command,
+    src: opts.src ?? null,
+    data: opts.data ?? null,
+    name: opts.name ?? null,
+  })
+}
+
+export interface UploadImageHttpOptions {
+  endpoint: string
+  field?: string
+  token?: string
+  tokenHeader?: string
+  tokenPrefix?: string
+  extraHeaders?: string
+  responsePath?: string
+  src?: string
+  data?: string
+  name?: string
+}
+
+/** 内置 HTTP 图床上传（multipart/form-data，返回解析出的图片 URL） */
+export function uploadImageHttp(opts: UploadImageHttpOptions): Promise<string> {
+  return invoke<string>('upload_image_http', {
+    endpoint: opts.endpoint,
+    field: opts.field ?? null,
+    token: opts.token ?? null,
+    tokenHeader: opts.tokenHeader ?? null,
+    tokenPrefix: opts.tokenPrefix ?? null,
+    extraHeaders: opts.extraHeaders ?? null,
+    responsePath: opts.responsePath ?? null,
     src: opts.src ?? null,
     data: opts.data ?? null,
     name: opts.name ?? null,
@@ -338,6 +382,8 @@ export function exportPandoc(
   markdown: string,
   resourceDir?: string,
   pandoc?: string,
+  extraArgs?: string[],
+  standalone?: boolean,
 ): Promise<void> {
   return invoke('export_pandoc', {
     format,
@@ -345,6 +391,8 @@ export function exportPandoc(
     markdown,
     resourceDir,
     pandoc: pandoc?.trim() || null,
+    extraArgs: extraArgs ?? null,
+    standalone: standalone ?? null,
   })
 }
 
@@ -365,8 +413,8 @@ export interface DocEntry {
 }
 
 /** 文档列表（侧栏文件 tab 的扁平列表）：文件 + 摘要 + 修改时间 */
-export function listDocuments(root: string): Promise<DocEntry[]> {
-  return invoke<DocEntry[]>('list_documents', { root })
+export function listDocuments(root: string, opts?: TreeOptions): Promise<DocEntry[]> {
+  return invoke<DocEntry[]>('list_documents', opts ? { root, opts } : { root })
 }
 
 /** 「文件 → 导入」：这些格式走系统 Pandoc 转成 markdown */
@@ -583,6 +631,8 @@ export interface SearchHit {
   path: string
   line: number
   text: string
+  /** 该行首个可见匹配在文件内的出现序号（0 基）；`null` 表示只在 Markdown 源语法里命中（WYSIWYG 无对应文本） */
+  occurrence?: number | null
 }
 
 export interface SearchResult {

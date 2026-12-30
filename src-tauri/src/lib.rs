@@ -6,6 +6,7 @@ use std::sync::{Mutex, OnceLock};
 
 use base64::Engine;
 use tauri::{Emitter, Manager};
+use ureq::OrAnyStatus;
 
 mod menu;
 use menu::{build_menu, set_menu_language, update_menu};
@@ -90,9 +91,6 @@ fn focus_main_window(app: &tauri::AppHandle) {
     }
 }
 
-/// 切换开发者工具：已打开则关闭（macOS/Linux 生效；Windows 的 wry 没有关闭/查询实现，退回只打开）。
-/// `tauri` 的 devtools feature 只在 debug 构建默认可用：release 包不带 devtools（不把调试器暴露给用户），
-/// 此时这个命令是空操作，菜单里的「开发者工具」项也在 `menu.rs` 按同一条件禁用。
 static WINDOW_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// 新建窗口。必须 async：同步 command 在 Windows 主事件循环线程里 `build()` 会死锁（WebView2 初始化等消息泵）。
@@ -104,7 +102,7 @@ fn new_window(app: tauri::AppHandle) -> Result<(), String> {
     let label = format!("window-{n}");
     let win = WebviewWindowBuilder::new(&app, label, WebviewUrl::App("index.html".into()))
         .title("inkmark")
-        .inner_size(1200.0, 960.0)
+        .inner_size(1200.0, 800.0)
         .min_inner_size(640.0, 400.0)
         .decorations(false)
         .visible(false)
@@ -113,20 +111,6 @@ fn new_window(app: tauri::AppHandle) -> Result<(), String> {
     // 新窗口会继承 app 的全局菜单；不隐藏的话 Windows/Linux 会把原生菜单栏画在无边框标题栏上
     let _ = win.hide_menu();
     Ok(())
-}
-
-#[tauri::command]
-fn open_devtools(app: tauri::AppHandle) {
-    #[cfg(any(debug_assertions, feature = "devtools"))]
-    if let Some(win) = app.get_webview_window("main") {
-        if win.is_devtools_open() {
-            win.close_devtools();
-        } else {
-            win.open_devtools();
-        }
-    }
-    #[cfg(not(any(debug_assertions, feature = "devtools")))]
-    let _ = app;
 }
 
 #[tauri::command]
@@ -434,17 +418,43 @@ fn write_file(
     path: String,
     content: String,
     encoding: Option<String>,
+    exclusive: Option<bool>,
 ) -> Result<WriteResult, String> {
     use std::io::Write as _;
     let target = resolve_write_target(&path);
     let target_text = target.to_string_lossy().into_owned();
-    let seq = TMP_SEQ.fetch_add(1, AtomicOrdering::Relaxed);
-    let tmp = format!("{target_text}.{}.{}.inkmark-tmp", std::process::id(), seq);
     let requested = match encoding.as_deref() {
         Some(name) => parse_encoding(name)?,
         None => encoding_of(&path),
     };
     let (bytes, actual) = encode_content(requested, &content);
+    // 独占新建（创建副本用）：目标已存在就失败，绝不覆盖（避免「查重路径 → 写盘」之间的 TOCTOU）
+    if exclusive == Some(true) {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+            .map_err(|e| {
+                if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    format!("目标路径已存在: {target_text}")
+                } else {
+                    format!("写入失败 {path}: {e}")
+                }
+            })?;
+        if let Err(e) = file.write_all(&bytes).and_then(|_| file.sync_all()) {
+            drop(file);
+            let _ = fs::remove_file(&target);
+            return Err(format!("写入失败 {path}: {e}"));
+        }
+        drop(file);
+        remember_encoding(&path, actual);
+        return Ok(WriteResult {
+            mtime: file_mtime(&target_text)?,
+            encoding: encoding_name(actual).to_string(),
+        });
+    }
+    let seq = TMP_SEQ.fetch_add(1, AtomicOrdering::Relaxed);
+    let tmp = format!("{target_text}.{}.{}.inkmark-tmp", std::process::id(), seq);
     #[cfg(unix)]
     let original_permissions = fs::metadata(&target).ok().map(|meta| meta.permissions());
     let mut file = fs::File::create(&tmp).map_err(|e| format!("写入失败 {path}: {e}"))?;
@@ -709,11 +719,19 @@ fn export_pandoc(
     markdown: String,
     resource_dir: Option<String>,
     pandoc: Option<String>,
+    extra_args: Option<Vec<String>>,
+    standalone: Option<bool>,
 ) -> Result<(), String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
     let mut cmd = Command::new(pandoc_bin(pandoc.as_deref()));
     cmd.args(["-f", "markdown", "-t", &format, "-o", &target]);
+    if standalone.unwrap_or(false) {
+        cmd.arg("--standalone");
+    }
+    if let Some(args) = extra_args {
+        cmd.args(args);
+    }
     if let Some(dir) = resource_dir
         .as_deref()
         .map(str::trim)
@@ -1155,6 +1173,72 @@ fn delete_path(path: String) -> Result<(), String> {
     Ok(())
 }
 
+/// 侧栏新建文件/文件夹：名称不能带路径分隔符，目标已存在时拒绝
+#[tauri::command(async)]
+fn create_tree_entry(
+    parent: String,
+    name: String,
+    is_dir: bool,
+) -> Result<String, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("名称不能为空".into());
+    }
+    if trimmed == "." || trimmed == ".." || trimmed.contains('/') || trimmed.contains('\\') {
+        return Err("名称不能包含路径分隔符".into());
+    }
+    // Windows：盘符（`C:foo` 会被 PathBuf::join 清空父目录）与 NTFS 备用数据流（`a.md:stream`）都要拒
+    if trimmed.contains(':') || Path::new(trimmed).components().count() != 1 {
+        return Err("名称不能包含非法字符".into());
+    }
+    let base = PathBuf::from(&parent);
+    if !base.is_dir() {
+        return Err(format!("目标文件夹不存在: {parent}"));
+    }
+    let target = base.join(trimmed);
+    if target.exists() {
+        return Err(format!("目标路径已存在: {}", target.to_string_lossy()));
+    }
+    if is_dir {
+        fs::create_dir_all(&target).map_err(|e| format!("创建文件夹失败: {e}"))?;
+    } else {
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+            .map_err(|e| format!("创建文件失败: {e}"))?;
+        file.sync_all().ok();
+    }
+    Ok(target.to_string_lossy().into_owned())
+}
+
+/// 「创建副本」：在同目录找一个不冲突的「文件名 副本.md」路径（只返回路径，内容由前端写入当前缓冲区）
+#[tauri::command(async)]
+fn unique_duplicate_path(path: String) -> Result<String, String> {
+    let src = PathBuf::from(&path);
+    let parent = src.parent().ok_or("路径没有父目录")?;
+    let stem = src
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .ok_or("路径没有文件名")?;
+    let ext = src
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    for n in 1..1000 {
+        let name = if n == 1 {
+            format!("{stem} 副本{ext}")
+        } else {
+            format!("{stem} 副本 {n}{ext}")
+        };
+        let candidate = parent.join(name);
+        if !candidate.exists() {
+            return Ok(candidate.to_string_lossy().into_owned());
+        }
+    }
+    Err("无法生成副本文件名".into())
+}
+
 #[derive(serde::Serialize)]
 struct MarkdownList {
     files: Vec<String>,
@@ -1303,16 +1387,105 @@ fn markdown_excerpt(raw: &str) -> String {
 
 /// 文档列表视图（侧栏文件 tab 的扁平列表）：递归列出全部 Markdown 文件 + 摘要 + 修改时间
 /// （摘要只读每个文件前 2KB，不整文件读取，大文件夹也快）
+/// 文档列表（侧栏文件 tab 的扁平列表）：按偏好设置 → 文件 的过滤（markdown/all/custom glob）、
+/// 显示隐藏文件、排序方式/升降序递归列出文件，取每个文件前 2KB 生成摘要。
+/// 最多 5000 条封顶；跳过隐藏目录（未开显示隐藏时）与 node_modules；按真实目录去重防符号链接环。
 #[tauri::command(async)]
-fn list_documents(root: String) -> Result<Vec<DocEntry>, String> {
-    let list = list_markdown_files(root)?;
-    let mut out = Vec::with_capacity(list.files.len());
-    for path in list.files {
-        let mtime = fs::metadata(&path)
-            .ok()
-            .and_then(|m| m.modified().ok())
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs());
+fn list_documents(root: String, opts: Option<TreeOptions>) -> Result<Vec<DocEntry>, String> {
+    const MD_EXTS: &[&str] = &[
+        "md", "markdown", "mdown", "mkd", "mkdn", "mdwn", "mdx", "qmd", "rmd", "txt", "text",
+    ];
+    let o = opts.unwrap_or_default();
+    let filter = o.filter.as_deref().unwrap_or("markdown").to_string();
+    let glob = o.glob.clone().unwrap_or_default();
+    let show_hidden = o.show_hidden.unwrap_or(false);
+    let sort = o.sort.as_deref().unwrap_or("natural").to_string();
+    let desc = o.sort_dir.as_deref().unwrap_or("asc") == "desc";
+    let root_path = PathBuf::from(&root);
+    // (path, 相对路径, mtime, 排序用 mtime, 排序用 ctime)
+    let mut found: Vec<(String, String, Option<u64>, u64, u64)> = Vec::new();
+    let mut visited = HashSet::new();
+    if let Ok(canon) = fs::canonicalize(&root) {
+        visited.insert(canon);
+    }
+    let mut stack = vec![root_path.clone()];
+    'outer: while let Some(dir) = stack.pop() {
+        let entries = match fs::read_dir(&dir) {
+            Ok(e) => e,
+            Err(_) => continue, // 权限不够的目录跳过，不让整次索引失败
+        };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !show_hidden && name.starts_with('.') {
+                continue;
+            }
+            if p.is_dir() {
+                if name != "node_modules" {
+                    if let Ok(canon) = fs::canonicalize(&p) {
+                        if visited.insert(canon) {
+                            stack.push(p);
+                        }
+                    }
+                }
+                continue;
+            }
+            let rel = p
+                .strip_prefix(&root_path)
+                .map(|x| x.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_else(|_| name.clone());
+            if filter == "markdown" {
+                let ext = p
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if !MD_EXTS.contains(&ext.as_str()) {
+                    continue;
+                }
+            } else if filter == "custom" && !(glob_match(&glob, &rel) || glob_match(&glob, &name)) {
+                continue;
+            }
+            let meta = fs::metadata(&p).ok();
+            let mtime = meta
+                .as_ref()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs());
+            let ctime = meta
+                .as_ref()
+                .and_then(|m| m.created().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            found.push((
+                p.to_string_lossy().into_owned(),
+                rel,
+                mtime,
+                mtime.unwrap_or(0),
+                ctime,
+            ));
+            if found.len() >= 5000 {
+                break 'outer;
+            }
+        }
+    }
+    found.sort_by(|a, b| {
+        let base = |rel: &str| rel.rsplit('/').next().unwrap_or(rel).to_string();
+        let ord = match sort.as_str() {
+            "name" => natural_cmp(&base(&a.1), &base(&b.1)).then_with(|| natural_cmp(&a.1, &b.1)),
+            "mtime" => a.3.cmp(&b.3).then_with(|| natural_cmp(&a.1, &b.1)),
+            "ctime" => a.4.cmp(&b.4).then_with(|| natural_cmp(&a.1, &b.1)),
+            _ => natural_cmp(&a.1, &b.1),
+        };
+        if desc {
+            ord.reverse()
+        } else {
+            ord
+        }
+    });
+    let mut out = Vec::with_capacity(found.len());
+    for (path, _rel, mtime, _sm, _sc) in found {
         let mut excerpt = String::new();
         if let Ok(mut file) = fs::File::open(&path) {
             let mut buf = vec![0u8; 2048];
@@ -1550,9 +1723,9 @@ mod tests {
     #[test]
     fn write_file_atomic_overwrites() {
         let path = tmp_path("atomic");
-        write_file(path.clone(), "v1".into(), None).unwrap();
+        write_file(path.clone(), "v1".into(), None, None).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "v1");
-        write_file(path.clone(), "中文内容 v2".into(), None).unwrap();
+        write_file(path.clone(), "中文内容 v2".into(), None, None).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "中文内容 v2");
         // 不留临时文件
         let file_name = PathBuf::from(&path)
@@ -1614,7 +1787,7 @@ mod tests {
     #[test]
     fn read_and_write_report_same_mtime_and_stat_tracks_existence() {
         let path = tmp_path("mtime");
-        let written = write_file(path.clone(), "v1".into(), None).unwrap().mtime;
+        let written = write_file(path.clone(), "v1".into(), None, None).unwrap().mtime;
         assert_eq!(read_file(path.clone()).unwrap().mtime, written);
         assert_eq!(stat_mtime(path.clone()), Some(written));
         fs::remove_file(&path).unwrap();
@@ -1651,6 +1824,37 @@ mod tests {
         assert_eq!(fs::read_to_string(dir.join("c.md")).unwrap(), "x");
         // 同一个文件原地改名（Windows 改大小写的路径）允许，不算覆盖别的文件
         rename_path(c.clone(), c).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn create_tree_entry_creates_and_rejects_bad_names() {
+        let dir = std::env::temp_dir().join(format!("inkmark-create-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let root = dir.to_string_lossy().into_owned();
+        let f = create_tree_entry(root.clone(), "note.md".into(), false).unwrap();
+        assert!(Path::new(&f).is_file());
+        assert!(create_tree_entry(root.clone(), "note.md".into(), false).is_err());
+        let d = create_tree_entry(root.clone(), "sub".into(), true).unwrap();
+        assert!(Path::new(&d).is_dir());
+        assert!(create_tree_entry(root.clone(), "../escape".into(), false).is_err());
+        assert!(create_tree_entry(root, "  ".into(), false).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unique_duplicate_path_increments() {
+        let dir = std::env::temp_dir().join(format!("inkmark-dup-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("doc.md");
+        fs::write(&src, "x").unwrap();
+        let p1 = unique_duplicate_path(src.to_string_lossy().into_owned()).unwrap();
+        assert!(p1.ends_with("doc 副本.md"));
+        fs::write(&p1, "x").unwrap();
+        let p2 = unique_duplicate_path(src.to_string_lossy().into_owned()).unwrap();
+        assert!(p2.ends_with("doc 副本 2.md"));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1867,6 +2071,41 @@ mod tests {
             Some("http://img.example/x.png".to_string())
         );
         assert_eq!(extract_upload_url("no url here"), None);
+    }
+
+    #[test]
+    fn upload_http_helpers_build_multipart_and_parse_json_path() {
+        let body = build_multipart_body("BOUND", "file", "a b.png", "image/png", b"abc");
+        let text = String::from_utf8_lossy(&body);
+        assert!(text.starts_with("--BOUND\r\n"));
+        assert!(text.contains("name=\"file\"; filename=\"a b.png\""));
+        assert!(text.contains("Content-Type: image/png"));
+        assert!(text.contains("\r\nabc\r\n--BOUND--\r\n"));
+        let json = r#"{"ok":true,"data":{"url":"https://img.example/x.png"}}"#;
+        assert_eq!(
+            extract_image_url_from_response(json, "data.url"),
+            Some("https://img.example/x.png".to_string())
+        );
+        assert_eq!(
+            extract_image_url_from_response(r#"{"url":"http://img.example/y.png"}"#, "missing"),
+            Some("http://img.example/y.png".to_string())
+        );
+        assert_eq!(extract_image_url_from_response("{\"url\":\"not-a-url\"}", "url"), None);
+    }
+
+    #[test]
+    fn upload_http_helpers_validate_headers_and_read_payload() {
+        assert!(parse_upload_headers(Some("X-A: 1\nX-B: two")).is_ok());
+        assert!(parse_upload_headers(Some("BadHeaderLine")).is_err());
+        assert!(parse_upload_headers(Some(": empty-name")).is_err());
+        assert!(parse_upload_headers(Some("Bad Header: x")).is_err());
+        assert!(!is_valid_header_name("Bad:Name"));
+        assert!(is_valid_header_name("X-Custom_1"));
+        let data = base64::engine::general_purpose::STANDARD.encode(b"image-bytes");
+        let (bytes, name, mime) = read_upload_bytes(None, Some(data), Some("dir/pic.PNG".into())).unwrap();
+        assert_eq!(bytes, b"image-bytes");
+        assert_eq!(name, "pic.PNG");
+        assert_eq!(mime, "image/png");
     }
 
     #[test]
@@ -2106,7 +2345,7 @@ mod tests {
         let bom_path = tmp_path("bom-write");
         fs::write(&bom_path, [&[0xEF, 0xBB, 0xBF][..], b"hello"].concat()).unwrap();
         assert_eq!(read_file(bom_path.clone()).unwrap().content, "hello");
-        write_file(bom_path.clone(), "hello2".into(), None).unwrap();
+        write_file(bom_path.clone(), "hello2".into(), None, None).unwrap();
         assert_eq!(
             fs::read(&bom_path).unwrap(),
             [&[0xEF, 0xBB, 0xBF][..], b"hello2"].concat()
@@ -2118,7 +2357,7 @@ mod tests {
         let gbk = [0xD6, 0xD0, 0xCE, 0xC4];
         fs::write(&gbk_path, gbk).unwrap();
         assert_eq!(read_file(gbk_path.clone()).unwrap().content, "中文");
-        write_file(gbk_path.clone(), "中文".into(), None).unwrap();
+        write_file(gbk_path.clone(), "中文".into(), None, None).unwrap();
         assert_eq!(fs::read(&gbk_path).unwrap(), gbk);
         let _ = fs::remove_file(&gbk_path);
     }
@@ -2126,23 +2365,23 @@ mod tests {
     #[test]
     fn write_file_explicit_encoding_roundtrip() {
         let path = tmp_path("explicit-enc");
-        let bom = write_file(path.clone(), "中文".into(), Some("utf8-bom".into())).unwrap();
+        let bom = write_file(path.clone(), "中文".into(), Some("utf8-bom".into()), None).unwrap();
         assert_eq!(bom.encoding, "utf8-bom");
         assert_eq!(
             fs::read(&path).unwrap(),
             [&[0xEF, 0xBB, 0xBF][..], "中文".as_bytes()].concat()
         );
-        let gbk = write_file(path.clone(), "中文".into(), Some("gb18030".into())).unwrap();
+        let gbk = write_file(path.clone(), "中文".into(), Some("gb18030".into()), None).unwrap();
         assert_eq!(gbk.encoding, "gb18030");
         assert_eq!(fs::read(&path).unwrap(), [0xD6, 0xD0, 0xCE, 0xC4]);
         let read = read_file(path.clone()).unwrap();
         assert_eq!(read.encoding, "gb18030");
         // 显式切回 UTF-8：按新字符集写盘并更新缓存
-        let utf8 = write_file(path.clone(), "中文😀".into(), Some("utf8".into())).unwrap();
+        let utf8 = write_file(path.clone(), "中文😀".into(), Some("utf8".into()), None).unwrap();
         assert_eq!(utf8.encoding, "utf8");
         assert_eq!(fs::read(&path).unwrap(), "中文😀".as_bytes());
         assert_eq!(read_file(path.clone()).unwrap().encoding, "utf8");
-        assert!(write_file(path.clone(), "x".into(), Some("bogus".into())).is_err());
+        assert!(write_file(path.clone(), "x".into(), Some("bogus".into()), None).is_err());
         let _ = fs::remove_file(&path);
     }
 
@@ -2158,7 +2397,7 @@ mod tests {
         )
         .unwrap();
         fs::write(dir.join("sub").join("b.md"), "plain text").unwrap();
-        let docs = list_documents(dir.to_string_lossy().into()).unwrap();
+        let docs = list_documents(dir.to_string_lossy().into(), None).unwrap();
         assert_eq!(docs.len(), 2);
         let a = docs.iter().find(|d| d.path.ends_with("a.md")).unwrap();
         assert!(
@@ -2169,6 +2408,70 @@ mod tests {
         assert!(a.mtime.is_some());
         let b = docs.iter().find(|d| d.path.ends_with("b.md")).unwrap();
         assert_eq!(b.excerpt, "plain text");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn list_documents_honors_tree_options() {
+        let dir = std::env::temp_dir().join(format!("inkmark-docs-opts-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("b.md"), "b").unwrap();
+        fs::write(dir.join("a.md"), "a").unwrap();
+        fs::write(dir.join("note.txt"), "txt").unwrap();
+        fs::write(dir.join(".hidden.md"), "hidden").unwrap();
+        let root = dir.to_string_lossy().into_owned();
+        let names = |docs: Vec<DocEntry>| -> Vec<String> {
+            docs.iter()
+                .map(|d| d.path.rsplit(['/', '\\']).next().unwrap_or("").to_string())
+                .collect()
+        };
+        // 默认：仅 Markdown/文本、跳过隐藏、相对路径自然序
+        let def = names(list_documents(root.clone(), None).unwrap());
+        assert_eq!(def, vec![".hidden.md", "a.md", "b.md", "note.txt"]
+            .into_iter()
+            .filter(|n| !n.starts_with('.'))
+            .map(String::from)
+            .collect::<Vec<_>>());
+        // 显示隐藏文件 + 降序
+        let hidden = names(
+            list_documents(
+                root.clone(),
+                Some(TreeOptions {
+                    show_hidden: Some(true),
+                    sort_dir: Some("desc".into()),
+                    ..Default::default()
+                }),
+            )
+            .unwrap(),
+        );
+        assert_eq!(hidden, vec!["note.txt", "b.md", "a.md", ".hidden.md"]);
+        // all：包括非 Markdown 文本/任意扩展名文件
+        fs::write(dir.join("blob.png"), "x").unwrap();
+        let all = names(
+            list_documents(
+                root.clone(),
+                Some(TreeOptions {
+                    filter: Some("all".into()),
+                    ..Default::default()
+                }),
+            )
+            .unwrap(),
+        );
+        assert!(all.contains(&"blob.png".to_string()));
+        // custom glob：只留 txt
+        let custom = names(
+            list_documents(
+                root.clone(),
+                Some(TreeOptions {
+                    filter: Some("custom".into()),
+                    glob: Some("*.txt".into()),
+                    ..Default::default()
+                }),
+            )
+            .unwrap(),
+        );
+        assert_eq!(custom, vec!["note.txt"]);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -2214,7 +2517,7 @@ mod tests {
         // 同一路径改名（Windows 大小写改名的等价场景）不能把记录弄丢
         rename_path(new.clone(), new.clone()).unwrap();
         assert!(matches!(encoding_of(&new), TextEncoding::Gb18030));
-        write_file(new.clone(), "中文".into(), None).unwrap();
+        write_file(new.clone(), "中文".into(), None, None).unwrap();
         assert_eq!(fs::read(&new).unwrap(), gbk);
         let _ = fs::remove_file(&new);
 
@@ -2243,6 +2546,7 @@ mod tests {
         write_file(
             link.to_string_lossy().into_owned(),
             "new content".into(),
+            None,
             None,
         )
         .unwrap();
@@ -2416,6 +2720,47 @@ mod tests {
         }))
         .is_err());
     }
+
+    #[test]
+    fn markdown_visible_text_projects_render_text() {
+        assert_eq!(markdown_visible_text("![alt](a.png) hello"), "\u{FFFC} hello");
+        assert_eq!(markdown_visible_text("[label](https://example.com)"), "label");
+        assert_eq!(markdown_visible_text("`code` **bold**"), "code bold");
+        assert_eq!(markdown_visible_text("## Heading"), "Heading");
+        assert_eq!(markdown_visible_text("- [x] task"), "task");
+        assert_eq!(markdown_visible_text("[^1]: foot"), "foot");
+        assert_eq!(markdown_visible_text("$x^2$"), "\u{FFFC}");
+        assert_eq!(markdown_visible_text("| a | b |"), " a \u{FFFC} b ");
+        assert_eq!(markdown_visible_text("[ref]: https://example.com"), "");
+        assert_eq!(markdown_visible_text("a \\* b"), "a * b");
+    }
+
+    #[test]
+    fn search_in_folder_matches_raw_and_aligns_visible_occurrence() {
+        let dir = std::env::temp_dir().join(format!("inkmark-search-occ-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("doc.md");
+        fs::write(
+            &path,
+            "![needle](a.png)\n[link](https://needle.example)\nneedle one needle\nneedle two\n",
+        )
+        .unwrap();
+        let root = dir.to_string_lossy().into_owned();
+        let res = search_in_folder(root.clone(), "needle".into());
+        let lines: Vec<(u32, Option<u32>)> =
+            res.hits.iter().map(|h| (h.line, h.occurrence)).collect();
+        assert_eq!(
+            lines,
+            vec![(1, None), (2, None), (3, Some(0)), (4, Some(2))]
+        );
+        // 只存在于链接 URL 的查询仍能按原始行命中，但 WYSIWYG 无可见 occurrence
+        let url_res = search_in_folder(root, "needle.example".into());
+        assert_eq!(url_res.hits.len(), 1);
+        assert_eq!(url_res.hits[0].line, 2);
+        assert_eq!(url_res.hits[0].occurrence, None);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
 
 /// 图片目录并发写入互斥：重名探测 + create_new 预约 + 落盘作为一个临界区
@@ -2496,6 +2841,255 @@ fn save_image(
     let dest = write_unique_asset(&target_dir, &name, |f| f.write_all(&bytes))
         .map_err(|e| format!("图片写入失败: {e}"))?;
     image_rel_path(&base, &dest)
+}
+
+fn sanitize_upload_name(raw: &str) -> String {
+    let base = raw
+        .rsplit(|c| c == '/' || c == '\\')
+        .next()
+        .unwrap_or(raw)
+        .trim();
+    let cleaned: String = base
+        .chars()
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':' | '\r' | '\n' | '"') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    if cleaned.is_empty() {
+        "image.png".to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn mime_for_image_name(name: &str) -> &'static str {
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "svg" => "image/svg+xml",
+        "avif" => "image/avif",
+        _ => "application/octet-stream",
+    }
+}
+
+/// 读取待上传图片字节（本地路径或 base64 数据），返回 (bytes, filename, mime)
+fn read_upload_bytes(
+    src: Option<String>,
+    data: Option<String>,
+    name: Option<String>,
+) -> Result<(Vec<u8>, String, String), String> {
+    let file_name = sanitize_upload_name(
+        name.as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| {
+                src.as_deref()
+                    .and_then(|p| Path::new(p).file_name())
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("image.png")
+            }),
+    );
+    let bytes = if let Some(src) = src.filter(|s| !s.trim().is_empty()) {
+        let p = PathBuf::from(&src);
+        if !p.is_file() {
+            return Err(format!("上传的图片不存在: {src}"));
+        }
+        fs::read(&p).map_err(|e| format!("读取上传图片失败 {src}: {e}"))?
+    } else if let Some(data) = data {
+        base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .map_err(|e| format!("图片数据解码失败: {e}"))?
+    } else {
+        return Err("没有可上传的图片".into());
+    };
+    let mime = mime_for_image_name(&file_name).to_string();
+    Ok((bytes, file_name, mime))
+}
+
+/// RFC 7230 token 字符（HTTP 请求头名只允许这些 ASCII 字符）
+fn is_valid_header_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.bytes().all(|b| {
+            b.is_ascii_alphanumeric()
+                || matches!(
+                    b,
+                    b'!' | b'#'
+                        | b'$'
+                        | b'%'
+                        | b'&'
+                        | b'\''
+                        | b'*'
+                        | b'+'
+                        | b'-'
+                        | b'.'
+                        | b'^'
+                        | b'_'
+                        | b'`'
+                        | b'|'
+                        | b'~'
+                )
+        })
+}
+
+fn parse_upload_headers(input: Option<&str>) -> Result<Vec<(String, String)>, String> {
+    let mut out = Vec::new();
+    for line in input.unwrap_or("").lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Some((k, v)) = line.split_once(':') else {
+            return Err(format!("请求头格式应为 Key: Value：{line}"));
+        };
+        let k = k.trim();
+        let v = v.trim();
+        if !is_valid_header_name(k) || v.chars().any(|c| c == '\r' || c == '\n') {
+            return Err(format!("无效请求头: {line}"));
+        }
+        out.push((k.to_string(), v.to_string()));
+    }
+    Ok(out)
+}
+
+fn extract_json_path<'a>(
+    value: &'a serde_json::Value,
+    path: &str,
+) -> Option<&'a serde_json::Value> {
+    let mut cur = value;
+    for part in path.split('.').filter(|p| !p.is_empty()) {
+        cur = if let Ok(i) = part.parse::<usize>() {
+            cur.get(i)?
+        } else {
+            cur.get(part)?
+        };
+    }
+    Some(cur)
+}
+
+fn extract_image_url_from_response(body: &str, path: &str) -> Option<String> {
+    if !path.trim().is_empty() {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(body) {
+            if let Some(s) = extract_json_path(&v, path.trim()).and_then(|x| x.as_str()) {
+                let t = s.trim();
+                if t.starts_with("http://") || t.starts_with("https://") {
+                    return Some(t.to_string());
+                }
+            }
+        }
+    }
+    extract_upload_url(body)
+}
+
+fn build_multipart_body(
+    boundary: &str,
+    field: &str,
+    filename: &str,
+    mime: &str,
+    bytes: &[u8],
+) -> Vec<u8> {
+    use std::io::Write as _;
+    let mut out = Vec::new();
+    let safe_field = field.replace('"', "_").replace(['\r', '\n'], "");
+    let safe_name = filename.replace('"', "%22").replace(['\r', '\n'], "");
+    let _ = write!(
+        out,
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"{safe_field}\"; filename=\"{safe_name}\"\r\nContent-Type: {mime}\r\n\r\n"
+    );
+    out.extend_from_slice(bytes);
+    let _ = write!(out, "\r\n--{boundary}--\r\n");
+    out
+}
+
+/// 内置 HTTP 图床上传：multipart/form-data POST，解析 JSON 路径或响应中的首个 http(s) URL
+#[tauri::command(async)]
+fn upload_image_http(
+    endpoint: String,
+    field: Option<String>,
+    token: Option<String>,
+    token_header: Option<String>,
+    token_prefix: Option<String>,
+    extra_headers: Option<String>,
+    response_path: Option<String>,
+    src: Option<String>,
+    data: Option<String>,
+    name: Option<String>,
+) -> Result<String, String> {
+    let endpoint = endpoint.trim();
+    if !(endpoint.starts_with("http://") || endpoint.starts_with("https://")) {
+        return Err("图床上传地址必须以 http:// 或 https:// 开头".into());
+    }
+    let (bytes, filename, mime) = read_upload_bytes(src, data, name)?;
+    let field = field
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("file");
+    static UPLOAD_SEQ: AtomicU64 = AtomicU64::new(0);
+    let boundary = format!(
+        "----inkmark{}{}",
+        std::process::id(),
+        UPLOAD_SEQ.fetch_add(1, AtomicOrdering::Relaxed)
+    );
+    let body = build_multipart_body(&boundary, field, &filename, &mime, &bytes);
+    let mut req = ureq::post(endpoint)
+        .timeout(std::time::Duration::from_secs(60))
+        .set(
+            "Content-Type",
+            &format!("multipart/form-data; boundary={boundary}"),
+        );
+    if let Some(tok) = token.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let header = token_header
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Authorization");
+        if !is_valid_header_name(header) {
+            return Err(format!("无效的令牌请求头名: {header}"));
+        }
+        let prefix = token_prefix.as_deref().unwrap_or("Bearer ");
+        let value = format!("{prefix}{tok}");
+        if value.chars().any(|c| c == '\r' || c == '\n') {
+            return Err("访问令牌含非法换行".into());
+        }
+        req = req.set(header, &value);
+    }
+    for (k, v) in parse_upload_headers(extra_headers.as_deref())? {
+        req = req.set(&k, &v);
+    }
+    // ureq 2 对 4xx/5xx 默认返回 Err(Status)；OrAnyStatus 让它们也拿到 Response，才能把错误响应体带回来
+    let res = req
+        .send_bytes(&body)
+        .or_any_status()
+        .map_err(|e| format!("图床上传失败: {e}"))?;
+    let status = res.status();
+    let text = res
+        .into_string()
+        .map_err(|e| format!("读取图床响应失败: {e}"))?;
+    if !(200..300).contains(&status) {
+        return Err(format!(
+            "图床上传失败（HTTP {status}）: {}",
+            text.chars().take(200).collect::<String>()
+        ));
+    }
+    extract_image_url_from_response(&text, response_path.as_deref().unwrap_or("")).ok_or_else(
+        || {
+            format!(
+                "图床响应里没有找到图片 URL: {}",
+                text.chars().take(200).collect::<String>()
+            )
+        },
+    )
 }
 
 /// 上传图片：按偏好设置里的命令执行（如 `picgo upload`），把图片路径作为最后一个参数传入，
@@ -2611,10 +3205,19 @@ fn extract_upload_url(stdout: &str) -> Option<String> {
         if line.is_empty() {
             continue;
         }
-        for (idx, _) in line
-            .match_indices("http://")
-            .chain(line.match_indices("https://"))
-        {
+        // 按出现位置取最早的 http:// 或 https://（不能先枚举完 http:// 再枚举 https:// 否则顺序错）
+        let mut start = 0;
+        while start < line.len() {
+            let rest_line = &line[start..];
+            let next = match ["http://", "https://"]
+                .iter()
+                .filter_map(|scheme| rest_line.find(scheme))
+                .min()
+            {
+                Some(n) => n,
+                None => break,
+            };
+            let idx = start + next;
             let rest = &line[idx..];
             let end = rest
                 .find(|c: char| c.is_whitespace() || "\"')]><`".contains(c))
@@ -2625,9 +3228,317 @@ fn extract_upload_url(stdout: &str) -> Option<String> {
             if !url.is_empty() {
                 return Some(url);
             }
+            start = idx + 4;
         }
     }
     None
+}
+
+/// 找后续与起始长度相同的连续 `ch` 串（行内代码/强调等成对分隔符）。
+fn find_close_run(chars: &[char], from: usize, ch: char, len: usize) -> Option<usize> {
+    let mut j = from;
+    while j < chars.len() {
+        if chars[j] == ch {
+            let mut run = 0;
+            while j + run < chars.len() && chars[j + run] == ch {
+                run += 1;
+            }
+            if run == len {
+                return Some(j);
+            }
+            j += run;
+        } else {
+            j += 1;
+        }
+    }
+    None
+}
+
+/// 从 `[` 开始找匹配的 `]`（支持嵌套与反斜杠转义）。
+fn bracket_close(chars: &[char], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut i = open;
+    while i < chars.len() {
+        match chars[i] {
+            '\\' => {
+                i += 2;
+                continue;
+            }
+            '[' => depth += 1,
+            ']' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// 从 `(` 开始找匹配的 `)`（支持嵌套括号与反斜杠转义）。
+fn paren_close(chars: &[char], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut i = open;
+    while i < chars.len() {
+        match chars[i] {
+            '\\' => {
+                i += 2;
+                continue;
+            }
+            '(' => depth += 1,
+            ')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// 行内 Markdown 投影：链接留文字、图片/公式/脚注引用/HTML 标签占一个原子位（`\uFFFC`，
+/// 与 ProseMirror 搜索的 blockText 一致）、行内代码去反引号、成对强调/删除线/高亮/上下标去标记。
+fn markdown_inline_visible(chars: &[char], table_row: bool) -> String {
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\\' && i + 1 < chars.len() {
+            out.push(chars[i + 1]);
+            i += 2;
+            continue;
+        }
+        if c == '`' {
+            let mut ticks = 0;
+            while i + ticks < chars.len() && chars[i + ticks] == '`' {
+                ticks += 1;
+            }
+            if let Some(close) = find_close_run(chars, i + ticks, '`', ticks) {
+                for &ch in &chars[i + ticks..close] {
+                    out.push(ch);
+                }
+                i = close + ticks;
+            } else {
+                for &ch in &chars[i..i + ticks] {
+                    out.push(ch);
+                }
+                i += ticks;
+            }
+            continue;
+        }
+        if c == '$' {
+            let run = if i + 1 < chars.len() && chars[i + 1] == '$' {
+                2
+            } else {
+                1
+            };
+            if let Some(close) = find_close_run(chars, i + run, '$', run) {
+                let ok = run == 2
+                    || (close > i + 1
+                        && !chars[i + 1].is_whitespace()
+                        && !chars[close - 1].is_whitespace());
+                if ok {
+                    out.push('\u{FFFC}');
+                    i = close + run;
+                    continue;
+                }
+            }
+        }
+        if c == '!' && i + 1 < chars.len() && chars[i + 1] == '[' {
+            if let Some(close) = bracket_close(chars, i + 1) {
+                let after = close + 1;
+                let consumed_end = if after < chars.len() && chars[after] == '(' {
+                    paren_close(chars, after).map(|p| p + 1)
+                } else if after < chars.len() && chars[after] == '[' {
+                    bracket_close(chars, after).map(|p| p + 1)
+                } else {
+                    None
+                };
+                if let Some(end) = consumed_end {
+                    out.push('\u{FFFC}');
+                    i = end;
+                    continue;
+                }
+            }
+        }
+        if c == '[' {
+            if i + 1 < chars.len() && chars[i + 1] == '^' {
+                if let Some(close) = bracket_close(chars, i) {
+                    out.push('\u{FFFC}');
+                    i = close + 1;
+                    continue;
+                }
+            }
+            if let Some(close) = bracket_close(chars, i) {
+                let after = close + 1;
+                let consumed_end = if after < chars.len() && chars[after] == '(' {
+                    paren_close(chars, after).map(|p| p + 1)
+                } else if after < chars.len() && chars[after] == '[' {
+                    bracket_close(chars, after).map(|p| p + 1)
+                } else {
+                    None
+                };
+                if let Some(end) = consumed_end {
+                    let inner: Vec<char> = chars[i + 1..close].to_vec();
+                    out.push_str(&markdown_inline_visible(&inner, false));
+                    i = end;
+                    continue;
+                }
+            }
+        }
+        if c == '<' {
+            if let Some(rel) = chars[i + 1..].iter().position(|&x| x == '>') {
+                let inner: String = chars[i + 1..i + 1 + rel].iter().collect();
+                let t = inner.trim();
+                if !t.is_empty()
+                    && (t.starts_with("http://") || t.starts_with("https://") || t.starts_with("mailto:"))
+                {
+                    out.push_str(t.strip_prefix("mailto:").unwrap_or(t));
+                    i += rel + 2;
+                    continue;
+                }
+                if t.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/' || c == '!') {
+                    out.push('\u{FFFC}');
+                    i += rel + 2;
+                    continue;
+                }
+            }
+        }
+        if c == '|' && table_row {
+            out.push('\u{FFFC}');
+            i += 1;
+            continue;
+        }
+        if matches!(c, '*' | '_' | '~' | '=' | '^') {
+            let mut run = 0;
+            while i + run < chars.len() && chars[i + run] == c {
+                run += 1;
+            }
+            let valid_delim = !(c == '=' && run == 1)
+                && !(c == '_'
+                    && i > 0
+                    && i + run < chars.len()
+                    && chars[i - 1].is_alphanumeric()
+                    && chars[i + run].is_alphanumeric());
+            if valid_delim {
+                if let Some(close) = find_close_run(chars, i + run, c, run) {
+                    if close > i + run {
+                        let inner: Vec<char> = chars[i + run..close].to_vec();
+                        out.push_str(&markdown_inline_visible(&inner, table_row));
+                        i = close + run;
+                        continue;
+                    }
+                }
+            }
+            for _ in 0..run {
+                out.push(c);
+            }
+            i += run;
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
+fn strip_list_prefix(s: &str) -> Option<&str> {
+    let bytes = s.as_bytes();
+    if bytes.is_empty() {
+        return None;
+    }
+    if matches!(bytes[0], b'-' | b'*' | b'+')
+        && bytes.len() > 1
+        && matches!(bytes[1], b' ' | b'\t')
+    {
+        return Some(s[1..].trim_start());
+    }
+    if bytes[0].is_ascii_digit() {
+        let n = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+        if n <= 9
+            && n + 1 < bytes.len()
+            && matches!(bytes[n], b'.' | b')')
+            && matches!(bytes[n + 1], b' ' | b'\t')
+        {
+            return Some(s[n + 2..].trim_start());
+        }
+    }
+    None
+}
+
+fn fence_marker(trimmed: &str) -> Option<(char, usize)> {
+    let ch = trimmed.chars().next()?;
+    if ch != '`' && ch != '~' {
+        return None;
+    }
+    let len = trimmed.chars().take_while(|&c| c == ch).count();
+    (len >= 3).then_some((ch, len))
+}
+
+/// 把一行 Markdown 投影成渲染后可见的文本（粗略模拟 ProseMirror 文本块）：
+/// 链接只保留文字、图片/公式/脚注引用/HTML 标签占原子位、行内代码去反引号、剥离引用/标题/列表前缀，
+/// 跳过引用链接定义行（WYSIWYG 里是原子定义块，没有文本节点）。
+fn markdown_visible_text(line: &str) -> String {
+    let trimmed = line.trim_start();
+    // 引用链接定义 `[label]: url`：在 WYSIWYG 的 link_definition 原子节点里没有文本节点（排除脚注定义 `[^n]:`）
+    if trimmed.starts_with('[') && !trimmed.starts_with("[^") {
+        if let Some(close) = trimmed.find("]:") {
+            let inner = &trimmed[1..close];
+            if !inner.is_empty() && !inner.contains('[') {
+                return String::new();
+            }
+        }
+    }
+    let compact: String = trimmed.chars().filter(|c| !c.is_whitespace()).collect();
+    // 表格分隔行 `| --- | :---: |` 与分隔线 / setext 下划线
+    if compact.len() >= 3 && compact.contains('-') {
+        if compact.contains('|') && compact.chars().all(|c| matches!(c, '-' | ':' | '|')) {
+            return String::new();
+        }
+        if compact.chars().all(|c| matches!(c, '-' | '*' | '_' | '=')) {
+            return String::new();
+        }
+    }
+    let mut s = trimmed;
+    loop {
+        let before = s;
+        if let Some(rest) = s.strip_prefix('>') {
+            s = rest.strip_prefix(' ').unwrap_or(rest).trim_start();
+        }
+        let hashes = s.chars().take_while(|&c| c == '#').count();
+        if (1..=6).contains(&hashes) && s[hashes..].starts_with([' ', '\t']) {
+            s = s[hashes..].trim_start();
+        }
+        if let Some(rest) = strip_list_prefix(s) {
+            s = rest;
+        }
+        if s.starts_with("[ ] ") || s.starts_with("[x] ") || s.starts_with("[X] ") {
+            s = &s[4..];
+        }
+        if s == before {
+            break;
+        }
+    }
+    // 脚注定义 `[^label]: body`：标签不在正文文本里，去掉前缀只保留 body
+    if s.starts_with("[^") {
+        if let Some(close) = s.find("]:") {
+            s = s[close + 2..].trim_start();
+        }
+    }
+    if s.is_empty() {
+        return String::new();
+    }
+    let row = s.trim_end();
+    let table_row = row.starts_with('|') && row.ends_with('|') && row.len() >= 2;
+    let inner = if table_row { &row[1..row.len() - 1] } else { s };
+    let chars: Vec<char> = inner.chars().collect();
+    markdown_inline_visible(&chars, table_row)
 }
 
 // ── 版本历史（偏好设置 → 通用 → 保留版本历史）─────────────────────────────
@@ -2878,6 +3789,8 @@ struct SearchHit {
     path: String,
     line: u32,
     text: String,
+    /// 该行首个匹配在渲染后可见文本中的出现序号（0 基；`None` 表示只在源语法里命中，WYSIWYG 无对应文本）
+    occurrence: Option<u32>,
 }
 
 #[derive(serde::Serialize)]
@@ -2954,18 +3867,54 @@ fn search_in_folder(root: String, query: String) -> SearchResult {
             let Ok(text) = fs::read_to_string(&p) else {
                 continue;
             };
+            let mut occurrence: u32 = 0;
+            let mut fence: Option<(char, usize)> = None;
             for (i, line) in text.lines().enumerate() {
-                if line.to_lowercase().contains(&needle) {
+                // 命中仍按原始行匹配（链接 URL、HTML 属性、引用定义也能搜到）；
+                // occurrence 只在渲染后可见文本里累计，供 WYSIWYG 的 findNth 精确跳转。
+                let raw_lower = line.to_lowercase();
+                let raw_match = raw_lower.contains(&needle);
+                let leading_spaces = line.chars().take_while(|&c| c == ' ').count();
+                let fence_candidate = if leading_spaces <= 3 {
+                    fence_marker(line.trim_start())
+                } else {
+                    None
+                };
+                let visible: String = if let Some((fch, flen)) = fence {
+                    if let Some((ch, len)) = fence_candidate {
+                        if ch == fch && len >= flen {
+                            fence = None;
+                            String::new()
+                        } else {
+                            line.to_string()
+                        }
+                    } else {
+                        line.to_string()
+                    }
+                } else if let Some(marker) = fence_candidate {
+                    fence = Some(marker);
+                    String::new()
+                } else if line.starts_with("    ") || line.starts_with('\t') {
+                    // 缩进代码块内容原样保留（不剥强调/链接语法）
+                    line.to_string()
+                } else {
+                    markdown_visible_text(line)
+                };
+                let visible_lower = visible.to_lowercase();
+                let vis_count = visible_lower.matches(&needle).count();
+                if raw_match {
                     hits.push(SearchHit {
                         path: p.to_string_lossy().into_owned(),
                         line: (i + 1) as u32,
                         text: line.trim().chars().take(200).collect(),
+                        occurrence: if vis_count > 0 { Some(occurrence) } else { None },
                     });
                     if hits.len() >= 200 {
                         truncated = true;
                         break 'outer;
                     }
                 }
+                occurrence += vis_count as u32;
             }
         }
     }
@@ -3998,6 +4947,7 @@ pub fn run() {
             list_user_themes,
             copy_image,
             upload_image,
+            upload_image_http,
             save_history_version,
             list_history_versions,
             read_history_version,
@@ -4010,6 +4960,8 @@ pub fn run() {
             list_documents,
             rename_path,
             delete_path,
+            create_tree_entry,
+            unique_duplicate_path,
             export_pandoc,
             import_pandoc,
             watch_file,
@@ -4018,7 +4970,6 @@ pub fn run() {
             download_update,
             restart_update,
             take_launch_files,
-            open_devtools,
             new_window,
             clear_recent_files
         ])

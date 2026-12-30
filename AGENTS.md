@@ -7,9 +7,9 @@
 ## 1. 项目是什么
 
 对标 Typora 的自用桌面 Markdown 编辑器（WYSIWYG）。目标：编辑体验与 Typora 一致，中文 IME 与大文档性能超过 Typora。
-个人自用、无云端、无协作。**当前处于「功能补齐完成（含多标签页/快速打开/分栏预览/文档列表/扩展语法/图表围栏/Pandoc 导入导出/官网/检查更新）+ 界面按参考界面重做（自绘标题栏/画布卡片/胶囊标签），待人工验收」状态**（2026-12-25）。
+个人自用、无云端、无协作。**当前处于「功能补齐完成（多标签页/快速打开/分栏预览/文档列表/扩展语法/图表围栏/Pandoc 导入导出/官网/检查更新 + 菜单五轮补齐 + 文件树/文件关联/图片尺寸/内置 HTTP 图床/大文档懒渲染/专注与打字机模式全模式支持）+ 界面按参考界面重做（自绘标题栏/画布卡片/胶囊标签），待人工验收」状态**（2026-12-30）。
 
-- 版本 0.2.1；窗口 1200×960（默认尺寸，长菜单可完整展示；窗口变矮时限高滚动并显示上下箭头；可手动缩小）；identifier `com.lianhaoxiong.inkmark`
+- 版本 0.2.1；窗口 1200×800（默认尺寸，可手动缩小；长菜单溢出时用上下箭头滚动）；identifier `com.lianhaoxiong.inkmark`
 - **项目以闭源形式公开提供，保留所有权利**；仓库里没有 LICENSE 文件
 - 远程：`git@gitee.com:lian-haoxiong/inkmark.git`（main）
 
@@ -37,7 +37,7 @@
 
 ## 3. 技术栈与文件地图
 
-Tauri 2（Rust 壳）+ React 19 + TS + Vite 8 + Milkdown 7（ProseMirror）+ CodeMirror 6（源码模式）+ html2canvas（导出图片）。
+Tauri 2（Rust 壳）+ React 19 + TS + Vite 8 + Milkdown 7（ProseMirror）+ CodeMirror 6（源码模式）+ html2canvas-pro（导出图片）。
 
 ```text
 src/App.tsx                 唯一状态中枢：多标签文档/模式/侧栏/树/对话框 + 原生菜单事件分发（onMenu）
@@ -75,7 +75,7 @@ src/types/                     本地 d.ts 覆盖（micromark-extension-mark / m
 src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要同步这里
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
 src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导入导出
-                            / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）/ 应用内更新（下载/校验/重启）+ 字符集读写 + 在跑的 35 个单测
+                            / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）/ 应用内更新（下载/校验/重启）+ 字符集读写 + 在跑的 43 个单测
 site/                       官网（React 19 + TS + Vite Apple 编辑式静态站：首屏 LiveDemo 在线可输入编辑器、Bento 功能、DawnUI 日夜切换滑块、深色性能舞台、平台切换下载；不展示截图/录屏，闭源无仓库入口，三平台下载栏目 + Windows x64/ARM64/x86 + macOS arm64/x64 DMG + Linux AppImage/deb + 独立更新日志页 /changelog.html；SEO/GEO 预渲染 + JSON-LD + FAQ + robots/sitemap/llms.txt）：src/ 页面源码（含 LiveDemo.tsx）+ public/ 资源、dawnui/LICENSE.md（PolyForm Noncommercial 1.0.0）与 latest.json + dist/ 构建产物（npm run site:build）
                             + 分享图 + download/ 安装包
                             + 部署说明与待办清单（site/README.md）
@@ -187,7 +187,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
   `freshMarkdown`/搜索/光标/大纲/编辑命令在 split 下都走 `sourceRef`（判断用 `mode !== 'wysiwyg'`）；
   进入 wysiwyg/split 时 `editorKey++` 重挂 Milkdown；状态栏在 split 下是独立圆角条（`.mode-split .ty-footer`）；
   菜单项 id `toggle-split` 三处同步（`menu.rs`/`menus.ts`/`App onMenu`），`MenuSync` 多一个 `split_mode`/`splitMode` 勾选位。
-  注意：canEdit 仍按 `mode === 'wysiwyg'`（编辑/格式/导出菜单在源码与分栏预览下同源禁用，段落/格式命令在源码编辑器里不适用）。
+  注意：**源码/分栏编辑限制已解除**（2026-12-29）：`canEdit` 恒为 true，`SourceEditor.exec` 实现 Markdown 格式/段落/警告框/脚注/Front Matter/代码块/公式块/表格/链接引用/TOC/图片尺寸与 HTML 互转等命令；仅 WYSIWYG 专属命令（表格行列操作/代码工具/数学复制刷新/图像上传复制移动/链接操作/拼写立即检查）在菜单里按 `wysiwyg` 标志在源码/分栏下禁用。
 - **侧栏大纲排版（2026-12-25）**：与文件树同档字号 —— `.outline-item` 13px / 行高 22px / `padding: 3px 8px` / 圆角 7px / 条目间距 1px；
   `.outline-level-1/2` 用正文色 + 500 加粗，更深层级辅助色；层级缩进 12px（`Outline.tsx` 加 `outline-level-N` 类，原 14px 字号 14.5px + 缩进 14px 偏大）；折叠箭头 20px/图标 13px。探针有断言。
 - **查找/替换面板嵌在卡片顶部（2026-12-25 再改）**：`SearchPanel` 从 App 顶层移进 `.typora-content` 作为 flex 首项（卡片 Header 条，不再是右上 absolute 悬浮层）：
@@ -203,7 +203,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
   文件树选中行是蓝色胶囊（`--active-file-bg-color/--active-file-text-color`）、搜索框带放大镜图标
 - **偏好设置（2026-12-24 复刻 Inkora 0.3.1 除「外观」外的全部功能）**：当前分类名 `#pref-cat-title` 放在右侧 `.pref-head`（高 52、`padding: 0 50px 0 28px`、**左对齐靠右侧内容区左边框**），与弹窗右上角关闭按钮同一行（同一高度行，名字在行左端）；滚动区在 header 下面；切分类即时更新，英文跟随 i18n。
 
-  - 结构：左分类导航 `通用 / 编辑器 / 图像 / Markdown / 导出 / 文件` + 底部「快捷键」入口（弹窗 `.panel-modal-prefs` 860×min(560px,86vh)，只右侧 `.pref-content` 滚动）。
+  - 结构：左分类导航 `通用 / 编辑器 / 图像 / Markdown / 导出 / 文件 / 安全` + 底部「快捷键」入口（弹窗 `.panel-modal-prefs` 860×min(560px,86vh)，只右侧 `.pref-content` 滚动）。
     数据在 `src/settings.ts`（`inkmark.settings.v1`，结构镜像 Inkora 的 settings.json：general/editor/image/markdown/export/files），
     首次运行从旧版分散键（`inkmark.spellcheck` / `inkmark.codeIndent` / `inkmark.syntax.*` 等）迁移。组件用 `useSettings()` 订阅，非 React 模块用 `getSettings()`。
   - **已接线（真生效）**：
@@ -231,7 +231,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     写入文件的 Markdown 风格：标题样式 atx/setext + 无序列表符号 -/*/+（toMarkdownExtensions 里塞 `bullet` / `setext`）；
     **注意**：mdast-util-to-markdown 校验 `bullet` 与 `bulletOther` 必须不同，不能两个都传同一个字符（会抛 “Expected bullet and bulletOther to be different”，当时搞得打开文件全失败）。
     导出：导出使用的主题（themeCss(exportThemeId)）；导出完成后 reveal/open/none（afterExportAction，HTML/图片/PDF/Pandoc 导出后都调）；在 HTML 中内嵌本地图片开关；
-    保留大纲侧边栏 + 初始状态（`exportOutline.ts` 用原生 `<details>/<summary>` 生成，无脚本；twoLevels/expanded/collapsed）；图片分辨率 1×/2×/3×（html2canvas scale）；
+    保留大纲侧边栏 + 初始状态（`exportOutline.ts` 用原生 `<details>/<summary>` 生成，无脚本；twoLevels/expanded/collapsed）；图片分辨率 1×/2×/3×（html2canvas-pro scale）；
     Pandoc 路径 + 状态徽章（Rust `pandoc_status`、import/export_pandoc 的 `pandoc` 参数）；PDF 纸张/方向/页边距（`export_pdf` 的 `PdfOptions` → Windows 用 `ICoreWebView2Environment6::CreatePrintSettings` 设 PageWidth/Height/Margin/Orientation）；
     每个一级标题另起一页（根节点类 `inkmark-pdf-pagebreak-h1` + @media print h1 break-before）。
     文件：默认扩展名（新建文件保存过滤器首选项 defaultSaveFilters）；文件侧边栏 显示(仅 Markdown/全部/Glob) + Glob 表达式 + 显示隐藏文件 + 文件夹优先 + 排序方式(自然/名称/修改/创建) + 升序降序
@@ -289,7 +289,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
    按键被系统截走、不会传到 webview；截不到的（Linux 下）由 `src/shortcuts.ts` 的前端表兜底。
 4. **查找的两点差异**：正则只写一半时会静默不匹配（不报错，这是故意的）；点侧栏全局搜索结果时，
    所见即所得模式选中**第一个**匹配，源码模式跳到**准确行**。
-5. **导出图片**走 html2canvas 渲染 DOM，复杂 CSS 可能与屏幕有细微差别；**导出 PDF 三平台都是原生的**
+5. **导出图片**走 html2canvas-pro 渲染 DOM，复杂 CSS 可能与屏幕有细微差别；用 html2canvas-pro（不是旧 html2canvas：后者解析不了 `color-mix()` 产生的 `color(srgb …)` 计算值，含删除线/引用/表格的文档会直接报错）；**导出 PDF 三平台都是原生的**
    （Windows WebView2 `PrintToPdf`/CDP `Page.printToPDF`，Linux WebKitGTK `PrintOperation`→GTK Print to File，
    macOS `WKWebView.printOperationWithPrintInfo`+`NSPrintSaveJob`；后两者页眉页脚用 printpdf+lopdf overlay），
    不弹系统打印对话框（见 6.5.14）。菜单里「打印」那一项才走 `window.print()`。
@@ -380,14 +380,10 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
      和 MarkText 同样的限制；
    - 这个改动是抄 MarkText 的 `muya/lib/utils/exportHtml.js` 思路（它是 markdown→marked 重渲一遍，
      我们是直接序列化 PM 文档，所以只做后半段）。
-7. **源码模式的 `exec()` 只认 `undo`/`redo`/`select-all`**（`src/editor/SourceEditor.tsx:165-178`）：
-   其余命令静默无反应，目前靠 `update_menu` 的 `canEdit` 把菜单灰掉兜住——新增编辑器命令时容易漏这一处。
-8. **所见即所得的「替换」插的是纯文本**（`MarkdownEditor.tsx:517`、`:528` 用 `insertText`）：
-   替换串里写 `**x**` 不会重新解析成格式，Typora 会。
-9. **侧栏全局搜索结果点击：所见即所得只选中第一个匹配**（`src/App.tsx:942-943` 走 `findNext(false)`），
-   源码模式才跳到准确行。已在 REGRESSION 里记为「与 Typora 的已知差异」，但定位能力本身是缺的。
-10. **模式切换的光标映射是近似的**（`src/caret.ts:6-7` 自己标了 shortcut：「文本片段互相查找」，重复内容或大量富文本会落到附近位置）：
-    精确方案要 serializer 级位置表，原计划留到性能/IME 那轮做，没做。
+7. ~~**源码模式的 `exec()` 只认 `undo`/`redo`/`select-all`**~~ **已修（2026-12-29）**：`SourceEditor.exec` 已实现 Markdown 格式/段落/警告框/脚注/Front Matter/代码块/公式块/表格插入/链接引用/TOC/图片尺寸与 HTML 互转/选择删除/缩进等（见第 76、80 条）；WYSIWYG 专属命令在菜单里按 `wysiwyg` 标志禁用。
+8. ~~**所见即所得的「替换」插的是纯文本**~~ **已修（2026-12-29）**：`insertMarkdownReplacement` 把替换串按 Markdown 解析成行内内容（纯文本仍走 `insertText` 以保留原位置 marks）。
+9. ~~**侧栏全局搜索结果点击：所见即所得只选中第一个匹配**~~ **已修（2026-12-29）**：Rust `SearchHit.occurrence`（按渲染可见文本计数）+ `MarkdownEditor.findNth` 精确选中对应匹配（见第 76、80 条）。
+10. ~~**模式切换的光标映射是近似的**~~ **已修（2026-12-29）**：哨兵法精确映射（WYSIWYG→源码临时插哨兵序列化取下标；源码→WYSIWYG 把哨兵插入解析取 PM 位置，失败回退词查找；见第 78 条）。
 
 **C. 工程性问题（不影响功能，但会骗人）**
 11. ~~**`read_dir_tree_shows_dirs_first_and_filters_unsupported` 少了 `#[test]`**~~ **已修（2026-10-12）**：
@@ -416,10 +412,9 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     `.copy-button`（`:368`/`:383`，后者是刻意的 opacity 叠加）、`[aria-selected]`（`:461`/`:465`）、
     `.searchpanel-search-option-btn.select`（`:671`/`:675`）四组重复选择器。
     **改样式必须改后面那一份**，改前面那份会被静默覆盖。
-17. **菜单 id 要四处手工对齐**：`src-tauri/src/menu.rs` 的 `mod id` ↔ `src/App.tsx` 的 `onMenu()` ↔
-    `src/shortcuts.ts` 的 `EDITOR_KEYS` ↔ `src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键表（第四份是纯文案，最容易被忘）。
-18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **281 处 `c.ok()`**（旧记录写 62/70/83/85/107/187/211/214/217/249/257/267/272 都过期了；
-    `docs/REGRESSION.md` 与 `scripts/ui-probe/README.md` 已不再写条数，将来要写就用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）。
+17. **菜单 id 要手工对齐**：三处必须同步的是 `src-tauri/src/menu.rs` 的 `mod id` ↔ `src/menus.ts`（自绘菜单结构/文案/禁用态）↔ `src/App.tsx` 的 `onMenu()`；带快捷键的项还要进 `src/shortcuts.ts` 的 `EDITOR_KEYS`，`src/panels.tsx` 里 `ShortcutsPanel` 的静态快捷键文案是纯展示（最容易被忘）。
+18. **探针覆盖要现查、别抄文档里的条数**：`checks.cjs` 现在实测 **299 处 `c.ok()`**（旧记录写 62/70/83/85/107/187/211/214/217/249/257/267/272/287/291/297/298 都过期了；
+    文档（`docs/REGRESSION.md`、`docs/ROADMAP.md`）里写的条数要与 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现查结果一致，改探针后同步更新）。
     **探针没覆盖到的功能**（改这些时只能靠 `npm run tauri dev` 或人工）：缩放、自动保存计时、
     撤销/重做、大纲折叠交互、快捷键面板、PDF 的实际内容（只验了调用没炸）。
 19. **官网域名为 `https://inkmark.lhaox.com`**：`src/App.tsx` 的 `UPDATE_URL` 与 `site/public/latest.json` 的 `url` 已指向该域名，
@@ -462,7 +457,7 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
     （2026-10-12 核对：五处当时都是 `0.1.1`，没漂 —— 现在不用靠人记了）
 23. **仍然没有 CI**：`.github` / `.gitee` 都没有，`tsc`、`npm run build`、`npm test`、`cargo test`、`npm run probe`、
     `site:check` 全靠手动 —— 也就是第 4 节那张命令表其实是「每次要自己想起来」的清单。
-    Gitee 有 Go 流水线，或者退一步用本地 pre-push 钩子；关键是**探针那 87 条是防漂移的主力，却不常跑**。
+    Gitee 有 Go 流水线，或者退一步用本地 pre-push 钩子；关键是**探针那 299 条是防漂移的主力，却不常跑**。
     **2026-10-12 进展**：许可红线那一条已经落成 `npm run license:check` + `npm run hooks:install` 装的 pre-push 钩子
     （见第 2 节规矩 3），这是本项目第一个机器检查；其余各项仍靠手动，同样的钩子还能继续加。
 24. **官网的待办清单在 `site/README.md` 末尾**（已修/有意不做的都标着），动官网之前先看它，别重新找。
@@ -540,10 +535,12 @@ npm run build:mac                 # 构建 macOS arm64 + x64（必须 macOS 主�
 
 ## 7. 已知未做（别当 bug）
 
-所见即所得下的 Markdown 语法自动配对、安全设置、
-专注/打字机之外的更多视图项、
+- 内联 HTML 按源码文本显示（不渲染为 DOM，原 `security.allowInlineHtml` 假开关已于 2026-12-30 移除）；`security` 面板其余项已接线（`confirmExternalLinks` 打开外部链接前确认、`allowDevTools` 控制菜单/快捷键拦截）。
+- 拼写仅用浏览器原生拼写检查（不读自定义词典；原「学习/忘记当前词、自定义词典」假入口已于 2026-12-30 移除）；`spellCheckGrammar` 只是所见即所得下的英文重复词提示（源码模式无），`autoCorrectSpelling` 只设 DOM `autocorrect` 属性（Chromium/WebKitGTK 不生效）。
+- 专注/打字机之外的更多视图项、
 Windows 原生菜单的观感确认（我这边看不到）。
-主题菜单已含内置+用户主题（`src-tauri/src/menu.rs` 启动时扫主题目录，运行中新增的 .css 要重开应用或从偏好设置里选）。
+- 普通顶层段落/标题的完整 DOM 虚拟化未做（仅重内容块懒渲染 + >120k 字符 `content-visibility`）。
+- 主题菜单已含内置+用户主题（`src-tauri/src/menu.rs` 启动时扫主题目录；运行中新增/修改的 .css 由 App 每 2 秒比对用户主题目录自动热加载）。
 **GFM 单波浪线删除线被无条件关掉了**（Typora 的删除线只有 ~~x~~；GFM 默认连 ~x~ 也算，
 会把文档里的 ~2~ 保存成 ~~2~~）——在 syntaxRemark.ts 的 registerSyntaxExtensions 里用
 `gfmStrikethrough({ singleTilde: false })` 显式注册；MarkdownEditor 已过滤掉 remark-gfm 预设插件。
@@ -562,12 +559,44 @@ Windows 原生菜单的观感确认（我这边看不到）。
 68. **导航栏菜单无缝切换（2026-12-27）**：旧实现渲染 `.menu-popup-overlay`（fixed inset:0 z-index 60）盖住整个窗口，点另一个顶层导航项时第一下被遮罩吃掉（先关菜单），第二下才打开目标。改为 `openNav` 时在 document 捕获阶段监听 `pointerdown`：点在 `.menu-popup` 或 `.menu-nav-item` 外才 `closeMenu`，点菜单外不再拦截其后的 click（标签/正文/右侧按钮一次点击生效）；顶层菜单项点击仍交 `toggleNav` 处理（同一项关闭、另一项无缝切换）。探针新增回归断言（`checks.cjs` 共 219 处 `c.ok()`）。
 69. **按 Typora 1.9.5 菜单补齐高优先级功能（2026-12-27）**：编辑器命令新增标题升降/表格行列插入删除移动复制删表/代码块复制删除/任务列表与状态/上下插入段落/高亮上下标/选择词句块与删除词句；控制器新增另存全部（逐个标签通过队列保存并切回原标签）、移动到/打开文件位置/在侧边栏显示、Pandoc 六种额外导入导出、文档列表/文件树独立切换、搜索聚焦、状态栏开关、字数弹窗、全屏、窗口置顶、Ctrl+Tab 切标签、拼写检查开关；自绘菜单与原生菜单镜像同步，`MenuSync` 增 `highlight/superscript/subscript/has_path`；窗口能力加 `allow-set-fullscreen` / `allow-set-always-on-top`。
 70. **Typora 菜单二轮补齐（2026-12-27）**：文件增加「选择编码重新打开」（`read_file_with_encoding` 强制解码 UTF-8/UTF-8 BOM/GB18030 并写编码缓存；脏文档拒绝重开）与「属性…」面板（文件名/位置/字数/字符数/行数/换行符/字符集）；编辑增加复制为纯文本、复制为 HTML 代码、粘贴为纯文本（MarkdownEditor/SourceEditor 新增 `insertText`）；帮助增加快速上手与 Markdown 参考面板；探针补齐对应回归。
-71. **Typora 菜单三轮补齐（2026-12-27；评审修复后）**：格式增加下划线（`transformUnderline` 深度计数支持嵌套 `<u>`、首尾空格拆到 mark 外并用 `&#x20;` 保证两次 round-trip 相等；`underlineSchema` 移到 `structureSchemas.ts`，Milkdown 层单测锁定）、注释（HTML 注释 inline atom）、内联公式（插入真实 `math_inline` 节点后直接打开行内编辑框，双击也可编辑，`data-value` 同步）；文件导出子菜单增加使用上一次设置导出（Ctrl+Shift+E，源码/分栏模式禁用）/导出并覆盖上一次导出（先 `plugin-dialog ask` 确认要覆盖的路径；没有导出记录时原生+自绘菜单都禁用）/打开导出设置分类（弹窗带 `panel-modal-prefs` 并 `key={dialog}` 重挂；`inkmark.lastExport.v1` 读取逐字段校验，`hasLastExport` 经 `MenuSync` 同步）；段落增加链接引用（真实 `link_reference` mark + 可编辑 `link_definition` 定义块 `[refN]: url`，点击引用跳到定义；`fromMarkdown` 先把 CommonMark `definition` 转 `link_definition`，避免被 `remarkInlineLinks` 吞掉）、脚注（`footnote_reference` + `footnote_definition`，插入后选中「脚注内容」占位，直接打字替换）、内容目录（真实 `toc` 块 NodeView 实时标题列表，`[TOC]` 原样往返、不再转义成 `\[TOC]`）、警告框（部分选中只把选中文字搬进引用块，未选中文字保留在原段落；光标落在正文段尾）子菜单；视图加开发者工具（`open_devtools` 切换开关；`devtools` 不再无条件开，release 构建禁用该菜单项）；帮助加官网/更新日志/反馈外链。`menu.rs` 的 `apply_sync` 递归禁用段落/格式子菜单全部子项（macOS NSMenu / GTK 不随父项禁用）。Rust 36 / npm test 52（含 `test/milkdown-syntax.test.ts` 7 条 Milkdown 层往返）/ 探针 274 c.ok()。**未做**：4 套内置主题（用户明确不需要）；下划线/注释/内联公式在源码模式仍禁用（`canEdit` 门控），警告框仍为普通引用渲染（`[!KIND]` 文本）。
+71. **Typora 菜单三轮补齐（2026-12-27；评审修复后）**：格式增加下划线（`transformUnderline` 深度计数支持嵌套 `<u>`、首尾空格拆到 mark 外并用 `&#x20;` 保证两次 round-trip 相等；`underlineSchema` 移到 `structureSchemas.ts`，Milkdown 层单测锁定）、注释（HTML 注释 inline atom）、内联公式（插入真实 `math_inline` 节点后直接打开行内编辑框，双击也可编辑，`data-value` 同步）；文件导出子菜单增加使用上一次设置导出（Ctrl+Shift+E，源码/分栏模式禁用）/导出并覆盖上一次导出（先 `plugin-dialog ask` 确认要覆盖的路径；没有导出记录时原生+自绘菜单都禁用）/打开导出设置分类（弹窗带 `panel-modal-prefs` 并 `key={dialog}` 重挂；`inkmark.lastExport.v1` 读取逐字段校验，`hasLastExport` 经 `MenuSync` 同步）；段落增加链接引用（真实 `link_reference` mark + 可编辑 `link_definition` 定义块 `[refN]: url`，点击引用跳到定义；`fromMarkdown` 先把 CommonMark `definition` 转 `link_definition`，避免被 `remarkInlineLinks` 吞掉）、脚注（`footnote_reference` + `footnote_definition`，插入后选中「脚注内容」占位，直接打字替换）、内容目录（真实 `toc` 块 NodeView 实时标题列表，`[TOC]` 原样往返、不再转义成 `\[TOC]`）、警告框（部分选中只把选中文字搬进引用块，未选中文字保留在原段落；光标落在正文段尾）子菜单；视图加开发者工具（`open_devtools` 优先当前获焦窗口；macOS/Linux 真正开关、Windows 仅打开；`devtools` feature 默认开启进发布包，偏好设置 → 安全 可关闭）；帮助加官网/更新日志/反馈外链。`menu.rs` 的 `apply_sync` 递归禁用段落/格式子菜单全部子项（macOS NSMenu / GTK 不随父项禁用）。Rust 36 / npm test 52（含 `test/milkdown-syntax.test.ts` 7 条 Milkdown 层往返）/ 探针 274 c.ok()。**未做**：4 套内置主题（用户明确不需要）；下划线/注释/内联公式在源码模式仍禁用（`canEdit` 门控），警告框仍为普通引用渲染（`[!KIND]` 文本）。
 72. **Typora 菜单四轮收尾（2026-12-27）**：编辑菜单增加复制为 Markdown（`getSelectionMarkdown`）、复制内容并简化格式、数学工具（刷新所有公式通过 `inkmark:refresh-math` 事件让 KaTeX node view 重渲；复制公式 TeX）、智能标点/换行符/空格与换行子菜单（智能引号/破折号、LF/CRLF、首行缩进、保留单换行符切换）；文件菜单增加删除当前文件（`plugin-dialog ask` 确认 + 侧栏删除同一路径）与清除最近文件（`clear_recent_files`）；帮助菜单增加安装与使用 Pandoc/自定义主题/使用图片/数据恢复与版本控制面板。未新增探针断言，现有 `npm test 52` / `cargo test 36` / 探针 274 c.ok（273 通过）/ `tsc` / `npm run build` 全部通过。
 73. **Typora 菜单五轮收尾（2026-12-27）**：警告框块引用通过装饰器加 `.md-alert/.md-alert-{kind}` 彩色样式并隐藏 `[!KIND]` 标记；脚注引用/定义 NodeView（`footnoteReferenceView`/`footnoteDefinitionView`，悬浮预览定义、点击跳转并高亮）；拼写检查子菜单（立即检查文稿、键入时检查、拼写和语法、自动纠正、语言 auto/en-US/zh-CN）与简单重复词语法提示；空格与换行加「显示 `<br/>`」硬换行标记；智能标点支持输入/渲染两种模式与「解析 Markdown 时允许并转化 Unicode 标点」（`preprocessUnicodePunctuation` 作用于加载与分栏预览）；数学工具加「复制为 MathML」；图像子菜单补齐插入本地图片/上传本地图片/全局图像设置/复制或移动图片到文件夹/设置图片根目录/打开图片位置/删除图片/删除图片文件/重新加载所有图片（`image.rootPath` 设置供相对图片解析）；编辑加剪切/复制/粘贴/拷贝图片/复制到 MS Word（富文本 HTML+纯文本）与表情符号面板，段落补公式块/YAML Front Matter/删除块/代码自动缩进，文件加新建窗口（`new_window`，window-N 与 capability `window-*`）/最近使用的目录（原生+自绘）/清除最近目录，格式补链接操作；视图状态栏/全屏/置顶勾选态同步到原生 `MenuSync`。Rust 36 / `npm test` 53 / 探针 276 处 `c.ok()` 全部通过。**未做**：内置主题（用户明确不需要）。
-74. **导航菜单溢出修复 + Markdown 参考扩展（2026-12-27）**：`.menu-popup` 限制 `max-height: calc(100vh - var(--navbar-h) - 8px)` 并纵向滚动；子菜单改为 `SubmenuPanel` portal 到 `body`（`position: fixed`、按视口边界夹住 left/top、按 6px 滚动条与 `max-height` 滚动），主菜单滚动时跟随触发项重算位置，键盘←→/Home/End 与点外关闭兼容 portal；`src/MarkdownReference.tsx` 用双语 8 类速查表替换帮助里原来 6 行简单列表（标题/行内样式/列表/链接图片/代码公式/引用警告框目录脚注/表格/元数据快捷键），弹窗宽 900px 且 2 列响应式。窗内菜单默认在 1200×960 完整展开；主/子菜单滚动条隐藏（`scrollbar-width:none` / `::-webkit-scrollbar display:none`），窗口缩小时仍可用滚轮滚动；`new_window` 同步 1200×960。菜单溢出时显示上下箭头（点击/长按滚动，仿 Typora；滚动时收起已展开的二级菜单），不显示滚动条；探针补长菜单/子菜单边界、箭头滚动收起二级菜单与参考表断言，`checks.cjs` 281 处 `c.ok()`。
+74. **导航菜单溢出修复 + Markdown 参考扩展（2026-12-27）**：`.menu-popup` 限制 `max-height: calc(100vh - var(--navbar-h) - 8px)` 并纵向滚动；子菜单改为 `SubmenuPanel` portal 到 `body`（`position: fixed`、按视口边界夹住 left/top、按 6px 滚动条与 `max-height` 滚动），主菜单滚动时跟随触发项重算位置，键盘←→/Home/End 与点外关闭兼容 portal；`src/MarkdownReference.tsx` 用双语 8 类速查表替换帮助里原来 6 行简单列表（标题/行内样式/列表/链接图片/代码公式/引用警告框目录脚注/表格/元数据快捷键），弹窗宽 900px 且 2 列响应式。主/子菜单滚动条隐藏（`scrollbar-width:none` / `::-webkit-scrollbar display:none`），窗口缩小时仍可用滚轮滚动；`new_window` 同步 1200×800。菜单溢出时显示上下箭头（点击/长按滚动，仿 Typora；滚动时收起已展开的二级菜单），不显示滚动条；探针补长菜单/子菜单边界、箭头滚动收起二级菜单与参考表断言，`checks.cjs` 281 处 `c.ok()`。
 
 75. **评审修复轮（2026-12-29）**：`new_window` 改 `#[tauri::command(async)]`（Windows 同步 build 会死锁）并 `hide_menu()`；`on_menu_event`/`CloseRequested` 用 `emit_to` 只发焦点/被关窗口（多窗口不再串扰），`watch_file`/快照按窗口 label 隔离；`preprocessUnicodePunctuation` 跳过围栏/缩进/行内代码并把含撇号标题改用双引号；删除当前文件清理标签/stash/watcher；图片根目录下 `/` 开头路径拼 root；`math_block` 与 inlineMath 解耦、`hardbreak` 节点名修正；front matter 双击可编辑、警告框标记键盘/输入保护、脚注预览多段落换行/翻转/跟随滚动/高亮重触发；装饰器插件（警告框/<br/>/智能标点/语法）改 state field 增量；NodeSelection 删除图片/块、代码缩进保光标；`copy-simple`/`cut`/多行纯文本粘贴、`Ctrl+Shift+C`、全屏/置顶状态同步、最近目录校验；菜单镜像对齐（new-window/delete-block/禁用条件）与原生 CheckMenuItem 勾选同步；Titlebar 长按滚动停止/键盘分区/滚轮收子菜单；警告框 CSS 特异性、智能标点字号、夜间 alert 色；`SourceEditor` 拼写语言按设置解析；`src/MarkdownReference.tsx` 已纳入版本库。
+
+76. **菜单/功能补齐轮（2026-12-29，除帮助/更多主题外的未实现项并解除限制）**：
+    - 文件树：`Sidebar` 顶部新增 `#file-new-file` / `#file-new-folder`（按当前文档目录或根目录创建），右键菜单也可新建；Rust 新增 `create_tree_entry`（拒绝路径分隔符/空名/已存在，2026-12-29 评审后补拒 `:` 与多组件名）。`File → 创建副本`（`unique_duplicate_path` + 写入当前缓冲区，保留当前行尾/文末空行设置）、`文件 → 重命名…`（弹窗复用 `renameTreePath`，校验非法名）、`文件 → 恢复 → 重新载入已保存版本 / 历史版本…`。最近文件/目录支持固定 Pin（`inkmark.pinnedFiles.v1` / `inkmark.pinnedFolders.v1`，菜单顶部 `📌` 项；`pin-file`/`pin-folder` 切换；`MenuSync` 带 `has_folder`/`pinned_files`/`pinned_folders`，原生菜单最近子菜单同样前置 📌）。重命名/移动/删除同步固定路径。
+    - 新顶级菜单「窗口」（`menu.rs` / `menus.ts` / `MenuKey` 三处）含 最小化 / 缩放 / 前置全部窗口（Rust `focus_all_windows`），自绘导航 8 项，快捷键面板文案同步。（2026-12-30 按用户要求已移除该顶层菜单与 `focus_all_windows` 命令，回到七个顶层菜单；新建窗口仍在文件菜单/Ctrl+Shift+N）
+    - 系统文件关联：`tauri.conf.json` 增加 `bundle.fileAssociations`（md/markdown），NSIS 模板安装时写入 `.md/.markdown` 的 `ShellNew\NullFile`（资源管理器「新建」；路径用单反斜杠），卸载清理。
+    - 源码/分栏编辑限制解除：`canEdit` 改为始终可编辑；`SourceEditor.exec` 实现 Markdown 格式/段落/警告框/脚注/Front Matter/代码块/公式块/表格插入/链接引用/TOC/图片尺寸与 HTML 互转/选择删除/缩进等命令与 `insertLink`/`insertImage`/`getWordAtCaret`；仅 WYSIWYG 专属命令（表格行列操作/代码工具/数学复制刷新/图像上传复制移动/打开位置/删除/重载/链接操作/拼写立即检查）按 `MenuSync.wysiwyg` 在源码/分栏下禁用。HTML/PDF/图片导出在源码模式下通过 `ensurePreviewForExport()` 临时挂载所见即所得渲染再恢复（10 秒超时、导出互斥、导出前 `flushLazyRenders`）。
+    - WYSIWYG 替换串按 Markdown 重新解析（`insertMarkdownReplacement` 取单段落行内内容；纯文本仍 `insertText` 保留 marks）。
+    - 侧栏全局搜索精确命中：Rust `SearchHit.occurrence` 按渲染可见文本计数（`markdown_visible_text`），`MarkdownEditor.findNth` 选中对应项（含 occurrence 0）。
+    - 拼写扩展：自定义词典（`editor.spellDictionary` 存 localStorage/设置，加载时过滤非字符串元素）、`学习当前词` / `忘记当前词` / `编辑自定义词典…`；语法检查重复词提示原有。（2026-12-30 自定义词典/学习/忘记入口因未接入检查已移除）
+    - 导出高级配置：`export.pandocExtraArgs`（状态机解析引号/转义）与 `export.pandocStandalone` 传给 Rust `export_pandoc`；偏好设置导出分类可编辑。
+    - 偏好设置新增「安全」分类（`security.confirmExternalLinks` 打开外部链接前确认、`allowDevTools` 控制视图菜单开发者工具禁用并在 Shift+F12 也拦截；原 `allowInlineHtml` 假开关 2026-12-30 移除）；主题目录每 2 秒比对一次用户主题 CSS 自动热加载（新增/修改无需重启）。
+    - 测试：Rust 43、npm test 62、探针 299（分类导航/英文菜单列表断言随安全分类、七菜单更新；图片缩放/HTML 图片互转/保存尺寸语法断言；安全开关拦 Shift+F12、行内粗体精确光标正反映射；专注/打字机在所见即所得、源码与分栏模式的生效断言；PNG 导出、文档列表选项、Linux 快捷键兜底；编辑 → 查找二级菜单；搜索原始命中/可见 occurrence、图片尺寸反引号预处理、Pandoc 参数 Windows 路径解析）。
+
+77. **图片缩放、HTML 图片互转与大文档绘制优化（2026-12-29 续）**：图片节点扩展 `sizedImageSchema`（`src/editor/syntaxExtensions.ts`）增加 `width`/`height`（只接受正整数，非法值归 null），Markdown 使用 Typora 尺寸语法 `![alt](src =300x200)` / `=300` / `=x200`（`syntaxRemark.ts` 的 `preprocessImageSizeSyntax`/`postprocessImageSizeSyntax` 负责解析前转合法 title、序列化后还原，**跳过围栏/缩进/行内代码区**）；`MarkdownEditor` 的图片 view 写入 width/height，菜单“图像 → 调整图片大小…”弹窗同时支持 WYSIWYG 与源码模式（源码按选中/当前行图片语法改写，同行多图按光标定位）；新增“图像 → 转换为 HTML 图片 / 转换为 Markdown 图片”菜单项（只接受恰好单个 `<img>`）。`content-visibility` 在大文档（ProseMirror doc >120k 字符）给顶层块加 `content-visibility:auto`。
+
+78. **智能标点导出、所见即所得自动配对与精确光标映射（2026-12-29 续二）**：新增纯模块 `src/smartPunctuation.ts`（导出 HTML 时把“渲染时转换”模式的引号/破折号落成真字符，跳过 code/pre 与 `data-type="html"` 原始 HTML atom、脚注 label，`<br>` 重置上下文）；新增 `src/editor/autoPair.ts`，`MarkdownEditor` 的 `inputAssistPlugin` 在 WYSIWYG 下也自动配对 `()`/`[]`/`{}`/引号（引号在智能引号或 render 模式不配对；IME 组合期不介入；插入后选区基于 `tr.doc`；源码/代码块仍走原实现）。模式切换光标映射改为哨兵法：WYSIWYG→源码通过临时事务插入哨兵再序列化取下标；源码→WYSIWYG 把哨兵插入 Markdown 偏移后解析取 PM 位置（需 `inlineContent` 且失败回退旧词查找）；`SourceEditor` 的 `initialCaret` 做范围夹取；只读分栏预览跳过反向定位。
+
+79. **内置 HTTP 图床 + 大文档重块懒渲染（2026-12-29 续三）**：偏好设置 → 图像 → 上传方式新增「内置 HTTP 图床」：配置 endpoint、表单字段名（默认 `file`，空值保持空、调用时回退默认）、响应 URL JSON 路径（默认 `data.url`，留空则从响应文本提取首个 http(s) URL，按出现位置取最早）、访问令牌/请求头/前缀、额外请求头（多行 textarea，每行 `Key: Value`）；Rust 新增 `upload_image_http`（`#[tauri::command(async)]`，multipart/form-data、校验 http(s) 地址/请求头无换行/文件名清洗、4xx/5xx 走 `OrAnyStatus` 带回错误体、响应解析；单测覆盖 multipart 构造、JSON 路径、header 校验、首 URL 顺序、base64/路径读取）；`upload_image` 命令行上传保留，App 统一经 `uploadToImageHost` 按 `image.uploadMode` 分发（插图/粘贴/批量上传）。性能侧新增 `src/editor/lazyRender.ts` 共享 IntersectionObserver（无 IO 环境立即回调、`flushLazyBlocks` 供导出/打印前强制触发、单测覆盖），大文档（ProseMirror doc.content.size > 50,000）的块级公式与 mermaid/flow/sequence 图表只在靠近视口时渲染 DOM（`inkmark-lazy-block` 占位；widget spec.destroy 清理观察器/定时器/延迟渲染，`flushLazyRenders` 等全部渲染完成）；本地图片 `<img>` 加 `loading=lazy`/`decoding=async`；小文档保持同步渲染；导出 HTML/PDF/图片/打印前调用 `flushLazyRenders`。
+
+80. **评审修复轮（2026-12-29）**：`new_window` 改 `#[tauri::command(async)]`（Windows 同步 build 会死锁）并 `hide_menu()`；`on_menu_event`/`CloseRequested` 用 `emit_to` 只发焦点/被关窗口，`watch_file`/快照按窗口 label 隔离，启动文件只主窗口消费；`preprocessUnicodePunctuation` 跳过代码区并安全处理含撇号标题；删除当前文件清理标签/stash/watcher；图片根目录下 `/` 开头路径拼 root；`math_block` 与 inlineMath 解耦、`hardbreak` 节点名修正；front matter 双击可编辑、警告框标记键盘/输入保护、脚注预览多段落/翻转/跟随滚动/高亮重触发；装饰器插件（警告框/<br/>/智能标点/语法）改 state field 增量；NodeSelection 删图片/块、代码缩进保光标；`copy-simple`/`cut`/多行纯文本粘贴、`Ctrl+Shift+C`、全屏/置顶状态同步、最近目录校验；菜单镜像对齐（new-window、`delete-block` 在段落、WYSIWYG-only 禁用、`pin-folder` 用 `has_folder`）与原生 `CheckMenuItem`/新增 `MenuSync` 字段/原生最近子菜单含 📌；Titlebar 长按滚动停止/键盘分区/滚轮收子菜单/动画后重定位；警告框 CSS 特异性、智能标点字号、夜间 alert 色；`SourceEditor` 拼写语言按设置解析、块级命令重写（hr/alert/footnote/link-ref/table/toc/front-matter/delete-block/insert-paragraph/clear-format/indent/图片互转）；导出互斥/超时/懒渲染 flush；搜索 occurrence 按渲染文本；`create_tree_entry`/重命名校验与副本行尾；i18n 补键与 `localizeError`，面板 textarea/默认值/外链确认；探针补安全/窗口/加粗光标/HTTP 图床与桩；`.aoci` 基线与认知条目同步（`src/MarkdownReference.tsx` 已跟踪）。
+
+81. **专注模式 / 打字机模式真生效（2026-12-30）**：原先只做了一半 —— ① F8/F9 只在原生菜单加速键里，Linux 下不保证派发且 `shortcuts.ts` 没兜底；② 打字机模式只在选区/文档变化时把 `scrollTop` 滚到卡片中心，但 `.write-scroll` 没有上下留白，文档开头/末尾（日常输入位置）和短文档根本滚不动；③ 源码/分栏只挂根类，CodeMirror 里没有沿用这两种模式。现在：`shortcuts.ts` 加 F8/F9（`menus.ts` 用 `editorAccel`），`App.tsx` keydown 兜底切换（原生截走不重复）；`.ty-on-typewriter-mode` 给 `.write-scroll`（仅所见即所得，` :not(.mode-split):not(.typora-sourceview-on)`）与 `.source-scroll .cm-editor` 加 `max(原 padding, calc(50vh - Npx))` 上下留白，开关打开时立即居中；`SourceEditor` 新增 `typewriter`/`focusMode` 属性：专注用 `StateField` 给光标行挂 `.inkmark-focus-line`（CSS 把其余行连同语法高亮压暗到 `--blur-text-color`），打字机在 ViewPlugin update 里用 rAF 延后 `coordsAtPos`（CodeMirror 禁止 update 中 `readMeasured`）；分栏只作用于左侧源码编辑区（右侧只读预览不加留白）；根类 `ty-on-typewriter-mode` 跟随 `typewriterMode && settings.editor.typewriterCenter`。探针新增 6 条（F8/F9 键盘兜底、中部/末尾打字机居中、源码打字机居中、源码专注压暗、无 pageerror），共 297 处 `c.ok()`。
+
+82. **去抖窗口内 freshMarkdown 误吞脏位（2026-12-30）**：`freshMarkdown()` 里有一段「状态干净且序列化结果 ≠ 已保存基线 → 当作解析规范化顺手换基」的兜底，但 `stateClean` 用的是滞后的 `contentRef`（250ms 后才由 `handleChange` 更新）——输入后去抖窗口内任何 `freshMarkdown` 调用（崩溃快照的 1s interval、窗口聚焦触发的 `checkExternalChange`、关窗守卫、切模式）都会把刚打的字当成「规范化」写进 `savedRef/savedContent`，导致标题不脏、关窗不弹确认（真丢字）。修法：编辑器新增**同步通知** `onDocChanged`（MarkdownEditor 的 `notifyDocChanged`、SourceEditor 的 updateListener `docChanged`，只改 ref 不触发渲染）→ App `markPendingEdit` 置 `pendingEditRef` 并自增 `pendingEditSeqRef`；`freshMarkdown` 取 `pendingSeq`，`stateClean` 追加 `!pendingEditRef.current && pendingEditSeqRef.current === pendingSeq`，flush 完成后仅在 seq 未变时清 `pendingEditRef`；`loadDoc`/`newDoc`/切 tab/快照恢复/历史恢复重置它。探针 ⑤c 的脏位断言 + 手测「输入后立即 Ctrl+/ 切源码模式标题仍带 `*`」锁住。
+
+83. **审计修复轮（2026-12-30）**：① **PNG 导出实锤修复**——`html2canvas@1.4` 解析不了现代 CSS 颜色函数，`content.css` 的 `color-mix()` 让 `~~删除线~~`/引用/表格等元素的计算值变成 `color(srgb …)`，导出图片直接抛 `unsupported color function "color"`；换 `html2canvas-pro@2.8.0`（MIT，同 API）后导出正常。② **原生菜单与自绘菜单同步**——`menu.rs` 补 `copy-image`/`copy-to-word`/`delete-range` 与系统角色 剪切/复制/粘贴（macOS `hide_menu` 是空操作，原生菜单栏可见）；`MenuSync` 加 `wysiwyg` 字段并把 31 个仅 WYSIWYG 项（表格操作/代码工具/数学复制刷新/立即检查/图像上传复制移动删除重载/链接操作/拷贝图片）存入 `wysiwyg_items`，源码/分栏下禁用；自绘「最近使用的文件」补 `clear-recent`（原生有、自绘缺）。③ **Linux 快捷键兜底**——keydown 补 `Ctrl+F`（源码模式 CodeMirror 已 preventDefault 时不重复开）、`Ctrl+H`、`Ctrl+Shift+O`、`Ctrl+Shift+V`、`F11`（与菜单共用 `toggleFullscreenWindow`）、缩放 `Ctrl+Shift+= / - / 0`；修正 `Ctrl+Shift+O/N` 被 `k==='o'/'n'` 分支抢先（之前 O 打开文件、N 新建标签）的顺序错误；快捷键面板重写（删掉不存在的 `Alt+F 等`，列全实际快捷键）。④ **杂项**——`list_documents(root, opts)` 接入偏好设置 → 文件的过滤（markdown/all/custom glob）/显示隐藏/排序方式与升降序（前端 `Sidebar` 不再二次排序；Rust 单测 `list_documents_honors_tree_options`，Rust 41 个单测）；移除无消费的 `security.allowInlineHtml` 开关与 `editor.spellDictionary` + 学习/忘记/自定义词典入口（按「没实现的功能禁用并标注，不做假按钮」；已知未做里注明）；`freshMarkdown` 去抖吞脏修法见 82。⑤ **去掉导航栏「窗口」菜单**——`menus.ts`（`MenuKey`/`MENU_KEYS`/`MENU_LABELS`/case）、`menu.rs`（窗口子菜单与 id）、App 的 `minimize-window`/`zoom-window`/`focus-all-windows`、ipc `focusAllWindows`、Rust `focus_all_windows` 命令与探针窗口菜单断言全部移除；顶层菜单回到七个（文件/编辑/段落/格式/视图/主题/帮助），新建窗口仍在文件菜单与 Ctrl+Shift+N。探针新增 PNG 导出、文档列表选项、快捷键兜底断言（另修正安全分类/英文菜单断言），共 298 处 `c.ok()`。
+
+84. **编辑 → 查找改为二级菜单（2026-12-30）**：自绘 `menus.ts` 与原生 `menu.rs` 同步把 `find` / `find-next` / `find-prev` / `find-replace` / `replace-next` 五项收进「查找」子菜单（`replace` 组前加分隔线），ID 与快捷键不变（Ctrl+F / F3 / Shift+F3 / Ctrl+H）；探针在 featApp 编辑菜单用例里改为断言「查找」子菜单标签并悬停展开校验 5 项，共 299 处 `c.ok()`。
+
+85. **开发者工具改为左侧边栏嵌入 Eruda（2026-12-30）**：原生 WebView DevTools 只能弹独立窗口（WebView2 `OpenDevToolsWindow` 不支持停靠、WebKitGTK inspector 也是独立窗），所以「视图 → 开发者工具 / Shift+F12」改为切到侧栏第三个 tab「开发者」（`active-tab-devtools`，`Sidebar.tsx`），面板 `src/DevToolsPanel.tsx` 动态 import `eruda@3.4.3`（MIT，约 150KB gzip，不影响首屏），`container` 挂到侧栏容器、`inline: true`、`useShadowDom: false`；`chrome.css` 把 Eruda 的 `position:fixed`/80% 高/320px `min-width` 压回 `.inkmark-devtools-host` 内铺满并隐藏拖拽条/悬浮球；打开/收起逻辑 `toggleDevToolsSidebar`（未开侧栏→打开；正停在开发者 tab→收起侧栏；`allowDevTools=false` 时侧栏隐藏该 tab、菜单禁用、Shift+F12 显示错误条）；`.inkmark-devtools-host` 内的键盘事件不触发编辑器快捷键；删除了原生 `open_devtools` 命令与 `Cargo.toml` 的 `devtools` feature（`Cargo.toml`/`lib.rs` 无 devtools 相关），`menu.rs` 的 `DEVTOOLS` 项只按 `allow_dev_tools` 启用；探针改为断言侧栏内嵌 `#devtools-panel #eruda .eruda-container` 且不调 `open_devtools`。
+
+86. **代码评审修复轮（2026-12-31）**：① `syntaxRemark.ts` 的 `mapMarkdownOutsideCode` 未闭合/转义反引号会 `i = next` 原地死循环（`preprocessImageSizeSyntax` 每次挂载/序列化都调）；改为按 CommonMark 匹配等长闭合反引号串、未闭合按普通文本前进并跳过 `\`` 转义；② `parseShellArgs` 抽到 `src/shellArgs.ts`，反斜杠仅在 `\"`/`\\`/空白等真正的转义场合生效，Windows 路径 `C:\docs\tpl.docx` 不再被吃；③ `search_in_folder` 恢复按**原始行**匹配（链接 URL/HTML 属性/引用定义仍可搜到），可见 occurrence 用 `markdown_visible_text` 新投影（图片/公式/脚注引用/HTML 占 `\uFFFC`、链接留文字、行内代码去反引号、去引用/标题/列表/任务前缀、强调成对去标记、表格行/缩进代码/围栏处理），只在可见文本没有匹配时返回 `occurrence: null`（前端不选错位）；④ 源码模式图片转换支持光标所在行定位并派发 `inkmark:image-convert-failed` 提示，WYSIWYG `selectedImageNode` 补 `nodeBefore`，图片尺寸弹窗/源码 handle 取整；⑤ `upload_image_http` 严格校验 header 名 token 字符；⑥ 打字机模式菜单勾选/根类/编辑器 prop 统一用 `typewriterMode && key.typewriterCenter`，关闭设置时按 F9/菜单开启会顺手恢复该设置；⑦ `MarkdownEditor` 序列化快照先捕获 `doc`、异步返回时文档已变则丢弃，`handleChange` 清 `pendingEditRef`，`onReady` 的 `pristine` 在 `.then` 时现读 `userInputRef`。测试 Rust 43 / npm test 62 / 探针 299。
 
 <!-- aoci:begin -->
 ## AOCI 仓库认知

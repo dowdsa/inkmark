@@ -1,7 +1,10 @@
 import { useEffect, useImperativeHandle, useRef } from 'react'
 import type { Ref } from 'react'
 import {
+  Decoration,
+  DecorationSet,
   EditorView,
+  ViewPlugin,
   keymap,
   lineNumbers,
   highlightActiveLineGutter,
@@ -11,8 +14,9 @@ import {
   rectangularSelection,
   crosshairCursor,
   highlightActiveLine,
+  type ViewUpdate,
 } from '@codemirror/view'
-import { Compartment, EditorState, Prec, type StateEffect } from '@codemirror/state'
+import { Compartment, EditorState, Prec, StateEffect, StateField } from '@codemirror/state'
 import { markdown } from '@codemirror/lang-markdown'
 import {
   syntaxHighlighting,
@@ -133,6 +137,20 @@ function applySpellSettings(dom: HTMLElement): void {
   dom.setAttribute('data-grammar-check', es.spellCheckGrammar ? 'on' : 'off')
 }
 
+/** 专注/打字机模式开关变化时强制刷新（StateField 装饰重算 + 打字机立即居中） */
+const modeRefreshEffect = StateEffect.define<null>()
+
+/** 源码模式打字机：把光标滚到滚动容器（卡片里的 .source-scroll）的垂直中心 */
+function centerSourceCaret(view: EditorView): void {
+  const scroller = view.dom.closest('.source-scroll') as HTMLElement | null
+  if (!scroller) return
+  const caret = view.coordsAtPos(view.state.selection.main.head)
+  if (!caret) return
+  const box = scroller.getBoundingClientRect()
+  const delta = caret.top - (box.top + box.height / 2)
+  if (Math.abs(delta) > 1) scroller.scrollTop += delta
+}
+
 export interface SourceEditorHandle {
   jumpToHeading: (index: number) => void
   /** 当前光标在 markdown 文本里的偏移 */
@@ -145,6 +163,14 @@ export interface SourceEditorHandle {
   jumpToLine: (line: number) => void
   /** 在当前选区插入纯文本 */
   insertText: (text: string) => void
+  /** 插入 Markdown 链接；有选区时作为链接文字 */
+  insertLink: (url: string) => void
+  /** 插入 Markdown 图片 */
+  insertImage: (src: string, alt?: string) => void
+  /** 当前选中/光标所在行的 Markdown 图片信息 */
+  getSelectedImageInfo: () => { src: string; alt: string; width: number | null; height: number | null } | null
+  /** 设置选中图片宽高（写回 Markdown 尺寸语法） */
+  setSelectedImageSize: (width: number | null, height: number | null) => boolean
   /** 查找/替换：源码模式直接用 CodeMirror 自带的那套（@codemirror/search） */
   setSearch: (opts: SearchOpts, replacement: string) => number
   findNext: (backwards: boolean) => void
@@ -161,9 +187,496 @@ interface SourceEditorProps {
   onSelectionChange?: (text: string) => void
   /** 挂载完成后回一次内容 —— 与所见即所得的 onReady 对称（源码模式无规范化，原样回传） */
   onReady?: (markdown: string) => void
+  /** 文档变化的同步通知（未去抖）：App 用来标记「有待同步的编辑」 */
+  onDocChanged?: () => void
   /** 拼写检查 */
   spellCheck?: boolean
+  /** 打字机模式：光标保持在滚动容器垂直中心（与所见即所得一致） */
+  typewriter?: boolean
+  /** 专注模式：光标所在行加 .inkmark-focus-line，其余行由 CSS 压暗（与所见即所得一致） */
+  focusMode?: boolean
   ref?: Ref<SourceEditorHandle>
+}
+
+const SRC_IMAGE_RE = /!\[((?:\\.|[^\]\\\n])*)\]\(\s*([^)\s]+)(?:\s+=((?:\d+)?)(?:x(\d+))?)?\s*\)/
+
+interface SourceImageInfo {
+  from: number
+  to: number
+  alt: string
+  src: string
+  width: number | null
+  height: number | null
+}
+
+function imageInfoFromMatch(m: RegExpExecArray): SourceImageInfo {
+  const w = m[3] ? Number(m[3]) : null
+  const h = m[4] ? Number(m[4]) : null
+  return {
+    from: m.index,
+    to: m.index + m[0].length,
+    alt: m[1],
+    src: m[2],
+    width: w && Number.isFinite(w) ? w : null,
+    height: h && Number.isFinite(h) ? h : null,
+  }
+}
+
+/** 在文本里找图片：优先 offset 命中的那张（同一行多图时定位到光标所在图片），没命中回退第一张 */
+function findImageInText(text: string, offset: number, selected: boolean): SourceImageInfo | null {
+  const re = new RegExp(SRC_IMAGE_RE.source, 'g')
+  let m: RegExpExecArray | null
+  let first: RegExpExecArray | null = null
+  let atOffset: RegExpExecArray | null = null
+  while ((m = re.exec(text))) {
+    first ??= m
+    if (offset >= m.index && offset <= m.index + m[0].length) atOffset ??= m
+  }
+  const chosen = selected ? atOffset : (atOffset ?? first)
+  return chosen ? imageInfoFromMatch(chosen) : null
+}
+
+function imageSizeMarkdown(alt: string, src: string, width: number | null, height: number | null): string {
+  const dim = width || height ? ` =${width ?? ''}${height ? `x${height}` : ''}` : ''
+  return `![${alt}](${src}${dim})`
+}
+
+/** 源码模式图片节点 → HTML `<img>`（与 WYSIWYG 的 htmlImageMarkup 保持同样转义） */
+function sourceImageHtml(alt: string, src: string, width: number | null, height: number | null): string {
+  const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const w = width ? ` width="${width}"` : ''
+  const h = height ? ` height="${height}"` : ''
+  return `<img src="${esc(src)}" alt="${esc(alt)}"${w}${h} />`
+}
+
+/** HTML 字符串 → Markdown 图片语法；不是恰好单个 `<img>` 元素时返回 null */
+function htmlImageMarkdown(html: string): string | null {
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const body = doc.body
+  const img = body.firstElementChild
+  if (!img || img.tagName !== 'IMG' || body.children.length !== 1) return null
+  if ((body.textContent ?? '').trim()) return null
+  for (const node of Array.from(body.childNodes)) {
+    if (node === img) continue
+    if (node.nodeType === Node.TEXT_NODE && !(node.textContent ?? '').trim()) continue
+    return null
+  }
+  const src = img.getAttribute('src') ?? ''
+  if (!src) return null
+  return imageSizeMarkdown(
+    img.getAttribute('alt') ?? '',
+    src,
+    parsePositiveInt(img.getAttribute('width')),
+    parsePositiveInt(img.getAttribute('height')),
+  )
+}
+
+function notifyImageConvertFailed(detail: string): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('inkmark:image-convert-failed', { detail }))
+  }
+}
+
+function selectedImageRange(view: EditorView): { from: number; to: number; alt: string; src: string; width: number | null; height: number | null } | null {
+  const sel = view.state.selection.main
+  const selected = sel.from !== sel.to
+  const line = view.state.doc.lineAt(sel.head)
+  if (selected) {
+    const text = view.state.doc.sliceString(sel.from, sel.to)
+    const hit = findImageInText(text, sel.head - sel.from, true)
+    if (hit) return { from: sel.from + hit.from, to: sel.from + hit.to, alt: hit.alt, src: hit.src, width: hit.width, height: hit.height }
+  }
+  const hit = findImageInText(line.text, sel.head - line.from, false)
+  if (!hit) return null
+  return { from: line.from + hit.from, to: line.from + hit.to, alt: hit.alt, src: hit.src, width: hit.width, height: hit.height }
+}
+
+/** 转义 Markdown 链接文字/图片 alt 里的 `\` `[` `]`，避免拼出无效链接 */
+function escapeMarkdownLabel(text: string): string {
+  return text.replace(/[\\[\]]/g, '\\$&')
+}
+
+/** 把 URL/图片路径包成合法 Markdown 目的地：含空白或括号不配对时用 `<...>` 包裹（<> 转义） */
+function markdownDestination(url: string): string {
+  const u = url.trim()
+  if (!u) return ''
+  if (u.startsWith('<') && u.endsWith('>')) return u
+  let depth = 0
+  let balanced = true
+  for (const ch of u) {
+    if (ch === '(') depth++
+    else if (ch === ')') {
+      depth--
+      if (depth < 0) {
+        balanced = false
+        break
+      }
+    }
+  }
+  if (depth !== 0) balanced = false
+  if (/\s/.test(u) || !balanced || u.includes('<') || u.includes('>')) {
+    return `<${u.replace(/[<>]/g, '\\$&')}>`
+  }
+  return u
+}
+
+/** 正整数图片尺寸（HTML width/height 里的 50% / auto 等非法值归 null） */
+function parsePositiveInt(value: string | null): number | null {
+  if (!value) return null
+  const s = value.trim()
+  if (!/^\d+$/.test(s)) return null
+  const n = Number(s)
+  return Number.isFinite(n) && n > 0 ? n : null
+}
+
+/** 确保块级内容与前后文字之间有空行（replace 范围起点/终点处的上下文） */
+function blankLineSeparators(before: string, after: string): { pre: string; post: string } {
+  const pre = before.length === 0 || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n'
+  const post = after.length === 0 || after.startsWith('\n\n') ? '' : after.startsWith('\n') ? '\n' : '\n\n'
+  return { pre, post }
+}
+
+/** 源码模式下的 Markdown 格式化命令：包装选区或给行加前缀，返回 true 表示已处理 */
+function applyMarkdownCommand(view: EditorView, id: string): boolean {
+  const state = view.state
+  const sel = state.selection.main
+  const doc = state.doc
+  const from = sel.from
+  const to = sel.to
+  const selected = doc.sliceString(from, to)
+  const wrap = (before: string, after: string, placeholder: string) => {
+    if (selected) {
+      const text = before + selected + after
+      view.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + before.length, head: from + before.length + selected.length } })
+    } else {
+      const text = before + placeholder + after
+      view.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + before.length, head: from + before.length + placeholder.length } })
+    }
+    view.focus()
+  }
+  const wrapMap: Record<string, [string, string, string]> = {
+    strong: ['**', '**', '粗体'],
+    emphasis: ['*', '*', '斜体'],
+    strikethrough: ['~~', '~~', '删除线'],
+    highlight: ['==', '==', '高亮'],
+    'inline-code': ['`', '`', '代码'],
+    'inline-math': ['$', '$', '公式'],
+    superscript: ['^', '^', '上标'],
+    subscript: ['~', '~', '下标'],
+    underline: ['<u>', '</u>', '下划线'],
+    comment: ['<!-- ', ' -->', '注释'],
+  }
+  if (wrapMap[id]) {
+    const [a, b, ph] = wrapMap[id]
+    wrap(a, b, ph)
+    return true
+  }
+  const lineSel = (fn: (text: string, index: number) => string) => {
+    const startLine = doc.lineAt(from).number
+    const endLine = doc.lineAt(to).number
+    const changes: { from: number; to: number; insert: string }[] = []
+    for (let n = startLine; n <= endLine; n++) {
+      const line = doc.line(n)
+      const next = fn(line.text, n - startLine)
+      if (next !== line.text) changes.push({ from: line.from, to: line.to, insert: next })
+    }
+    if (!changes.length) return
+    view.dispatch({ changes })
+    view.focus()
+  }
+
+  /**
+   * 把块级 Markdown 放到独立段落里：
+   * - 无选区：在当前行之后另起一块（当前行是空行时替换它）；
+   * - 有选区且行内有前后文字：保留前后文字为独立段落，只把选中文字作为块内容；
+   * - 其它：整行替换；
+   * - 始终保证块前后有空行，避免与相邻文字粘连（如 `---` 跟在文字后变 setext 标题）。
+   * 返回块在文档中的起点，便于调用方按需设置选区。
+   */
+  const applyBlock = (block: string, cursorInBlock: number = block.length) => {
+    let replaceFrom: number
+    let replaceTo: number
+    if (from === to) {
+      const line = doc.lineAt(from)
+      if (line.text.trim() === '') {
+        replaceFrom = line.from
+        replaceTo = line.to
+      } else {
+        replaceFrom = line.to
+        replaceTo = line.to
+      }
+    } else {
+      const startLine = doc.lineAt(from)
+      const endLine = to > from && doc.lineAt(to).from === to ? doc.lineAt(to - 1) : doc.lineAt(to)
+      const prefix = doc.sliceString(startLine.from, from)
+      const suffix = doc.sliceString(to, endLine.to)
+      // 行内有上下文文字：保留前缀/后缀，块只替换选区本身
+      replaceFrom = prefix.trim() ? from : startLine.from
+      replaceTo = suffix.trim() ? to : endLine.to
+    }
+    const before = doc.sliceString(0, replaceFrom)
+    const after = doc.sliceString(replaceTo)
+    const { pre, post } = blankLineSeparators(before, after)
+    const insert = pre + block + post
+    const anchor = replaceFrom + pre.length + cursorInBlock
+    view.dispatch({ changes: { from: replaceFrom, to: replaceTo, insert }, selection: { anchor } })
+    view.focus()
+  }
+  const heading = /^heading-([1-6])$/.exec(id)
+  if (heading) {
+    const level = Number(heading[1])
+    lineSel((text) => `${'#'.repeat(level)} ${text.replace(/^#{1,6}\s+/, '')}`)
+    return true
+  }
+  if (id === 'paragraph') {
+    lineSel((text) => text.replace(/^#{1,6}\s+/, ''))
+    return true
+  }
+  if (id === 'heading-up' || id === 'heading-down') {
+    lineSel((text) => {
+      const m = /^(#{1,6})\s+(.*)$/.exec(text)
+      if (!m) return id === 'heading-up' ? `# ${text}` : text
+      const level = Math.min(6, Math.max(1, m[1].length + (id === 'heading-down' ? 1 : -1)))
+      return `${'#'.repeat(level)} ${m[2]}`
+    })
+    return true
+  }
+  const prefixMap: Record<string, string> = {
+    blockquote: '> ',
+    'bullet-list': '- ',
+    'ordered-list': '1. ',
+    'task-list': '- [ ] ',
+  }
+  if (prefixMap[id]) {
+    const prefix = prefixMap[id]
+    lineSel((text) => (text.startsWith(prefix) ? text.slice(prefix.length) : prefix + text))
+    return true
+  }
+  if (id === 'task-toggle' || id === 'task-complete' || id === 'task-incomplete') {
+    lineSel((text) => {
+      if (id === 'task-incomplete') return text.replace(/^([-*+]\s+)\[[ xX]\]\s?/, '$1[ ] ')
+      if (/^[-*+]\s+\[[ xX]\]/.test(text)) {
+        return id === 'task-complete'
+          ? text.replace(/^([-*+]\s+)\[[ xX]\]/, '$1[x]')
+          : text.replace(/^([-*+]\s+)\[([ xX])\]/, (_m, p1, mark) => `${p1}[${mark === ' ' ? 'x' : ' '}]`)
+      }
+      return `- [${id === 'task-complete' ? 'x' : ' '}] ${text}`
+    })
+    return true
+  }
+  if (id === 'indent') {
+    const unit = ' '.repeat(getSettings().editor.indentSize || 2)
+    lineSel((text) => `${unit}${text}`)
+    return true
+  }
+  if (id === 'outdent') {
+    const width = getSettings().editor.indentSize || 2
+    lineSel((text) => {
+      if (text.startsWith('\t')) return text.slice(1)
+      const m = /^ +/.exec(text)
+      if (!m) return text
+      return text.slice(Math.min(m[0].length, width))
+    })
+    return true
+  }
+  if (id === 'clear-format') {
+    // 行级：去掉块前缀（标题/引用/列表/任务）与行内标记；WYSIWYG 的 clear-format 也退块为正文
+    const stripBlock = (text: string) =>
+      text.replace(/^(\s*)(?:#{1,6}\s+|>\s?|(?:[-*+]|\d+\.)\s+(?:\[[ xX]\]\s+)?)/, '$1')
+    const stripInline = (text: string) =>
+      text.replace(/\*\*|~~|==|\*|`|\$|\^|~|<u>|<\/u>|<!--\s?|\s?-->/g, '')
+    const startLine = doc.lineAt(from).number
+    const endLine = (to > from && doc.lineAt(to).from === to ? doc.lineAt(to - 1) : doc.lineAt(to)).number
+    const changes: { from: number; to: number; insert: string }[] = []
+    for (let n = startLine; n <= endLine; n++) {
+      const line = doc.line(n)
+      const next = stripInline(stripBlock(line.text))
+      if (next !== line.text) changes.push({ from: line.from, to: line.to, insert: next })
+    }
+    if (changes.length) view.dispatch({ changes })
+    view.focus()
+    return true
+  }
+  if (id === 'hr') {
+    applyBlock('---')
+    return true
+  }
+  if (id === 'code-block' || id === 'math-block') {
+    if (id === 'math-block') {
+      const body = selected || 'x^2'
+      const block = `$$\n${body}\n$$`
+      applyBlock(block, 3 + body.length)
+    } else {
+      const body = selected
+      const block = `\`\`\`\n${body}\n\`\`\``
+      applyBlock(block, 4 + body.length)
+    }
+    return true
+  }
+  if (id === 'table') {
+    applyBlock('| 列 1 | 列 2 |\n| --- | --- |\n| 内容 | 内容 |', 2)
+    return true
+  }
+  if (id === 'toc') {
+    applyBlock('[TOC]', 5)
+    return true
+  }
+  if (id === 'front-matter') {
+    if (doc.sliceString(0, 4) === '---\n') return true
+    // `title: ` 后光标：'---\n'(4) + 'title: '(7) = 11，否则直接输入标题会黏在冒号前成非法 YAML
+    view.dispatch({ changes: { from: 0, insert: '---\ntitle: \n---\n\n' }, selection: { anchor: 11 } })
+    view.focus()
+    return true
+  }
+  if (id.startsWith('alert-')) {
+    const kind = id.slice('alert-'.length).toUpperCase()
+    const body = selected || '内容'
+    const quoted = body.split('\n').map((line) => (line ? `> ${line}` : '>')).join('\n')
+    applyBlock(`> [!${kind}]\n${quoted}`)
+    return true
+  }
+  if (id === 'footnote') {
+    // 取现有脚注最大编号 + 1（不能只数出现次数：定义与代码块里的也会计入）
+    let max = 0
+    for (const m of doc.toString().matchAll(/\[\^(\d+)\]/g)) max = Math.max(max, Number(m[1]))
+    const n = max + 1
+    const ref = `[^${n}]`
+    const def = `\n\n[^${n}]: 脚注内容`
+    const changes = [
+      { from, to, insert: ref },
+      { from: doc.length, insert: def },
+    ]
+    // 最终文档 = 原文替换 → 末尾追加定义；选区落在「脚注内容」占位文字上
+    const afterReplaceLen = doc.length - (to - from) + ref.length
+    const placeholderInDef = def.indexOf('脚注内容')
+    const anchor = afterReplaceLen + placeholderInDef
+    view.dispatch({ changes, selection: { anchor, head: anchor + '脚注内容'.length } })
+    view.focus()
+    return true
+  }
+  if (id === 'link-reference') {
+    // 唯一 refN + 末尾追加定义
+    const used = new Set<string>()
+    for (const m of doc.toString().matchAll(/^\s*\[([^\]^][^\]]*)\]:/gm)) used.add(m[1].toLowerCase())
+    let n = 1
+    while (used.has(`ref${n}`)) n++
+    const label = `ref${n}`
+    const text = selected || '链接文字'
+    const ref = `[${text}][${label}]`
+    const def = `\n\n[${label}]: https://example.com`
+    const changes = [
+      { from, to, insert: ref },
+      { from: doc.length, insert: def },
+    ]
+    const anchor = from + 1
+    view.dispatch({ changes, selection: { anchor, head: anchor + text.length } })
+    view.focus()
+    return true
+  }
+  if (id === 'delete-block') {
+    const line = doc.lineAt(from)
+    if (line.text.trim() === '') {
+      // 空行：只删除这一个空行，不能向上/向下吞并相邻段落（原实现会把整篇清空）
+      const delFrom = line.to < doc.length ? line.from : Math.max(0, line.from - 1)
+      const delTo = line.to < doc.length ? line.to + 1 : line.to
+      view.dispatch({ changes: { from: delFrom, to: delTo, insert: '' }, selection: { anchor: Math.min(delFrom, Math.max(0, doc.length - (delTo - delFrom))) } })
+    } else {
+      let start = line.number
+      let end = line.number
+      while (start > 1 && doc.line(start - 1).text.trim() !== '') start--
+      while (end < doc.lines && doc.line(end + 1).text.trim() !== '') end++
+      let a: number = doc.line(start).from
+      let b: number = doc.line(end).to
+      if (b < doc.length) b += 1
+      else if (a > 0) a -= 1
+      view.dispatch({ changes: { from: a, to: b, insert: '' }, selection: { anchor: Math.min(a, Math.max(0, doc.length - (b - a))) } })
+    }
+    view.focus()
+    return true
+  }
+  if (id === 'image-to-html' || id === 'image-from-html') {
+    if (id === 'image-to-html') {
+      let hit: { from: number; to: number; alt: string; src: string; width: number | null; height: number | null } | null = null
+      const trimmedSel = selected.trim()
+      if (trimmedSel) {
+        const m = /^!\[((?:\\.|[^\]\\\n])*)\]\(\s*([^)\s]+)(?:\s+=((?:\d+)?)(?:x(\d+))?)?\s*\)$/.exec(trimmedSel)
+        if (m) {
+          const w = m[3] ? Number(m[3]) : null
+          const h = m[4] ? Number(m[4]) : null
+          hit = {
+            from,
+            to,
+            alt: m[1],
+            src: m[2],
+            width: w && Number.isFinite(w) ? w : null,
+            height: h && Number.isFinite(h) ? h : null,
+          }
+        }
+      }
+      // 光标在图片所在行也可直接转换（与「调整图片大小」一致）
+      if (!hit) hit = selectedImageRange(view)
+      if (!hit) {
+        notifyImageConvertFailed('请先选中一张图片')
+        return true
+      }
+      const html = sourceImageHtml(hit.alt, hit.src, hit.width, hit.height)
+      view.dispatch({ changes: { from: hit.from, to: hit.to, insert: html }, selection: { anchor: hit.from, head: hit.from + html.length } })
+      view.focus()
+      return true
+    }
+    let rangeFrom = from
+    let rangeTo = to
+    let htmlText = selected
+    if (!htmlText) {
+      const line = doc.lineAt(from)
+      const re = /<img\b[^>]*\/?>/gi
+      let fallback: { from: number; to: number; text: string } | null = null
+      let m: RegExpExecArray | null
+      while ((m = re.exec(line.text))) {
+        const start = line.from + m.index
+        const end = start + m[0].length
+        if (!fallback) fallback = { from: start, to: end, text: m[0] }
+        if (from >= start && from <= end) {
+          fallback = { from: start, to: end, text: m[0] }
+          break
+        }
+      }
+      if (fallback) {
+        rangeFrom = fallback.from
+        rangeTo = fallback.to
+        htmlText = fallback.text
+      }
+    }
+    if (!htmlText) {
+      notifyImageConvertFailed('请先选中一个 HTML 图片标签')
+      return true
+    }
+    const md = htmlImageMarkdown(htmlText)
+    if (!md) {
+      notifyImageConvertFailed('选中的 HTML 不是单个 <img> 标签')
+      return true
+    }
+    view.dispatch({ changes: { from: rangeFrom, to: rangeTo, insert: md }, selection: { anchor: rangeFrom, head: rangeFrom + md.length } })
+    view.focus()
+    return true
+  }
+  if (id === 'insert-paragraph-before' || id === 'insert-paragraph-after') {
+    const line = doc.lineAt(from)
+    if (line.text.trim() === '') {
+      view.dispatch({ selection: { anchor: line.from } })
+      view.focus()
+      return true
+    }
+    // 插入 3 个换行并把光标放在新空行：前后各隔一个空行（直接输入不会黏到相邻段落）
+    if (id === 'insert-paragraph-before') {
+      view.dispatch({ changes: { from: line.from, insert: '\n\n\n' }, selection: { anchor: line.from + 1 } })
+    } else {
+      view.dispatch({ changes: { from: line.to, insert: '\n\n\n' }, selection: { anchor: line.to + 2 } })
+    }
+    view.focus()
+    return true
+  }
+  return false
 }
 
 /** 源码模式编辑器（Ctrl+/ 切换）。挂载时以 value 初始化，之后内容变化由用户编辑驱动 */
@@ -173,7 +686,10 @@ export function SourceEditor({
   initialCaret,
   onSelectionChange,
   onReady,
+  onDocChanged,
   spellCheck,
+  typewriter,
+  focusMode,
   ref,
 }: SourceEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -181,7 +697,10 @@ export function SourceEditor({
   const onChangeRef = useRef(onChange)
   const onSelRef = useRef(onSelectionChange)
   const onReadyRef = useRef(onReady)
+  const onDocChangedRef = useRef(onDocChanged)
   const spellCheckRef = useRef(spellCheck)
+  const typewriterRef = useRef(Boolean(typewriter))
+  const focusModeRef = useRef(Boolean(focusMode))
 
   // 在渲染阶段写 ref 会被 React 警告/在并发渲染下提交过期值；放到 effect 里同步，
   // 声明在挂载 effect 之前，保证首次挂载时回调已是最新值
@@ -189,7 +708,10 @@ export function SourceEditor({
     onChangeRef.current = onChange
     onSelRef.current = onSelectionChange
     onReadyRef.current = onReady
+    onDocChangedRef.current = onDocChanged
     spellCheckRef.current = spellCheck
+    typewriterRef.current = Boolean(typewriter)
+    focusModeRef.current = Boolean(focusMode)
   })
 
   // 拼写检查：直接改 contentDOM 的 spellcheck 属性，不用重建视图
@@ -241,6 +763,37 @@ export function SourceEditor({
       codeWrap: new Compartment(),
       indent: new Compartment(),
     }
+    // 专注模式装饰：只在光标所在行挂 .inkmark-focus-line（其余行由 CSS 压暗）
+    const focusLineField = StateField.define<DecorationSet>({
+      create: () => Decoration.none,
+      update(_deco, tr) {
+        if (!focusModeRef.current) return Decoration.none
+        const line = tr.state.doc.lineAt(tr.state.selection.main.head)
+        return Decoration.set([Decoration.line({ class: 'inkmark-focus-line' }).range(line.from)])
+      },
+      provide: (f) => EditorView.decorations.from(f),
+    })
+    // 打字机模式：选区/文档变化或模式开关刷新时把光标滚到滚动容器中心。
+    // 不能在 plugin update 里同步读布局（CodeMirror 禁止 readMeasured during update），延到下一帧
+    const typewriterPlugin = ViewPlugin.fromClass(
+      class {
+        private frame: number | null = null
+        constructor(private readonly view: EditorView) {}
+        update(u: ViewUpdate) {
+          if (!typewriterRef.current) return
+          const forced = u.transactions.some((tr) => tr.effects.some((e) => e.is(modeRefreshEffect)))
+          if (!forced && !u.docChanged && !u.selectionSet) return
+          if (this.frame !== null) return
+          this.frame = requestAnimationFrame(() => {
+            this.frame = null
+            centerSourceCaret(this.view)
+          })
+        }
+        destroy() {
+          if (this.frame !== null) cancelAnimationFrame(this.frame)
+        }
+      },
+    )
     const view = new EditorView({
       parent: container,
       state: EditorState.create({
@@ -248,9 +801,12 @@ export function SourceEditor({
         extensions: [
           ...sourceSetup(compartments),
           markdown(),
+          focusLineField,
+          typewriterPlugin,
           keymap.of([indentWithTab]),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
+              onDocChangedRef.current?.()
               if (changeTimerRef.current) clearTimeout(changeTimerRef.current)
               changeTimerRef.current = setTimeout(() => {
                 changeTimerRef.current = null
@@ -312,8 +868,10 @@ export function SourceEditor({
     onReadyRef.current?.(value)
     // 从所见即所得切过来：光标落到对应偏移（CodeMirror 自己会夹到合法范围内）
     if (initialCaret !== null && initialCaret !== undefined) {
+      // 跨编辑器映射可能落在文档末尾之后（例如哨兵插入段落边界导致的偏移），必须夹到合法范围
+      const anchor = Math.max(0, Math.min(initialCaret, view.state.doc.length))
       view.dispatch({
-        selection: { anchor: initialCaret },
+        selection: { anchor },
         scrollIntoView: true,
       })
     }
@@ -336,6 +894,12 @@ export function SourceEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // 专注/打字机模式开关变化时刷新：装饰重算、打字机立即居中（refs 由上面的同步 effect 先更新）
+  useEffect(() => {
+    const view = viewRef.current
+    if (view) view.dispatch({ effects: modeRefreshEffect.of(null) })
+  }, [focusMode, typewriter])
+
   // 大纲跳转：用同一套 parseHeadings，行号与 CodeMirror 文档一致
   useImperativeHandle(
     ref,
@@ -344,6 +908,7 @@ export function SourceEditor({
       exec(id) {
         const view = viewRef.current
         if (!view) return
+        if (applyMarkdownCommand(view, id)) return
         if (id === 'undo' || id === 'redo') {
           // EditorView 本身满足 StateCommand 的 target 形状，且 dispatch 会正确绑定 this
           ;(id === 'undo' ? undo : redo)(view)
@@ -406,6 +971,42 @@ export function SourceEditor({
           }
           view.focus()
         }
+      },
+      getSelectedImageInfo() {
+        const view = viewRef.current
+        if (!view) return null
+        const hit = selectedImageRange(view)
+        return hit ? { src: hit.src, alt: hit.alt, width: hit.width, height: hit.height } : null
+      },
+      setSelectedImageSize(width, height) {
+        const view = viewRef.current
+        if (!view) return false
+        const hit = selectedImageRange(view)
+        if (!hit) return false
+        // 尺寸语法只接受正整数（小数/负数会被 =WxH 预处理漏掉，重开就丢尺寸）
+        const w = width != null && Number.isFinite(width) && width > 0 ? Math.max(1, Math.round(width)) : null
+        const h = height != null && Number.isFinite(height) && height > 0 ? Math.max(1, Math.round(height)) : null
+        const md = imageSizeMarkdown(hit.alt, hit.src, w, h)
+        view.dispatch({ changes: { from: hit.from, to: hit.to, insert: md }, selection: { anchor: hit.from + md.length } })
+        view.focus()
+        return true
+      },
+      insertLink(url) {
+        const view = viewRef.current
+        if (!view) return
+        const sel = view.state.selection.main
+        const label = escapeMarkdownLabel(view.state.doc.sliceString(sel.from, sel.to) || url)
+        const insert = `[${label}](${markdownDestination(url)})`
+        view.dispatch({ changes: { from: sel.from, to: sel.to, insert }, selection: { anchor: sel.from + insert.length } })
+        view.focus()
+      },
+      insertImage(src, alt = '') {
+        const view = viewRef.current
+        if (!view) return
+        const sel = view.state.selection.main
+        const insert = `![${escapeMarkdownLabel(alt)}](${markdownDestination(src)})`
+        view.dispatch({ changes: { from: sel.from, to: sel.to, insert }, selection: { anchor: sel.from + insert.length } })
+        view.focus()
       },
       insertText(text) {
         const view = viewRef.current

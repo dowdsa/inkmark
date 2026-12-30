@@ -12,6 +12,7 @@ import katex from 'katex'
 import katexCss from 'katex/dist/katex.css?inline'
 import { renderFenceSvg, renderMermaidSvg } from './editor/syntaxExtensions.ts'
 import { t } from './i18n.ts'
+import { applySmartPunctuationToText } from './smartPunctuation.ts'
 
 /** 会被渲染成图的围栏语言（与编辑器里的图表 widget 一致） */
 const DIAGRAM_LANGS = ['mermaid', 'flow', 'sequence']
@@ -25,7 +26,7 @@ export const KATEX_CSS = katexCss
  */
 export async function renderExportBody(
   bodyHtml: string,
-  opts: { diagrams?: boolean } = {},
+  opts: { diagrams?: boolean; smartQuotes?: boolean; smartDashes?: boolean } = {},
 ): Promise<string> {
   const doc = new DOMParser().parseFromString(bodyHtml, 'text/html')
   const body = doc.body
@@ -34,6 +35,53 @@ export async function renderExportBody(
   for (const el of body.querySelectorAll('*')) {
     for (const attr of [...el.attributes]) {
       if (/^on/i.test(attr.name)) el.removeAttribute(attr.name)
+    }
+  }
+
+  // ⓪ 智能标点“渲染时转换”模式：编辑器靠装饰伪元素显示，导出的静态 HTML 要落成真字符
+  if (opts.smartQuotes || opts.smartDashes) {
+    const skipTags = new Set(['CODE', 'PRE', 'KBD', 'SAMP', 'SCRIPT', 'STYLE', 'TEXTAREA'])
+    const blocks = new Set(['P', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'TD', 'TH', 'DT', 'DD'])
+    // 元素 + 文本都要走：<br> 是行内元素，只遍历文本节点时看不到它，下一行行首引号会被判成右引号
+    const walker = doc.createTreeWalker(body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
+    let state = { lastChar: '' }
+    let currentBlock: Element | null = null
+    let node: Node | null
+    while ((node = walker.nextNode())) {
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        if ((node as Element).tagName === 'BR') state = { lastChar: '' }
+        continue
+      }
+      const parent = node.parentElement
+      if (!parent) continue
+      let skipped = false
+      for (let el: Element | null = parent; el && el !== body; el = el.parentElement) {
+        // 原始 HTML atom（`<span data-type="html">` 里存的是 Markdown 里的 HTML 源码文本）、
+        // 脚注 label（显示文本与 data-label 属性要一致）都不做标点转换
+        const dataType = el.getAttribute('data-type') ?? ''
+        if (
+          skipTags.has(el.tagName) ||
+          dataType === 'html' ||
+          dataType === 'footnote_reference' ||
+          dataType === 'footnote_definition'
+        ) {
+          skipped = true
+          break
+        }
+      }
+      if (skipped) continue
+      let block: Element | null = parent
+      while (block && block !== body && !blocks.has(block.tagName)) block = block.parentElement
+      if (block !== currentBlock) {
+        currentBlock = block
+        state = { lastChar: '' }
+      }
+      const raw = node.nodeValue ?? ''
+      const next = applySmartPunctuationToText(raw, {
+        quotes: Boolean(opts.smartQuotes),
+        dashes: Boolean(opts.smartDashes),
+      }, state)
+      if (next !== raw) node.nodeValue = next
     }
   }
 

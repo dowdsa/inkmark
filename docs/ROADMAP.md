@@ -110,7 +110,7 @@ sudo apt update && sudo apt install -y \
       状态（勾选/可用/最近使用的文件）由前端 `update_menu` 命令同步
 - [x] **原先置灰的 11 项全部实现**：查找替换（`#md-searchpanel`）、链接插入、图片插入（复制到 `assets/`）、
       专注模式（F8）、打字机模式（F9）、放大/缩小/实际大小（webview `setZoom`）、
-      打开主题文件夹（含用户 `*.css` 主题）、导出 PDF（系统打印）、导出图片 PNG（html2canvas）、
+      打开主题文件夹（含用户 `*.css` 主题）、导出 PDF（系统打印）、导出图片 PNG（html2canvas-pro）、
       帮助→关于（含许可说明，原「许可与出处」已并入）、文件栏内嵌的文件夹全文搜索（2026-12-23 从独立查找 tab 迁入，仅打开文件夹后显示）
 - [x] 侧边栏文件树（懒加载 / 自然排序 / 打开文件夹 / 在文件管理器中显示 / 拖宽）——更早完成；2026-12-23 拖宽改为 CSS 变量直写+rAF（无 React 重渲染/无过渡），文件树无横向滚动、长文件名自动省略；空栏目不显示占位提示，未开文件夹时文件栏提供「打开文件夹…」入口，条目字号 14px；侧栏只保留「文件/大纲」两个 tab，文件夹查找框内嵌文件列上方；YAML front matter 渲染为 `pre.md-meta-block`（title/tags 可读、保存原样写回）；底部 footer/新建 + 按钮已移除，打开文件夹同时放进原生菜单「文件 → 打开文件夹」，侧栏/正文滚动条 6px 且无上下箭头
 
@@ -191,15 +191,15 @@ sudo apt update && sudo apt install -y \
 ## 3. 测试策略
 
 - ~~无正式单测要求（自用项目）~~（2026-10-12 更新：现在有三层，跑法见 `AGENTS.md` 第 4 节）：
-  - `npm test` —— 解析层/路径/工具单测 35 条（node 内置 runner，零依赖；锁 GFM 单波浪线补丁、扩展语法 round-trip、YAML front matter round-trip、大纲跳过 front matter、路径 UNC/大小写、文件夹路径替换、大纲 setext/缩进、IME 组合、图片路径重映射、NSIS 升级跳过卸载页、capabilities 的 open_path scope）
-  - `cd src-tauri && cargo test` —— 在跑的 35 条
+  - `npm test` —— 解析层/路径/工具单测 62 条（node 内置 runner，零依赖；锁 GFM 单波浪线补丁、扩展语法 round-trip、YAML front matter round-trip、大纲跳过 front matter、路径 UNC/大小写、文件夹路径替换、大纲 setext/缩进、IME 组合、图片路径重映射、NSIS 升级跳过卸载页、capabilities 的 open_path scope、智能标点导出、自动配对、懒渲染、图片尺寸语法（含未闭合/转义反引号）、Pandoc 参数解析）
+  - `cd src-tauri && cargo test` —— 在跑的 43 条
   - `npm run probe` —— 无头 Chromium 里的界面自查（条数用 `grep -c "c.ok(" scripts/ui-probe/checks.cjs` 现取）
   - **但没有 CI**：以上全靠人想起来才跑（见 6.5.23）
 - 以下必须手动回归：
   - 每次升级 Milkdown/ProseMirror 版本后跑一遍 IME 回归清单
   - 保存流程用「kill -9 模拟崩溃」验证 tmp+rename 原子性
 - 勾选式回归清单在 `docs/REGRESSION.md`，改完东西按它跑一遍
-- 机器能跑的：`cd src-tauri && cargo test`（36 个单测）+ `npx tsc --noEmit` + `npm run build` + `npm test`（53 条）+ `npm run probe`（281 条）
+- 机器能跑的：`cd src-tauri && cargo test`（43 个单测）+ `npx tsc --noEmit` + `npm run build` + `npm test`（62 条）+ `npm run probe`（299 条，2026-12-31 全通过）
 
 ## 4. 风险与应对
 

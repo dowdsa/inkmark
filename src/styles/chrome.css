@@ -79,7 +79,8 @@
 
 /* 选中态：body 上的 active-tab-* 决定哪个 tab 是白底胶囊 */
 .active-tab-files #info-panel-tab-file,
-.active-tab-outline #info-panel-tab-outline {
+.active-tab-outline #info-panel-tab-outline,
+.active-tab-devtools #info-panel-tab-devtools {
   font-weight: 600;
   background: var(--tab-active-bg, #ffffff);
   color: var(--tab-active-fg, var(--text-color));
@@ -94,6 +95,94 @@
   overflow-x: hidden;
   background: inherit;
   position: relative;
+}
+
+/* ── 侧栏开发者工具（Eruda 嵌入左侧边栏；原生 WebView DevTools 只能独立弹窗） ── */
+.sidebar-content.devtools-mode {
+  overflow: hidden;
+}
+
+.inkmark-devtools-host {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--card-bg, #fff);
+}
+
+.inkmark-devtools-host > #eruda {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  overflow: hidden !important;
+  background: var(--card-bg, #fff);
+}
+
+/* Eruda 默认全屏 position:fixed + 80% 高度，这里压回侧栏容器里铺满，隐藏拖拽条与悬浮入口球 */
+.inkmark-devtools-host .eruda-container {
+  position: absolute !important;
+  inset: 0 !important;
+  left: 0 !important;
+  top: 0 !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 100% !important;
+  display: block !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+
+/* Eruda 的若干面板带 320px min-width（默认按手机屏设计的），侧栏 248px 时必须放开 */
+.inkmark-devtools-host .eruda-dev-tools,
+.inkmark-devtools-host .eruda-tools > *,
+.inkmark-devtools-host .eruda-settings {
+  min-width: 0 !important;
+}
+
+.inkmark-devtools-host .eruda-dev-tools {
+  position: absolute !important;
+  left: 0 !important;
+  top: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  padding-top: 38px !important;
+  box-sizing: border-box !important;
+}
+
+.inkmark-devtools-host .eruda-tab {
+  position: absolute !important;
+  left: 0 !important;
+  top: 0 !important;
+  width: 100% !important;
+  height: 38px !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  scrollbar-width: none !important;
+}
+
+.inkmark-devtools-host .eruda-tab::-webkit-scrollbar {
+  display: none !important;
+}
+
+.inkmark-devtools-host .eruda-tab .eruda-tab-item {
+  flex: 0 0 auto !important;
+  padding: 0 10px !important;
+}
+
+.inkmark-devtools-host .eruda-tools {
+  position: absolute !important;
+  left: 0 !important;
+  top: 38px !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100% !important;
+  height: auto !important;
+}
+
+.inkmark-devtools-host .eruda-resizer,
+.inkmark-devtools-host .eruda-entry-btn {
+  display: none !important;
 }
 
 /* ── 文件树节点 ── */

@@ -37,6 +37,8 @@ const EDITOR_SHORTCUTS: readonly (readonly [key: string, id: string, accel: stri
   ['mod+shift+x', 'task-list', 'Ctrl+Shift+X'],
   ['f3', 'find-next', 'F3'],
   ['shift+f3', 'find-prev', 'Shift+F3'],
+  ['f8', 'focus-mode', 'F8'],
+  ['f9', 'typewriter-mode', 'F9'],
 ]
 
 export const EDITOR_KEYS: Record<string, string> = {}

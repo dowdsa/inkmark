@@ -53,6 +53,7 @@ const EN: Record<string, string> = {
   '视图': 'View',
   '主题': 'Themes',
   '帮助': 'Help',
+  '窗口': 'Window',
   '应用菜单': 'Application menu',
   '文件列表': 'File List',
   '大纲': 'Outline',
@@ -251,6 +252,7 @@ const EN: Record<string, string> = {
   '覆盖': 'Overwrite',
   '导出设置…': 'Export Setting…',
   '开发者工具': 'Toggle DevTools',
+  '开发者': 'DevTools',
   '官方网站': 'Website',
   '反馈': 'Feedback',
   '位置': 'Location',
@@ -425,7 +427,7 @@ const EN: Record<string, string> = {
   '输入 :smile 时提示表情并插入（源码模式同样可用）':
     'Suggest emojis when typing :smile and insert on confirm (also works in source mode)',
   '自动补全括号和引号': 'Auto-pair brackets and quotes',
-  '源码模式与代码块内输入括号/引号时自动配对': 'Automatically pair brackets and quotes in source mode and code blocks',
+  '所见即所得、源码模式与代码块内输入括号/引号时自动配对': 'Automatically pair brackets and quotes in WYSIWYG, source mode, and code blocks',
   '用 Markdown 符号包裹选中文字': 'Wrap selection with Markdown symbols',
   '选中文字后输入 * ` ~ = 或 $ 直接套用格式': 'With text selected, type * ` ~ = or $ to apply formatting',
   '段落首行缩进': 'Indent first line of paragraphs',
@@ -578,8 +580,22 @@ const EN: Record<string, string> = {
   '一到六级标题 / 正文': 'Headings 1–6 / Paragraph',
   '引用 / 代码块': 'Blockquote / Code block',
   '撤销 / 重做': 'Undo / Redo',
-  '打开对应菜单（文件/编辑/段落/格式/视图/主题/帮助）':
-    'Open the corresponding menu (File/Edit/Paragraph/Format/View/Themes/Help)',
+  '打开 / 保存 / 另存为 / 新建标签页 / 关闭标签页':
+    'Open / Save / Save As / New Tab / Close Tab',
+  '快速打开 / 查找 / 查找与替换': 'Quick Open / Find / Find and Replace',
+  '切换源代码模式 / 切换分栏预览模式': 'Toggle source code mode / Toggle split preview mode',
+  '显示／隐藏侧边栏 / 大纲 / 文档列表 / 文件树': 'Show/hide sidebar / Outline / Document list / File tree',
+  '新建窗口 / 打开文件夹 / 搜索当前文件夹': 'New window / Open folder / Search current folder',
+  '粗体 / 斜体 / 下划线 / 链接': 'Bold / Italic / Underline / Link',
+  '一到六级标题 / 正文 / 提升或降低标题级别': 'Headings 1–6 / Paragraph / Promote or demote heading',
+  '引用 / 代码块 / 有序列表 / 无序列表': 'Blockquote / Code block / Ordered list / Unordered list',
+  '表格 / 图片 / 清除格式': 'Table / Image / Clear format',
+  '任务列表 / 复制为 Markdown / 粘贴为纯文本': 'Task list / Copy as Markdown / Paste as Plain Text',
+  '专注模式 / 打字机模式 / 查找下一个 / 查找上一个':
+    'Focus mode / Typewriter mode / Find next / Find previous',
+  '切换全屏 / 开发者工具': 'Toggle full screen / Developer tools',
+  '放大 / 缩小 / 实际大小': 'Zoom in / Zoom out / Actual size',
+  '撤销 / 重做 / 切换标签页': 'Undo / Redo / Switch tabs',
 
   // ── 编辑器交互 ──
   '标题 1': 'Heading 1',
@@ -602,6 +618,93 @@ const EN: Record<string, string> = {
   '支持占位符：${title} / ${pageNo} / ${totalPages} / ${date}': 'Placeholders: ${title} / ${pageNo} / ${totalPages} / ${date}',
   '检查更新失败：返回的版本信息格式不正确': 'Update check failed: invalid version info returned',
   '检查更新失败：更新地址无效': 'Update check failed: invalid update URL',
+  // ── 文件树与窗口/安全/扩展 ──
+  '新建文件': 'New File',
+  '新建文件夹': 'New Folder',
+  '文件夹名称': 'Folder name',
+  '文件名': 'File name',
+  '创建': 'Create',
+  '重命名…': 'Rename…',
+  '重新载入已保存版本': 'Reload Saved Version',
+  '历史版本…': 'History…',
+  '将丢弃未保存的修改，并重新载入磁盘上的文件。确定继续吗？':
+    'This discards unsaved changes and reloads the file from disk. Continue?',
+  '固定/取消固定当前文件': 'Pin/Unpin Current File',
+  '固定/取消固定当前目录': 'Pin/Unpin Current Folder',
+  '缩放': 'Zoom',
+  '前置全部窗口': 'Bring All to Front',
+  '安全': 'Security',
+  '外部内容': 'External Content',
+  '打开外部链接前确认': 'Confirm before opening external links',
+  '点击官网、反馈等外部链接时先弹出确认': 'Ask for confirmation when opening website, feedback and other external links',
+  '调试': 'Debugging',
+  '允许打开开发者工具': 'Allow opening developer tools',
+  '关闭后视图菜单的开发者工具不可用': 'When off, Developer Tools in the View menu is disabled',
+  '请把光标放在一个单词上': 'Place the cursor on a word first',
+  '开发者工具已在 偏好设置 → 安全 中禁用': 'Developer tools are disabled in Preferences → Security',
+  '额外参数': 'Extra arguments',
+  '传给 Pandoc 的自定义参数，如 --toc --pdf-engine=xelatex':
+    'Custom arguments passed to Pandoc, e.g. --toc --pdf-engine=xelatex',
+  '生成完整文档': 'Standalone document',
+  '给 Pandoc 加 --standalone': 'Pass --standalone to Pandoc',
+  '要打开外部链接吗？\n{url}': 'Open external link?\n{url}',
+  // ── 拼写词典 / 内置 HTTP 图床 / 图片尺寸 / 帮助面板 ──
+  '用逗号分隔多个单词': 'Comma-separated words',
+  '上传到图床': 'Upload to image host',
+  '上传方式': 'Upload method',
+  '命令行上传（PicGo/PicList/自定义命令）': 'Command-line upload (PicGo/PicList/custom command)',
+  '内置 HTTP 图床': 'Built-in HTTP image host',
+  '图床上传地址': 'Image host upload URL',
+  '接收 multipart/form-data 上传的 http(s) 接口地址':
+    'http(s) endpoint that accepts multipart/form-data uploads',
+  '表单字段名': 'Form field name',
+  '文件字段名，默认 file': 'File field name, default file',
+  '响应 URL 路径': 'Response URL path',
+  'JSON 路径如 data.url；留空则从响应文本提取首个 http(s) URL':
+    'JSON path such as data.url; when empty, uses the first http(s) URL found in the response text',
+  '访问令牌': 'Access token',
+  '可选；需要鉴权的图床填写': 'Optional; fill in for hosts that require authentication',
+  '令牌请求头': 'Token header',
+  '令牌前缀': 'Token prefix',
+  '例如 Bearer ；留空则直接发送令牌': 'e.g. Bearer ; when empty the token is sent as-is',
+  '额外请求头': 'Extra headers',
+  '每行一个 Key: Value': 'One Key: Value per line',
+  '创建副本': 'Duplicate',
+  '调整图片大小…': 'Resize Image…',
+  '转换为 HTML 图片': 'Convert to HTML Image',
+  '转换为 Markdown 图片': 'Convert to Markdown Image',
+  '图片宽度': 'Image width',
+  '图片高度': 'Image height',
+  '自动': 'Auto',
+  '应用': 'Apply',
+  '宽高留空表示自动；应用后按原始比例显示':
+    'Leave width/height empty for auto; applied dimensions keep the original aspect ratio',
+  '请先在偏好设置 → 图像 → 图床上传地址中填写地址':
+    'Set the upload URL in Preferences → Image → Image host upload URL first',
+  '双击编辑 YAML Front Matter（Ctrl+Enter 确认）':
+    'Double-click to edit YAML front matter (Ctrl+Enter to confirm)',
+  '空脚注': 'Empty footnote',
+  '更新包信息格式不正确': 'Invalid update package info',
+  'Ctrl+N 新建、Ctrl+O 打开、Ctrl+S 保存；Ctrl+P 快速打开当前文件夹里的文件。':
+    'Ctrl+N new, Ctrl+O open, Ctrl+S save; Ctrl+P quickly opens a file in the current folder.',
+  'Ctrl+/ 切换源代码模式；Ctrl+Shift+M 打开分栏预览。':
+    'Ctrl+/ toggles source mode; Ctrl+Shift+M opens split preview.',
+  '输入 # 加空格创建标题，输入 - 或 1. 加空格创建列表；空段落输入 / 打开斜杠菜单。':
+    'Type # plus space for a heading, - or 1. plus space for a list; type / in an empty paragraph to open the slash menu.',
+  '选中文字会出现格式条；输入 $ 包裹公式、==高亮==、^上标^、~下标~。':
+    'Selecting text shows the format bar; use $ for math, ==highlight==, ^superscript^, ~subscript~.',
+  '支持本地图片与粘贴图片；偏好设置 → 图像可设置复制到 assets、相对路径、上传命令与 PicGo 预设。':
+    'Local and pasted images are supported; Preferences → Image configures copying to assets, relative paths, the upload command and PicGo presets.',
+  '安装后在偏好设置 → 导出 → Pandoc 路径中填写可执行文件路径（留空使用系统 PATH）。':
+    'After installation, set the executable path in Preferences → Export → Pandoc path (leave empty to use system PATH).',
+  '导入/导出 Word、EPUB、LaTeX、OpenOffice、RTF、MediaWiki 等格式需要本机安装 Pandoc（≥ v2.0）。':
+    'Importing/exporting Word, EPUB, LaTeX, OpenOffice, RTF, MediaWiki and other formats requires Pandoc (≥ v2.0).',
+  '文件 → 导出 可以导出 HTML、PDF、图片或通过 Pandoc 导出其他格式。':
+    'File → Export exports HTML, PDF, images or other formats via Pandoc.',
+  '偏好设置 → 通用可开启自动保存、崩溃快照恢复、历史版本（每次保存前留档、按上限清理）与外部改动监听。':
+    'Preferences → General enables autosave, crash snapshot recovery, version history (archived before each save, pruned by limit) and external-change watching.',
+  '通过「主题 → 打开主题文件夹」打开目录，把 .css 主题文件放进去，重启或重新读取后会在主题菜单中出现。':
+    'Open the folder via Themes → Open Theme Folder, put .css theme files inside; they appear in the Themes menu after reload.',
 }
 
 /** 当前解析后的界面语言（zh / en） */
@@ -655,6 +758,24 @@ const ERROR_RULES: [RegExp, string][] = [
   [/^删除失败 (.+?): (.+)$/s, 'Failed to delete $1: $2'],
   [/^不支持的字符集: (.+)$/s, 'Unsupported encoding: $1'],
   [/^目标路径已存在: (.+)$/s, 'Target path already exists: $1'],
+  [/^名称不能为空$/s, 'Name cannot be empty'],
+  [/^名称不能包含路径分隔符$/s, 'Name cannot contain path separators'],
+  [/^名称不能包含非法字符$/s, 'Name cannot contain invalid characters'],
+  [/^目标文件夹不存在: (.+)$/s, 'Target folder does not exist: $1'],
+  [/^创建文件夹失败: (.+)$/s, 'Failed to create folder: $1'],
+  [/^创建文件失败: (.+)$/s, 'Failed to create file: $1'],
+  [/^路径没有父目录$/s, 'Path has no parent folder'],
+  [/^路径没有文件名$/s, 'Path has no file name'],
+  [/^读取上传图片失败 (.+?): (.+)$/s, 'Failed to read image to upload $1: $2'],
+  [/^没有可上传的图片$/s, 'No image to upload'],
+  [/^请求头格式应为 Key: Value：(.+)$/s, 'Header must be in Key: Value format: $1'],
+  [/^无效请求头: (.+)$/s, 'Invalid header: $1'],
+  [/^图床上传地址必须以 http:\/\/ 或 https:\/\/ 开头$/s, 'Image host upload URL must start with http:// or https://'],
+  [/^访问令牌或请求头含非法换行$/s, 'Access token or headers contain illegal newlines'],
+  [/^图床上传失败（HTTP (\d+)）: (.+)$/s, 'Image host upload failed (HTTP $1): $2'],
+  [/^图床上传失败: (.+)$/s, 'Image host upload failed: $1'],
+  [/^读取图床响应失败: (.+)$/s, 'Failed to read image host response: $1'],
+  [/^图床响应里没有找到图片 URL: (.+)$/s, 'No image URL found in image host response: $1'],
   [/^无法定位配置目录: (.+)$/s, 'Cannot locate config directory: $1'],
   [/^创建配置目录失败: (.+)$/s, 'Failed to create config directory: $1'],
   [/^启动文件监听失败: (.+)$/s, 'Failed to start file watcher: $1'],

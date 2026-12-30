@@ -13,7 +13,8 @@ import assert from 'node:assert/strict'
 import { remark } from 'remark'
 import remarkStringify from 'remark-stringify'
 import type { Processor } from 'unified'
-import { preprocessUnicodePunctuation, syntaxRemarkPlugins, type SyntaxSwitches } from '../src/editor/syntaxRemark.ts'
+import { preprocessImageSizeSyntax, postprocessImageSizeSyntax, preprocessUnicodePunctuation, syntaxRemarkPlugins, type SyntaxSwitches } from '../src/editor/syntaxRemark.ts'
+import { parseShellArgs } from '../src/shellArgs.ts'
 
 const sw = (patch: Partial<SyntaxSwitches> = {}): SyntaxSwitches => ({
   highlight: false,
@@ -258,4 +259,89 @@ test('Unicode 标点解析预处理：》块引用与弯引号标题', () => {
   assert.equal(preprocessUnicodePunctuation(indented), indented)
   assert.equal(preprocessUnicodePunctuation('`[a](x “t”)`'), '`[a](x “t”)`')
   assert.equal(preprocessUnicodePunctuation('`》代码`\n》引用'), '`》代码`\n> 引用')
+})
+
+test('图片尺寸语法 ![](src =WxH) 解析前转 title，序列化后还原', () => {
+  assert.equal(
+    preprocessImageSizeSyntax('![alt](pics/a.png =300x200)'),
+    '![alt](pics/a.png "=300x200")',
+  )
+  assert.equal(
+    preprocessImageSizeSyntax('![alt](pics/a.png =300)'),
+    '![alt](pics/a.png "=300")',
+  )
+  // 仅高度
+  assert.equal(
+    preprocessImageSizeSyntax('![alt](pics/a.png =x200)'),
+    '![alt](pics/a.png "=x200")',
+  )
+  assert.equal(
+    postprocessImageSizeSyntax('![alt](pics/a.png "=300x200")'),
+    '![alt](pics/a.png =300x200)',
+  )
+  assert.equal(
+    postprocessImageSizeSyntax('![alt](pics/a.png "=x200")'),
+    '![alt](pics/a.png =x200)',
+  )
+  // 普通图片与普通 title 不受影响
+  assert.equal(preprocessImageSizeSyntax('![alt](pics/a.png "title")'), '![alt](pics/a.png "title")')
+  assert.equal(postprocessImageSizeSyntax('![alt](pics/a.png "title")'), '![alt](pics/a.png "title")')
+  // 代码区（围栏/缩进/行内代码）原样保留，不得改写用户代码
+  const fenced = '```\n![alt](pics/a.png =300x200)\n![b](x.png =x100)\n```\n'
+  assert.equal(preprocessImageSizeSyntax(fenced), fenced)
+  assert.equal(postprocessImageSizeSyntax('```\n![alt](pics/a.png "=300x200")\n```\n'), '```\n![alt](pics/a.png "=300x200")\n```\n')
+  const indented = '    ![alt](pics/a.png =300x200)\n'
+  assert.equal(preprocessImageSizeSyntax(indented), indented)
+  assert.equal(postprocessImageSizeSyntax('    ![alt](pics/a.png "=300x200")\n'), '    ![alt](pics/a.png "=300x200")\n')
+  const inline = '`![alt](pics/a.png =300x200)`'
+  assert.equal(preprocessImageSizeSyntax(inline), inline)
+  assert.equal(postprocessImageSizeSyntax('`![alt](pics/a.png "=300x200")`'), '`![alt](pics/a.png "=300x200")`')
+  // 带括号的 URL 与含转义 ] 的 alt
+  assert.equal(
+    preprocessImageSizeSyntax('![a](https://example.com/Foo_(bar).png =300x200)'),
+    '![a](https://example.com/Foo_(bar).png "=300x200")',
+  )
+  assert.equal(
+    preprocessImageSizeSyntax('![a\\]b](pics/a.png =300)'),
+    '![a\\]b](pics/a.png "=300")',
+  )
+  // 走真实 remark 管线：转 title 后解析为 image.title="=..."，序列化再后处理还原
+  const proc = pipeline(sw())
+  const tree = proc.runSync(proc.parse(preprocessImageSizeSyntax('![alt](pics/a.png =x200)'))) as unknown as {
+    type: string
+    children: { type: string; children?: { type: string; title?: string | null; url?: string }[] }[]
+  }
+  const image = tree.children[0].children?.[0]
+  assert.equal(image?.type, 'image')
+  assert.equal(image?.title, '=x200')
+  const out = String(proc.stringify(tree as never)).trim()
+  // 走 prerender 后处理前是 `![alt](pics/a.png "=x200")`
+  assert.equal(postprocessImageSizeSyntax(out), '![alt](pics/a.png =x200)')
+})
+
+test('图片尺寸/Unicode 预处理：未闭合与转义反引号不会死循环', () => {
+  assert.equal(preprocessImageSizeSyntax('a ` b'), 'a ` b')
+  assert.equal(postprocessImageSizeSyntax('a `` b'), 'a `` b')
+  assert.equal(preprocessImageSizeSyntax('a \\` b'), 'a \\` b')
+  // 转义反引号不算代码分隔符：后面的尺寸语法仍要转换
+  assert.equal(preprocessImageSizeSyntax('\\`![a](x.png =10)'), '\\`![a](x.png "=10")')
+  // 成对行内代码仍原样跳过
+  assert.equal(
+    preprocessImageSizeSyntax('`![a](x.png =10)` ![b](y.png =20)'),
+    '`![a](x.png =10)` ![b](y.png "=20")',
+  )
+  assert.equal(preprocessUnicodePunctuation('`》'), '`》')
+})
+
+test('Pandoc 额外参数：引号/转义与 Windows 路径反斜杠', () => {
+  assert.deepEqual(parseShellArgs('--toc --pdf-engine=xelatex'), ['--toc', '--pdf-engine=xelatex'])
+  assert.deepEqual(parseShellArgs('--reference-doc=C:\\docs\\tpl.docx'), [
+    '--reference-doc=C:\\docs\\tpl.docx',
+  ])
+  assert.deepEqual(parseShellArgs('"--reference-doc=C:\\docs\\tpl.docx"'), [
+    '--reference-doc=C:\\docs\\tpl.docx',
+  ])
+  assert.deepEqual(parseShellArgs("--meta title='My Doc'"), ['--meta', 'title=My Doc'])
+  assert.deepEqual(parseShellArgs('--meta title="A \\"B\\" \\\\ C"'), ['--meta', 'title=A "B" \\ C'])
+  assert.deepEqual(parseShellArgs('a\\ b "c d"'), ['a b', 'c d'])
 })

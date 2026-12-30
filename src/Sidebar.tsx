@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Outline } from './Outline'
+import { DevToolsPanel } from './DevToolsPanel'
 import { basename, dirname, isSameOrInside, relativePath, samePath } from './paths'
 import { isImeComposing } from './ime.ts'
 import type { DocEntry, FileNode, SearchHit } from './ipc'
@@ -29,7 +30,7 @@ const btn = (run: () => void, role = 'button') => ({
     }
   },
 })
-export type SidebarTab = 'files' | 'outline'
+export type SidebarTab = 'files' | 'outline' | 'devtools'
 
 interface SidebarProps {
   tab: SidebarTab
@@ -51,6 +52,8 @@ interface SidebarProps {
   onMove: (path: string, targetDir: string) => Promise<void>
   /** 删除（移到回收站） */
   onDelete: (path: string) => Promise<void>
+  /** 新建文件/文件夹（parent 是目标目录） */
+  onCreateEntry: (parent: string, isDir: boolean) => void
   sidebarWidth: number
   onResizeWidth: (px: number) => void
   busy: boolean
@@ -66,6 +69,8 @@ interface SidebarProps {
   onToggleView: () => void
   documents: DocEntry[]
   documentsBusy: boolean
+  /** 偏好设置 → 安全 → 允许打开开发者工具（关闭时隐藏侧栏 tab 且不可切入） */
+  devToolsAllowed: boolean
 }
 
 function Tab({
@@ -73,14 +78,16 @@ function Tab({
   label,
   active,
   onTab,
+  title,
 }: {
   id: string
   label: string
   active: boolean
   onTab: () => void
+  title?: string
 }) {
   return (
-    <div className="info-panel-tab" id={id} aria-selected={active} {...btn(onTab, 'tab')}>
+    <div className="info-panel-tab" id={id} aria-selected={active} title={title} {...btn(onTab, 'tab')}>
       <div className="info-panel-tab-title">{label}</div>
       <div className="info-panel-tab-border" />
     </div>
@@ -306,6 +313,7 @@ export function Sidebar({
   onRename,
   onMove,
   onDelete,
+  onCreateEntry,
   sidebarWidth,
   onResizeWidth,
   busy,
@@ -319,6 +327,7 @@ export function Sidebar({
   onToggleView,
   documents,
   documentsBusy,
+  devToolsAllowed,
 }: SidebarProps) {
   const { t, lang } = useI18n()
   const resizing = useRef(false)
@@ -421,17 +430,16 @@ export function Sidebar({
     [childrenByParent],
   )
 
-  // 文档列表：只列文件（不显示文件夹/目录分组），按相对路径自然排序；标题用去扩展名的文件名
+  // 文档列表：只列文件（不显示文件夹/目录分组）；顺序来自后端（按偏好设置 → 文件的排序/升降序）；
+  // 标题用去扩展名的文件名
   const docRows = useMemo(() => {
     if (!folder) return []
-    return documents
-      .map((d) => ({
-        ...d,
-        title: basename(d.path).replace(/\.(md|markdown|mkd|txt)$/i, ''),
-        rel: relativePath(folder, d.path) ?? d.path,
-        dateLabel: formatDocDate(d.mtime, lang),
-      }))
-      .sort((a, b) => a.rel.localeCompare(b.rel, undefined, { numeric: true }))
+    return documents.map((d) => ({
+      ...d,
+      title: basename(d.path).replace(/\.(md|markdown|mkd|txt)$/i, ''),
+      rel: relativePath(folder, d.path) ?? d.path,
+      dateLabel: formatDocDate(d.mtime, lang),
+    }))
   }, [documents, folder, lang])
 
   const startResize = (e: React.MouseEvent) => {
@@ -574,7 +582,8 @@ export function Sidebar({
       {/* use-file-tree-style：Typora 加在 #typora-sidebar 上；底部 footer 与新建 + 按钮已去掉，
           文件树/搜索区直接铺满侧栏高度 */}
       <div className="typora-sidebar use-file-tree-style stopselect" id="typora-sidebar">
-        {/* tab 只留「文件 / 大纲」；id 必须是 info-panel-tab-file（单数）——chrome.css 的
+        {/* tab 留「文件 / 大纲」，允许开发者工具时追加「开发者」（菜单/Shift+F12 也切到这个 tab）；
+            id 必须是 info-panel-tab-file（单数）——chrome.css 的
             .active-tab-files #info-panel-tab-file{font-weight:700} 与 4px 下划线只认它。
             文件夹搜索框内嵌在「文件」栏文件列上方，打开文件夹时才显示 */}
         <div className="info-panel-tab-wrapper ty-tab-wrapper" role="tablist">
@@ -590,8 +599,17 @@ export function Sidebar({
             active={tab === 'outline'}
             onTab={() => onTab('outline')}
           />
+          {devToolsAllowed && (
+            <Tab
+              id="info-panel-tab-devtools"
+              label={t('开发者')}
+              title={t('开发者工具')}
+              active={tab === 'devtools'}
+              onTab={() => onTab('devtools')}
+            />
+          )}
         </div>
-        <div className="sidebar-content" id="sidebar-content">
+        <div className={`sidebar-content${tab === 'devtools' ? ' devtools-mode' : ''}`} id="sidebar-content">
           {tab === 'files' && (
             <div
               id="file-library"
@@ -631,6 +649,41 @@ export function Sidebar({
                     />
                     <button
                       type="button"
+                      id="file-new-file"
+                      className="file-view-toggle"
+                      title={t('新建文件')}
+                      aria-label={t('新建文件')}
+                      onClick={() => {
+                        const parent = activePath && isSameOrInside(activePath, folder) && !samePath(activePath, folder)
+                          ? dirname(activePath)
+                          : folder
+                        onCreateEntry(parent, false)
+                      }}
+                    >
+                      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+                        <path d="M8 3v10M3 8h10" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      id="file-new-folder"
+                      className="file-view-toggle"
+                      title={t('新建文件夹')}
+                      aria-label={t('新建文件夹')}
+                      onClick={() => {
+                        const parent = activePath && isSameOrInside(activePath, folder) && !samePath(activePath, folder)
+                          ? dirname(activePath)
+                          : folder
+                        onCreateEntry(parent, true)
+                      }}
+                    >
+                      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M1.8 4.2a1 1 0 0 1 1-1h3.1l1.5 1.8h6.8a1 1 0 0 1 1 1v6.3a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1V4.2z" />
+                        <path d="M8 7.2v3.6M6.2 9h3.6" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
                       id="file-view-toggle"
                       className="file-view-toggle"
                       title={viewMode === 'tree' ? t('切换为文档列表') : t('切换为文件树')}
@@ -663,6 +716,7 @@ export function Sidebar({
               <Outline content={content} onJump={onJump} />
             </div>
           )}
+          {tab === 'devtools' && devToolsAllowed && <DevToolsPanel />}
         </div>
         {/* 拖宽（Typora 的 #typora-sidebar-resizer） */}
         <div
@@ -690,6 +744,30 @@ export function Sidebar({
                 <li>
                   <a
                     autoFocus
+                    {...btn(() => {
+                      const p = ctxMenu.path
+                      const dir = tree.find((n) => samePath(n.path, p))?.is_dir ? p : dirname(p)
+                      setCtxMenu(null)
+                      onCreateEntry(dir, false)
+                    }, 'menuitem')}
+                  >
+                    {t('新建文件')}
+                  </a>
+                </li>
+                <li>
+                  <a
+                    {...btn(() => {
+                      const p = ctxMenu.path
+                      const dir = tree.find((n) => samePath(n.path, p))?.is_dir ? p : dirname(p)
+                      setCtxMenu(null)
+                      onCreateEntry(dir, true)
+                    }, 'menuitem')}
+                  >
+                    {t('新建文件夹')}
+                  </a>
+                </li>
+                <li>
+                  <a
                     {...btn(() => {
                       startRename(ctxMenu.path)
                       setCtxMenu(null)

@@ -76,7 +76,21 @@ export interface AppSettings {
     addDotSlash: boolean
     autoEscape: boolean
     uploadCommand: string
+    uploadMode: 'command' | 'http'
+    httpEndpoint: string
+    httpField: string
+    httpToken: string
+    httpTokenHeader: string
+    httpTokenPrefix: string
+    httpExtraHeaders: string
+    httpResponsePath: string
     rootPath: string
+  }
+  security: {
+    /** 打开外部链接前先确认 */
+    confirmExternalLinks: boolean
+    /** 允许打开开发者工具 */
+    allowDevTools: boolean
   }
   export: {
     pdfPageSize: 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal' | 'Tabloid'
@@ -91,6 +105,10 @@ export interface AppSettings {
     htmlOutlineMode: 'twoLevels' | 'expanded' | 'collapsed'
     imageScale: 1 | 2 | 3
     pandocPath: string
+    /** 传给 Pandoc 的额外参数（空格分隔，支持引号） */
+    pandocExtraArgs: string
+    /** 给 Pandoc 加 --standalone（生成完整文档） */
+    pandocStandalone: boolean
     afterExport: 'reveal' | 'open' | 'none'
   }
   files: {
@@ -166,7 +184,19 @@ export const DEFAULT_SETTINGS: AppSettings = deepFreeze({
     addDotSlash: false,
     autoEscape: true,
     uploadCommand: '',
+    uploadMode: 'command',
+    httpEndpoint: '',
+    httpField: 'file',
+    httpToken: '',
+    httpTokenHeader: 'Authorization',
+    httpTokenPrefix: 'Bearer ',
+    httpExtraHeaders: '',
+    httpResponsePath: 'data.url',
     rootPath: '',
+  },
+  security: {
+    confirmExternalLinks: false,
+    allowDevTools: true,
   },
   export: {
     pdfPageSize: 'A4',
@@ -181,6 +211,8 @@ export const DEFAULT_SETTINGS: AppSettings = deepFreeze({
     htmlOutlineMode: 'twoLevels',
     imageScale: 2,
     pandocPath: '',
+    pandocExtraArgs: '',
+    pandocStandalone: true,
     afterExport: 'reveal',
   },
   files: {
@@ -218,7 +250,10 @@ function clampAutoSaveDelay(value: number): number {
 function sanitizeSettings(settings: AppSettings): AppSettings {
   const delay = clampAutoSaveDelay(settings.general.autoSaveDelay)
   if (delay === settings.general.autoSaveDelay) return settings
-  return { ...settings, general: { ...settings.general, autoSaveDelay: delay } }
+  return {
+    ...settings,
+    general: { ...settings.general, autoSaveDelay: delay },
+  }
 }
 
 /** 深层合并（数组按值替换）——只补给定字段，并校验类型/过滤危险键，避免损坏的 localStorage 把整份设置带崩 */

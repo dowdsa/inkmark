@@ -16,7 +16,6 @@ import { gfm, remarkGFMPlugin } from '@milkdown/kit/preset/gfm'
 // 菜单「段落 / 格式」用的命令（都是 commonmark / gfm 自带，不自己写 schema）
 import {
   createCodeBlockCommand,
-  imageSchema,
   insertHrCommand,
   toggleEmphasisCommand,
   toggleInlineCodeCommand,
@@ -137,6 +136,84 @@ function makeTaskListAtSelection(view: EditorView): void {
   tr.setSelection(TextSelection.create(tr.doc, pos + 3 + offset))
   view.dispatch(tr)
   view.focus()
+}
+
+/** 序列化 Markdown 并统一后处理图片尺寸语法（`![alt](src =300x200)`） */
+function serializeDocMarkdown(instance: Editor, doc: PMNode): string | Promise<string> {
+  const serializer = instance.ctx.get(serializerCtx) as (d: PMNode) => string | Promise<string>
+  const out = serializer(doc)
+  if (typeof out === 'string') return postprocessImageSizeSyntax(out)
+  return Promise.resolve(out).then(postprocessImageSizeSyntax)
+}
+
+function parseMarkdownSource(instance: Editor, src: string): PMNode {
+  const parser = instance.ctx.get(parserCtx) as (s: string) => PMNode
+  const text = getSettings().markdown.unicodePunctuation ? preprocessUnicodePunctuation(src) : src
+  return parser(preprocessImageSizeSyntax(text))
+}
+
+/** 图片节点 → 等价的 HTML <img> 标签字符串 */
+function htmlImageMarkup(node: PMNode): string {
+  const esc = (v: unknown) =>
+    String(v ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+  const src = esc(node.attrs.src)
+  const alt = esc(node.attrs.alt)
+  const title = node.attrs.title ? ` title="${esc(node.attrs.title)}"` : ''
+  const w = node.attrs.width ? ` width="${esc(node.attrs.width)}"` : ''
+  const h = node.attrs.height ? ` height="${esc(node.attrs.height)}"` : ''
+  return `<img src="${src}" alt="${alt}"${title}${w}${h} />`
+}
+
+/** HTML <img> 字符串 → 图片节点 attrs；不是恰好单个 img 元素（无其它元素/非空文本/注释）返回 null */
+function parseHtmlImage(html: string): Record<string, unknown> | null {
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const img = doc.body.firstElementChild
+  if (!img || img.tagName !== 'IMG' || doc.body.children.length !== 1) return null
+  if (doc.body.textContent?.trim()) return null
+  // 只允许这一个元素节点：排除同级注释/处理指令等
+  for (const node of doc.body.childNodes) {
+    if (node === img) continue
+    if (node.nodeType === Node.TEXT_NODE && !(node.textContent ?? '').trim()) continue
+    return null
+  }
+  if (!img.getAttribute('src')) return null
+  return {
+    src: img.getAttribute('src') ?? '',
+    alt: img.getAttribute('alt') ?? '',
+    title: img.getAttribute('title') ?? '',
+    width: parseImageDimension(img.getAttribute('width')),
+    height: parseImageDimension(img.getAttribute('height')),
+  }
+}
+
+/** 当前选区/光标关联到的图片节点（含 HTML 图片转换用） */
+function selectedImageNode(view: EditorView): { pos: number; node: PMNode } | null {
+  const sel = view.state.selection
+  if (sel instanceof NodeSelection && sel.node.type.name === 'image') {
+    return { pos: sel.from, node: sel.node }
+  }
+  const { $from, from, to } = sel
+  const after = $from.nodeAfter
+  if (after?.type.name === 'image') return { pos: $from.pos, node: after }
+  const before = $from.nodeBefore
+  if (before?.type.name === 'image') return { pos: $from.pos - before.nodeSize, node: before }
+  for (let d = $from.depth; d > 0; d--) {
+    const n = $from.node(d)
+    if (n.type.name === 'image') return { pos: $from.before(d), node: n }
+  }
+  if (from !== to) {
+    let hit: { pos: number; node: PMNode } | null = null
+    view.state.doc.nodesBetween(from, to, (node, pos) => {
+      if (!hit && node.type.name === 'image') hit = { pos, node } as { pos: number; node: PMNode }
+      return !hit
+    })
+    if (hit) return hit
+  }
+  return null
 }
 
 function findCodeBlock(view: EditorView): { pos: number; node: PMNode } | null {
@@ -453,7 +530,9 @@ import {
   metaBlockView,
   mathInlineSchema,
   mathInlineView,
+  parseImageDimension,
   remarkSyntax,
+  sizedImageSchema,
   editInlineMathAt,
   subscriptInputRule,
   subscriptSchema,
@@ -472,7 +551,8 @@ import {
   footnoteReferenceView,
   footnoteDefinitionView,
 } from './structureSchemas.ts'
-import { preprocessUnicodePunctuation } from './syntaxRemark.ts'
+import { postprocessImageSizeSyntax, preprocessImageSizeSyntax, preprocessUnicodePunctuation } from './syntaxRemark.ts'
+import { autoPairAction } from './autoPair.ts'
 
 // ── 查找：装饰器高亮 + 定位/替换 ──────────────────────────────────────────
 // 匹配在**文本块内**做（跨段落不匹配，和 Typora 的手感一致），位置换成 doc 位置。
@@ -729,20 +809,42 @@ const focusPlugin = (focusOn: { current: boolean }) =>
     注意必须用 view.update + doc 引用比较（和 Milkdown 原 listener 同一机制）：
     用 appendTransaction 会多抓到挂载期的初始化事务（同步 heading id 之类），把刚打开的文档误报成脏。
     顺带上报选区文本（状态栏「选中部分」字数统计用）。 */
-const changeNotifyPlugin = (notify: { current: () => void }, onSel: { current: ((text: string) => void) | undefined }) =>
+const changeNotifyPlugin = (
+  notify: { current: () => void },
+  onSel: { current: ((text: string) => void) | undefined },
+  onUserInput?: { current: () => void },
+) =>
   $prose(
     () =>
       new Plugin({
         key: new PluginKey('inkmarkChangeNotify'),
-        view: () => ({
-          update(view, prev) {
-            if (prev.doc !== view.state.doc) notify.current()
-            if (!prev.selection.eq(view.state.selection)) {
-              const { from, to, empty } = view.state.selection
-              onSel.current?.(empty ? '' : view.state.doc.textBetween(from, to, '\n'))
-            }
-          },
-        }),
+        view: (view) => {
+          const syncLarge = (v: EditorView) => {
+            v.dom.classList.toggle('inkmark-large-doc', v.state.doc.content.size > 120000)
+          }
+          syncLarge(view)
+          // 真实用户输入信号（beforeinput/组合输入）：用来区分「挂载期规范化」和「用户已开始打字」，
+          // 避免 onReady 晚到时把用户刚输入的内容当成初始基线（见 App handleEditorReady 的 pristine）
+          const markUserInput = () => onUserInput?.current()
+          view.dom.addEventListener('beforeinput', markUserInput, true)
+          view.dom.addEventListener('compositionstart', markUserInput, true)
+          return {
+            update(view, prev) {
+              if (prev.doc !== view.state.doc) {
+                syncLarge(view)
+                notify.current()
+              }
+              if (!prev.selection.eq(view.state.selection)) {
+                const { from, to, empty } = view.state.selection
+                onSel.current?.(empty ? '' : view.state.doc.textBetween(from, to, '\n'))
+              }
+            },
+            destroy() {
+              view.dom.removeEventListener('beforeinput', markUserInput, true)
+              view.dom.removeEventListener('compositionstart', markUserInput, true)
+            },
+          }
+        },
       }),
   )
 
@@ -785,6 +887,24 @@ const inputAssistPlugin = $prose(
             $from.marks().some((m) => m.type.name === 'inlineCode')
           // 代码块/行内代码里不触发任何输入辅助（包括用符号包裹选区、智能标点）
           if (inCode) return false
+          // 所见即所得括号/引号自动配对（偏好设置 → 编辑器 → 自动补全括号和引号）。
+          // 引号交给智能引号逻辑处理（输入转换会变弯引号、渲染模式保持 ASCII 不配对）；
+          // IME 组合输入期间不介入，避免打断组合。
+          const isQuote = text === '"' || text === "'"
+          const skipQuotePair = isQuote && (es.smartQuotes || es.smartPunctuationMode === 'render')
+          if (es.autoPairBrackets && from === to && !view.composing && !skipQuotePair) {
+            const nextChar = from < state.doc.content.size ? state.doc.textBetween(from, Math.min(from + 1, state.doc.content.size)) : ''
+            const action = autoPairAction(text, nextChar)
+            if (action) {
+              if (action.insert) {
+                const tr = state.tr.insertText(action.insert, from, to)
+                view.dispatch(tr.setSelection(TextSelection.create(tr.doc, from + action.cursorOffset)))
+              } else {
+                view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, from + action.cursorOffset)))
+              }
+              return true
+            }
+          }
           // 用 Markdown 符号包裹选中文字：* ` ~ = $（有选区时输入）
           if (es.autoPairMarkdown && from !== to && '*`~=$'.includes(text)) {
             const schema = state.schema
@@ -1194,7 +1314,19 @@ function currentMathValue(view: EditorView): string | null {
   return null
 }
 
-/** 打字机模式：光标始终保持在可视区中间偏上。enabled 用 ref 传，插件只建一次 */
+/** 把所见即所得光标滚到滚动容器（卡片里的 .write-scroll）的垂直中心 */
+function centerTypewriterCaret(view: EditorView): void {
+  // 2026-12-24：滚动容器是卡片里的 .write-scroll（#write 是无滚动、裁圆角的卡片外壳）
+  const scroller = view.dom.closest('.write-scroll') as HTMLElement | null
+  if (!scroller) return
+  const caret = view.coordsAtPos(view.state.selection.head)
+  if (!caret) return
+  const box = scroller.getBoundingClientRect()
+  const delta = caret.top - (box.top + box.height / 2)
+  if (Math.abs(delta) > 1) scroller.scrollTop += delta
+}
+
+/** 打字机模式：光标始终保持在可视区中间。enabled 用 ref 传，插件只建一次 */
 const typewriterPlugin = (enabled: { current: boolean }) =>
   $prose(
     () =>
@@ -1203,18 +1335,9 @@ const typewriterPlugin = (enabled: { current: boolean }) =>
         view: () => ({
           update(view, prev) {
             if (!enabled.current) return
-            if (prev.selection.eq(view.state.selection) && !prev.doc.eq(view.state.doc)) {
-              // 文档变了也要重新定位
-            } else if (prev.selection.eq(view.state.selection)) {
-              return
-            }
-            // 2026-12-24：滚动容器是卡片里的 .write-scroll（#write 是无滚动、裁圆角的卡片外壳）
-            const scroller = view.dom.closest('.write-scroll') as HTMLElement | null
-            if (!scroller) return
-            const caret = view.coordsAtPos(view.state.selection.head)
-            if (!caret) return
-            const box = scroller.getBoundingClientRect()
-            scroller.scrollTop += caret.top - (box.top + box.height / 2)
+            // doc 引用比较足够（任何文档改动都会产生新 doc 对象），不要用 .eq 全量比
+            if (prev.selection.eq(view.state.selection) && prev.doc === view.state.doc) return
+            centerTypewriterCaret(view)
           },
         }),
       }),
@@ -1237,8 +1360,8 @@ function applySpellSettings(dom: HTMLElement): void {
 }
 
 export interface MarkdownEditorHandle {
-  /** 当前光标对应的 markdown 偏移，映射不出来返回 null */
-  caretOffset: (markdown: string) => number | null
+  /** 当前光标对应的 markdown 偏移（通过向临时事务插入哨兵再序列化精确定位），映射不出来返回 null */
+  caretOffset: (markdown: string) => Promise<number | null>
   /** 导出用：把 ProseMirror 文档序列化成干净 HTML（代码块是 <pre><code>，不含 CodeMirror 内部 DOM）。未挂载返回 null */
   toHTML: () => string | null
   /** 菜单里的编辑/格式化命令，id 见 src-tauri/src/menu.rs 的 mod id */
@@ -1266,9 +1389,14 @@ export interface MarkdownEditorHandle {
   removeImageNodes: (src: string) => void
   /** 当前选中的图片 src */
   getSelectedImageSrc: () => string | null
+  /** 当前选中的图片信息（含尺寸） */
+  getSelectedImageInfo: () => { src: string; alt: string; width: number | null; height: number | null } | null
+  /** 设置当前选中图片的宽高（null 清除） */
+  setSelectedImageSize: (width: number | null, height: number | null) => boolean
   /** 设置查找条件，返回匹配数 */
   setSearch: (opts: SearchOpts) => number
   findNext: (backwards: boolean) => void
+  findNth: (index: number) => void
   replaceCurrent: (replacement: string) => void
   replaceAllMatches: (replacement: string) => void
 }
@@ -1297,15 +1425,23 @@ function imageViewPlugin(
   docDirRef: { current: string | null },
   resolveImageRef: { current: ((src: string) => string | undefined) | undefined },
 ) {
-  return $view(imageSchema.node, () => (initialNode: any) => {
+  return $view(sizedImageSchema.node, () => (initialNode: any) => {
     let node = initialNode
     const dom = document.createElement('img')
+    dom.loading = 'lazy'
+    dom.decoding = 'async'
     const sync = () => {
       const raw = String(node.attrs.src ?? '')
       const root = getSettings().image.rootPath ?? ''
       dom.dataset.mdSrc = raw
       dom.alt = String(node.attrs.alt ?? '')
       dom.title = String(node.attrs.title ?? '')
+      const w = node.attrs.width
+      const h = node.attrs.height
+      if (w) dom.setAttribute('width', String(w))
+      else dom.removeAttribute('width')
+      if (h) dom.setAttribute('height', String(h))
+      else dom.removeAttribute('height')
       dom.src = resolveImageDisplaySrc(raw, docDirRef.current, resolveImageRef.current, root)
     }
     const onReload = () => sync()
@@ -1340,7 +1476,9 @@ interface MarkdownEditorProps {
   focusMode?: boolean
   /** 挂载完成（编辑器可交互）后回一次序列化后的 markdown —— App 用它当「已保存基线」：
       解析会规范化（- → *、表格对齐），拿原始文件文本当基线会让「打开即脏」 */
-  onReady?: (markdown: string) => void
+  onReady?: (markdown: string, pristine?: boolean) => void
+  /** 文档变化的同步通知（未去抖）：App 用来标记「有待同步的编辑」，避免去抖窗口内被误判成干净 */
+  onDocChanged?: () => void
   /** 选区变化时上报选中文本（空选区上报 ''） */
   onSelectionChange?: (text: string) => void
   /** 拼写检查（contenteditable 的 spellcheck 属性） */
@@ -1369,6 +1507,7 @@ function EditorInner({
   initialCaret,
   typewriter,
   focusMode,
+  onDocChanged,
   onReady,
   onSelectionChange,
   spellCheck,
@@ -1386,6 +1525,11 @@ function EditorInner({
   // useEditor 工厂只跑一次，用 ref 拿最新的回调
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
+  /** 挂载后是否已经出现过真实用户输入（区分挂载期规范化与用户编辑，防 onReady 晚到把输入当基线） */
+  const userInputRef = useRef(false)
+  const markUserInputRef = useRef(() => {
+    userInputRef.current = true
+  })
   // 序列化去抖：文档一变只重置计时器（O(1)），停下 250ms 才序列化一次
   const serializeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const notifyDocChanged = useRef<() => void>(() => {})
@@ -1396,6 +1540,8 @@ function EditorInner({
   onSelRef.current = onSelectionChange
   const onReadyRef = useRef(onReady)
   onReadyRef.current = onReady
+  const onDocChangedRef = useRef(onDocChanged)
+  onDocChangedRef.current = onDocChanged
   const docDirRef = useRef(docDir ?? null)
   docDirRef.current = docDir ?? null
   const resolveImageRef = useRef(resolveImage)
@@ -1410,9 +1556,14 @@ function EditorInner({
     const instance = getInstance()
     if (!view || !instance) return
     try {
-      const out = instance.ctx.get(serializerCtx)(view.state.doc)
+      const doc = view.state.doc
+      const out = serializeDocMarkdown(instance, doc)
       void Promise.resolve(out)
-        .then((md) => onChangeRef.current(md))
+        .then((md) => {
+          // 序列化是异步的：期间用户又改了文档则丢弃这次快照，交给新一次去抖（避免旧内容回写/误清待同步标记）
+          if (view.state.doc !== doc) return
+          onChangeRef.current(md)
+        })
         .catch(() => {
           // 序列化失败不致命：保持上次内容，等待下一次输入触发
         })
@@ -1422,6 +1573,7 @@ function EditorInner({
   }
   notifyDocChanged.current = () => {
     if (readOnlyRef.current) return
+    onDocChangedRef.current?.()
     if (serializeTimerRef.current) clearTimeout(serializeTimerRef.current)
     // 大文档全量序列化本身就是几百毫秒的活，250ms 去抖在慢打字时每次都触发、白干。
     // 按文档大小分两档：小文档保手感，大文档宁可让大纲/字数多落后一点
@@ -1659,6 +1811,51 @@ function EditorInner({
         }
         map[id]?.()
         if (id !== 'table-copy') view.focus()
+      } else if (id === 'image-to-html' || id === 'image-from-html') {
+        if (id === 'image-to-html') {
+          const info = selectedImageNode(view)
+          if (!info) {
+            window.dispatchEvent(new CustomEvent('inkmark:image-convert-failed', { detail: '请先选中一张图片' }))
+            return
+          }
+          const { node, pos } = info
+          const html = htmlImageMarkup(node)
+          const htmlType = view.state.schema.nodes.html
+          if (!htmlType) return
+          const next = htmlType.create({ value: html })
+          const tr = view.state.tr.replaceWith(pos, pos + node.nodeSize, next)
+          view.dispatch(tr)
+          view.focus()
+        } else {
+          const sel = view.state.selection
+          const htmlNode =
+            sel instanceof NodeSelection && sel.node.type.name === 'html'
+              ? { pos: sel.from, node: sel.node }
+              : (() => {
+                  const near = view.state.doc.resolve(sel.from).nodeAfter
+                  if (near?.type.name === 'html') return { pos: sel.from, node: near }
+                  return null
+                })()
+          if (!htmlNode) {
+            window.dispatchEvent(new CustomEvent('inkmark:image-convert-failed', { detail: '请先选中一个 HTML 图片标签' }))
+            return
+          }
+          const parsed = parseHtmlImage(htmlNode.node.attrs.value as string)
+          if (!parsed) {
+            window.dispatchEvent(new CustomEvent('inkmark:image-convert-failed', { detail: '选中的 HTML 不是单个 <img> 标签' }))
+            return
+          }
+          const imageType = view.state.schema.nodes.image
+          if (!imageType) return
+          const next = imageType.create(parsed)
+          const tr = view.state.tr.replaceWith(
+            htmlNode.pos,
+            htmlNode.pos + htmlNode.node.nodeSize,
+            next,
+          )
+          view.dispatch(tr)
+          view.focus()
+        }
       } else if (id === 'image-delete-node') {
         const sel = view.state.selection
         // 点选图片是 NodeSelection（图片在 selection.node，不在祖先链上）；光标在图片旁时图片是 $from.nodeAfter
@@ -1828,17 +2025,66 @@ function EditorInner({
   )
   const execRef = useRef(runExec)
   execRef.current = runExec
+  /**
+   * 替换串按 Markdown 重新解析：单段落时取其行内内容插入（支持 **粗体** 等）；多块/解析失败退回纯文本。
+   * 纯文本替换走 `insertText`（继承原位置的 strong/em/link 等 mark，旧行为）；
+   * 只有带行内格式/链接时才用解析结果 replaceWith。
+   */
+  const insertMarkdownReplacement = (
+    tr: EditorState['tr'],
+    text: string,
+    from: number,
+    to: number,
+  ) => {
+    const instance = getInstance()
+    if (!instance) {
+      tr.insertText(text, from, to)
+      return
+    }
+    try {
+      const doc = parseMarkdownSource(instance, text)
+      if (doc.childCount === 1 && doc.firstChild?.type.name === 'paragraph') {
+        const content = doc.firstChild.content
+        const only = content.childCount === 1 ? content.firstChild : null
+        const plain = only?.isText && only.marks.length === 0
+        if (plain) {
+          tr.insertText(text, from, to)
+        } else {
+          tr.replaceWith(from, to, content)
+        }
+        return
+      }
+    } catch {
+      /* 解析失败退回纯文本 */
+    }
+    tr.insertText(text, from, to)
+  }
+
 
   useImperativeHandle(
     ref,
     () => ({
-      caretOffset(markdown) {
+      async caretOffset(markdown) {
         const view = getView()
+        const instance = getInstance()
         if (!view) return null
-        // 不 trim 行尾换行：块之间的 \n 本来就在 markdown 里，留着能定位得更准
-        const before = view.state.doc.textBetween(0, view.state.selection.from, '\n')
-        // 光标在文档开头时没有可匹配的片段，直接给 0
-        return before ? findOffset(markdown, before) : 0
+        const fallback = () => {
+          const before = view.state.doc.textBetween(0, view.state.selection.from, '\n')
+          return before ? findOffset(markdown, before) : 0
+        }
+        if (!instance) return fallback()
+        // 精确映射：在临时事务的光标处插入哨兵文本再序列化，哨兵在 Markdown 中的下标就是光标偏移。
+        // 不修改真实文档；只发生在切模式/切标签等非高频路径。
+        const marker = `\u2063INKMARK_CARET_${Date.now()}_${Math.floor(Math.random() * 1e6)}\u2063`
+        try {
+          const tr = view.state.tr.insertText(marker, view.state.selection.from, view.state.selection.from)
+          const out = await serializeDocMarkdown(instance, tr.doc)
+          const idx = out.indexOf(marker)
+          if (idx >= 0) return idx
+        } catch (e) {
+          console.warn('exact caret mapping failed, falling back', e)
+        }
+        return fallback()
       },
       toHTML() {
         const view = getView()
@@ -1854,8 +2100,7 @@ function EditorInner({
         const view = getView()
         const instance = getInstance()
         if (!view || !instance) return null
-        const out = instance.ctx.get(serializerCtx)(view.state.doc)
-        return await (out as string | Promise<string>)
+        return await serializeDocMarkdown(instance, view.state.doc)
       },
       exec: runExec,
       insertLink(url) {
@@ -1972,29 +2217,49 @@ function EditorInner({
         for (let i = ranges.length - 1; i >= 0; i--) tr.delete(ranges[i].from, ranges[i].to)
         if (tr.docChanged) view.dispatch(tr)
       },
+      getSelectedImageInfo() {
+        const view = getView()
+        if (!view) return null
+        const hit = selectedImageNode(view)
+        if (!hit) return null
+        const { node } = hit
+        const nw = node.attrs.width
+        const nh = node.attrs.height
+        return {
+          src: String(node.attrs.src ?? ''),
+          alt: String(node.attrs.alt ?? ''),
+          width: nw === null || nw === undefined || nw === '' ? null : Number(nw),
+          height: nh === null || nh === undefined || nh === '' ? null : Number(nh),
+        }
+      },
+      setSelectedImageSize(width, height) {
+        const view = getView()
+        if (!view) return false
+        const hit = selectedImageNode(view)
+        if (!hit) return false
+        const w = width && width > 0 ? String(Math.round(width)) : null
+        const h = height && height > 0 ? String(Math.round(height)) : null
+        view.dispatch(
+          view.state.tr.setNodeMarkup(hit.pos, undefined, {
+            ...hit.node.attrs,
+            width: w,
+            height: h,
+          }),
+        )
+        view.focus()
+        return true
+      },
       getSelectedImageSrc() {
         const view = getView()
         if (!view) return null
-        const { $from, from, to } = view.state.selection
-        const selected = (view.state.selection as unknown as { node?: PMNode }).node
-        if (selected && selected.type.name === 'image') return String(selected.attrs.src ?? '')
-        let found: string | null = null
-        view.state.doc.nodesBetween(from, to, (n) => {
-          if (n.type.name === 'image' && found == null) found = String(n.attrs.src ?? '')
-          return true
-        })
-        if (found != null) return found
-        for (let d = $from.depth; d > 0; d--) {
-          const n = $from.node(d)
-          if (n.type.name === 'image') return String(n.attrs.src ?? '')
-        }
-        return null
+        const hit = selectedImageNode(view)
+        return hit ? String(hit.node.attrs.src ?? '') : null
       },
       async getSelectionMarkdown() {
         const view = getView()
         const instance = getInstance()
         if (!view || !instance) return ''
-        const serializer = instance.ctx.get(serializerCtx) as (doc: PMNode) => string | Promise<string>
+        const serializer = (d: PMNode) => serializeDocMarkdown(instance, d)
         const sel = view.state.selection
         if (sel.empty) return await serializer(view.state.doc)
         const slice = sel.content()
@@ -2039,6 +2304,21 @@ function EditorInner({
         )
         view.focus()
       },
+      findNth(index) {
+        const view = getView()
+        if (!view) return
+        const { matches } = searchState(view.state)
+        if (!matches.length) return
+        const i = Math.max(0, Math.min(matches.length - 1, index))
+        const m = matches[i]
+        view.dispatch(
+          view.state.tr
+            .setMeta(searchKey, { current: i } as SearchMeta)
+            .setSelection(TextSelection.create(view.state.doc, m.from, m.to))
+            .scrollIntoView(),
+        )
+        view.focus()
+      },
       replaceCurrent(replacement) {
         const view = getView()
         if (!view) return
@@ -2049,7 +2329,9 @@ function EditorInner({
           matches.find((m) => m.from === from && m.to === to) ??
           matches.find((m) => m.from <= from && m.to >= to)
         if (!hit) return
-        view.dispatch(view.state.tr.insertText(replacement, hit.from, hit.to))
+        const tr = view.state.tr
+        insertMarkdownReplacement(tr, replacement, hit.from, hit.to)
+        view.dispatch(tr)
         applySearch(view, opts)
       },
       replaceAllMatches(replacement) {
@@ -2057,11 +2339,11 @@ function EditorInner({
         if (!view) return
         const { opts, matches } = searchState(view.state)
         if (!opts?.query) return
-        // 从后往前替换，前面的位置才不会被顶掉
+        // 从后往前替换，前面的位置才不会被顶掉；替换串按 Markdown 解析出行内格式
         const tr = view.state.tr
         for (let i = matches.length - 1; i >= 0; i--) {
           const m = matches[i]
-          tr.insertText(replacement, m.from, m.to)
+          insertMarkdownReplacement(tr, replacement, m.from, m.to)
         }
         view.dispatch(tr)
         applySearch(view, opts)
@@ -2078,9 +2360,9 @@ function EditorInner({
     const instance = getInstance()
     if (!view || !instance) return
     try {
-      const out = instance.ctx.get(serializerCtx)(view.state.doc)
+      const out = serializeDocMarkdown(instance, view.state.doc)
       void Promise.resolve(out)
-        .then((md) => onReadyRef.current?.(md))
+        .then((md) => onReadyRef.current?.(md, !userInputRef.current))
         .catch(() => {
           // 序列化失败不致命：基线维持原文本，守卫最多多弹一次确认（安全方向）
         })
@@ -2097,9 +2379,7 @@ function EditorInner({
     if (!view || !instance) return
     try {
       const src = previewSource ?? ''
-      const doc = instance.ctx.get(parserCtx)(
-        getSettings().markdown.unicodePunctuation ? preprocessUnicodePunctuation(src) : src,
-      )
+      const doc = parseMarkdownSource(instance, src)
       if (doc.eq(view.state.doc)) return
       const tr = view.state.tr
         .replaceWith(0, view.state.doc.content.size, doc.content)
@@ -2134,15 +2414,18 @@ function EditorInner({
   const syntaxRef = useRef<SyntaxSwitches>({ highlight: false, subscript: false, superscript: false, math: false, diagram: true })
   syntaxRef.current = syntax ?? { highlight: false, subscript: false, superscript: false, math: false, diagram: true }
 
-  // 从源码模式切回来：拿光标前那个词在文档里找回大致位置
+  // 从源码模式切回来：在 Markdown 光标偏移处插入哨兵再解析，哨兵在 ProseMirror 的位置就是目标位置；
+  // 解析失败/哨兵被语法吞掉时退回「光标前那个词」的近似定位
   useEffect(() => {
-    if (loading || initialCaret == null) return
+    if (loading || initialCaret == null || readOnlyRef.current) return
     const view = getView()
+    const instance = getInstance()
     if (!view) return
-    const key = wordAt(defaultValue, initialCaret)
-    const hits: number[] = []
-    if (key) {
-      // 用数组收结果：在 descendants 回调里赋值局部变量会被 TS 的控制流分析收窄成 never
+    let cancelled = false
+    const applyFallback = () => {
+      const key = wordAt(defaultValue, initialCaret)
+      if (!key) return
+      const hits: number[] = []
       view.state.doc.descendants((node, pos) => {
         if (hits.length) return false
         if (!node.isText) return true
@@ -2153,13 +2436,51 @@ function EditorInner({
       if (hits.length) {
         view.dispatch(
           view.state.tr
-            .setSelection(TextSelection.create(view.state.doc, hits[0]))
+            .setSelection(TextSelection.create(view.state.doc, Math.min(hits[0], view.state.doc.content.size)))
             .scrollIntoView(),
         )
       }
     }
-    // 定位失败（光标前没有可匹配的词，比如空文档或行首）也要给焦点，否则切过来打不了字
-    view.focus()
+    void (async () => {
+      if (instance && initialCaret >= 0) {
+        const clamped = Math.min(initialCaret, defaultValue.length)
+        const marker = `\u2063INKMARK_CARET_${Date.now()}_${Math.floor(Math.random() * 1e6)}\u2063`
+        const marked = defaultValue.slice(0, clamped) + marker + defaultValue.slice(clamped)
+        try {
+          const parsed = parseMarkdownSource(instance, marked)
+          let pos: number | null = null
+          parsed.descendants((node, p) => {
+            if (pos !== null) return false
+            if (!node.isText) return true
+            const i = node.text?.indexOf(marker) ?? -1
+            if (i >= 0) pos = p + i
+            return true
+          })
+          if (!cancelled && pos !== null && pos <= view.state.doc.content.size) {
+            const $pos = view.state.doc.resolve(pos)
+            // 哨兵解析出的位置必须落在行内内容上（文档以列表/引用开头时哨兵会让首块解析成段落，位置可能落在块边界）
+            if ($pos.parent.inlineContent) {
+              view.dispatch(
+                view.state.tr
+                  .setSelection(TextSelection.create(view.state.doc, pos))
+                  .scrollIntoView(),
+              )
+              view.focus()
+              return
+            }
+          }
+        } catch (e) {
+          console.warn('exact reverse caret mapping failed, falling back', e)
+        }
+      }
+      if (!cancelled) {
+        applyFallback()
+        view.focus()
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
   }, [loading, initialCaret, defaultValue])
 
   // 偏好设置变化（不重挂编辑器的交互类设置）：发一个空事务让 assist 插件立即重算
@@ -2186,14 +2507,23 @@ function EditorInner({
     if (view) view.dispatch(view.state.tr.setMeta(focusKey, true))
   }, [focusMode, loading]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 打字机模式开关变化时立即居中一次（插件只在选区/文档变化时触发）
+  useEffect(() => {
+    if (!typewriter) return
+    const view = getView()
+    if (view) centerTypewriterCaret(view)
+  }, [typewriter, loading]) // eslint-disable-line react-hooks/exhaustive-deps
+
   useEditor((root) => {
     const sw = syntaxRef.current
     let builder = Editor.make()
       .config((ctx) => {
         ctx.set(rootCtx, root)
-        const initial = getSettings().markdown.unicodePunctuation
-          ? preprocessUnicodePunctuation(defaultValue)
-          : defaultValue
+        const initial = preprocessImageSizeSyntax(
+          getSettings().markdown.unicodePunctuation
+            ? preprocessUnicodePunctuation(defaultValue)
+            : defaultValue,
+        )
         ctx.set(defaultValueCtx, initial)
         // 只读预览：ProseMirror 从一开始就不可编辑（否则会先可编辑一帧再被关掉）
         ctx.update(editorViewOptionsCtx, (prev) => ({
@@ -2250,6 +2580,7 @@ function EditorInner({
     // remarkSyntax 永远注册：里面的 GFM 单波浪线补丁无条件生效（不关，~2~ 会被
     // GFM 抢走并在保存时归一成 ~~2~~）；高亮/公式等扩展的注册在插件内部按开关走
     builder = builder
+      .use(sizedImageSchema)
       .use(remarkSyntax(sw))
       .use(metaBlockSchema)
       .use(metaBlockView)
@@ -2290,8 +2621,7 @@ function EditorInner({
           copyMarkdownPlugin(() => {
             const instance = getInstance()
             if (!instance) return null
-            return (doc: PMNode) =>
-              instance.ctx.get(serializerCtx)(doc) as string | Promise<string>
+            return (doc: PMNode) => serializeDocMarkdown(instance, doc)
           }),
         )
     }
@@ -2299,7 +2629,7 @@ function EditorInner({
       .use(taskCheckboxPlugin)
       .use(searchPlugin)
       .use(focusPlugin(focusModeRef))
-      .use(changeNotifyPlugin(notifyDocChanged, onSelRef))
+      .use(changeNotifyPlugin(notifyDocChanged, onSelRef, markUserInputRef))
       .use(typewriterPlugin(typewriterRef))
       .use(history)
       .use(codeBlockComponent)

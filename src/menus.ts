@@ -1,5 +1,5 @@
 import type { Theme } from './theme.ts'
-import { basename } from './paths.ts'
+import { basename, samePath } from './paths.ts'
 import { t } from './i18n.ts'
 import { editorAccel } from './shortcuts.ts'
 
@@ -32,7 +32,7 @@ export interface MenuCheckState {
   themeId: string
   themes: Theme[]
   sidebarVisible: boolean
-  sidebarTab: 'files' | 'outline'
+  sidebarTab: 'files' | 'outline' | 'devtools'
   sourceMode: boolean
   splitMode: boolean
   focusMode: boolean
@@ -45,9 +45,14 @@ export interface MenuCheckState {
   fullscreen: boolean
   alwaysOnTop: boolean
   hasPath: boolean
+  hasFolder: boolean
+  /** 所见即所得模式（图像上传/复制移动、表格行操作、代码工具、数学复制等命令只在富文本编辑器可用） */
+  wysiwyg: boolean
   hasLastExport: boolean
   recentFiles: string[]
   recentFolders: string[]
+  pinnedFiles: string[]
+  pinnedFolders: string[]
   spellCheck: boolean
   spellCheckGrammar: boolean
   autoCorrectSpelling: boolean
@@ -60,6 +65,7 @@ export interface MenuCheckState {
   indentFirstLine: boolean
   preserveLineBreaks: boolean
   lineEnding: 'lf' | 'crlf'
+  allowDevTools: boolean
 }
 
 export type MenuEntry =
@@ -89,8 +95,10 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
   const editable = s.canEdit
   switch (key) {
     case 'file': {
-      const recent: MenuEntry[] = s.recentFiles.length
-        ? s.recentFiles.map((p) => item(`recent:${p}`, basename(p)))
+      const pinned: MenuEntry[] = s.pinnedFiles.map((p) => item(`pinned-file:${p}`, `📌 ${basename(p)}`))
+      const recentPaths = s.recentFiles.filter((p) => !s.pinnedFiles.some((x) => samePath(x, p)))
+      const recent: MenuEntry[] = recentPaths.length
+        ? recentPaths.map((p) => item(`recent:${p}`, basename(p)))
         : [item('', t('（空）'), undefined, true)]
       return [
         item('new', t('新建'), 'Ctrl+N'),
@@ -124,22 +132,48 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
           ],
         },
         sep,
-        { kind: 'submenu', label: t('最近使用的文件'), items: recent },
+        {
+          kind: 'submenu',
+          label: t('最近使用的文件'),
+          items: [
+            ...pinned,
+            ...(pinned.length ? [sep] : []),
+            ...recent,
+            sep,
+            item('clear-recent', t('清除最近文件')),
+          ],
+        },
         {
           kind: 'submenu',
           label: t('最近使用的目录'),
           items: [
-            ...(s.recentFolders.length
-              ? s.recentFolders.map((dir) => item(`recent-dir:${dir}`, basename(dir)))
+            ...s.pinnedFolders.map((dir) => item(`pinned-dir:${dir}`, `📌 ${basename(dir)}`)),
+            ...(s.pinnedFolders.length ? [sep] : []),
+            ...(s.recentFolders.filter((dir) => !s.pinnedFolders.some((x) => samePath(x, dir))).length
+              ? s.recentFolders
+                  .filter((dir) => !s.pinnedFolders.some((x) => samePath(x, dir)))
+                  .map((dir) => item(`recent-dir:${dir}`, basename(dir)))
               : [item('', t('（空）'), undefined, true)]),
             sep,
             item('clear-recent-folders', t('清除最近使用的目录')),
           ],
         },
+        item('pin-file', t('固定/取消固定当前文件'), undefined, !s.hasPath),
+        item('pin-folder', t('固定/取消固定当前目录'), undefined, !s.hasFolder),
         sep,
         item('save', t('保存'), 'Ctrl+S'),
         item('save-as', t('另存为…'), 'Ctrl+Shift+S'),
         item('save-all', t('保存全部打开的文件')),
+        item('duplicate-file', t('创建副本'), undefined, !s.hasPath),
+        item('rename-current', t('重命名…'), undefined, !s.hasPath),
+        {
+          kind: 'submenu',
+          label: t('恢复'),
+          items: [
+            item('revert-saved', t('重新载入已保存版本'), undefined, !s.hasPath),
+            item('history', t('历史版本…'), undefined, !s.hasPath),
+          ],
+        },
         item('move-to', t('移动到…'), undefined, !s.hasPath),
         sep,
         item('open-file-location', t('打开文件位置…'), undefined, !s.hasPath),
@@ -187,7 +221,7 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
         item('cut', t('剪切'), 'Ctrl+X'),
         item('copy', t('复制'), 'Ctrl+C'),
         item('paste', t('粘贴'), 'Ctrl+V'),
-        item('copy-image', t('拷贝图片')),
+        item('copy-image', t('拷贝图片'), undefined, !s.wysiwyg),
         item('copy-to-word', t('复制到 MS Word')),
         sep,
         {
@@ -221,9 +255,9 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
           kind: 'submenu',
           label: t('数学工具'),
           items: [
-            item('math-refresh', t('刷新所有数学公式')),
-            item('math-copy-tex', t('复制公式 TeX')),
-            item('math-copy-mathml', t('复制为 MathML')),
+            item('math-refresh', t('刷新所有数学公式'), undefined, !s.wysiwyg),
+            item('math-copy-tex', t('复制公式 TeX'), undefined, !s.wysiwyg),
+            item('math-copy-mathml', t('复制为 MathML'), undefined, !s.wysiwyg),
           ],
         },
         {
@@ -257,17 +291,24 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
           ],
         },
         sep,
-        item('find', t('查找…'), 'Ctrl+F'),
-        item('find-next', t('查找下一个'), editorAccel('find-next')),
-        item('find-prev', t('查找上一个'), editorAccel('find-prev')),
-        item('find-replace', t('查找与替换…'), 'Ctrl+H'),
-        item('replace-next', t('替换下一个')),
+        {
+          kind: 'submenu',
+          label: t('查找'),
+          items: [
+            item('find', t('查找…'), 'Ctrl+F'),
+            item('find-next', t('查找下一个'), editorAccel('find-next')),
+            item('find-prev', t('查找上一个'), editorAccel('find-prev')),
+            sep,
+            item('find-replace', t('查找与替换…'), 'Ctrl+H'),
+            item('replace-next', t('替换下一个')),
+          ],
+        },
         sep,
         {
           kind: 'submenu',
           label: t('拼写检查'),
           items: [
-            item('spellcheck-now', t('立即检查文稿')),
+            item('spellcheck-now', t('立即检查文稿'), undefined, !s.wysiwyg),
             item('spellcheck-toggle', t('键入时检查拼写'), undefined, false, s.spellCheck),
             item('spellcheck-grammar', t('检查拼写和语法'), undefined, false, s.spellCheckGrammar),
             item('spellcheck-autocorrect', t('自动纠正拼写'), undefined, false, s.autoCorrectSpelling),
@@ -297,20 +338,20 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
           items: [
             item('table', t('插入表格'), editorAccel('table'), !editable),
             sep,
-            item('table-row-before', t('上方插入行'), undefined, !editable),
-            item('table-row-after', t('下方插入行'), undefined, !editable),
-            item('table-row-delete', t('删除行'), undefined, !editable),
-            item('table-col-before', t('左侧插入列'), undefined, !editable),
-            item('table-col-after', t('右侧插入列'), undefined, !editable),
-            item('table-col-delete', t('删除列'), undefined, !editable),
+            item('table-row-before', t('上方插入行'), undefined, !s.wysiwyg),
+            item('table-row-after', t('下方插入行'), undefined, !s.wysiwyg),
+            item('table-row-delete', t('删除行'), undefined, !s.wysiwyg),
+            item('table-col-before', t('左侧插入列'), undefined, !s.wysiwyg),
+            item('table-col-after', t('右侧插入列'), undefined, !s.wysiwyg),
+            item('table-col-delete', t('删除列'), undefined, !s.wysiwyg),
             sep,
-            item('table-row-up', t('上移该行'), undefined, !editable),
-            item('table-row-down', t('下移该行'), undefined, !editable),
-            item('table-col-left', t('左移该列'), undefined, !editable),
-            item('table-col-right', t('右移该列'), undefined, !editable),
+            item('table-row-up', t('上移该行'), undefined, !s.wysiwyg),
+            item('table-row-down', t('下移该行'), undefined, !s.wysiwyg),
+            item('table-col-left', t('左移该列'), undefined, !s.wysiwyg),
+            item('table-col-right', t('右移该列'), undefined, !s.wysiwyg),
             sep,
-            item('table-copy', t('复制表格'), undefined, !editable),
-            item('table-delete', t('删除表格'), undefined, !editable),
+            item('table-copy', t('复制表格'), undefined, !s.wysiwyg),
+            item('table-delete', t('删除表格'), undefined, !s.wysiwyg),
           ],
         },
         item('math-block', t('公式块'), undefined, !editable),
@@ -319,9 +360,9 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
           kind: 'submenu',
           label: t('代码工具'),
           items: [
-            item('code-copy', t('复制代码块内容'), undefined, !editable),
-            item('code-auto-indent', t('自动缩进代码'), undefined, !editable),
-            item('code-delete', t('删除代码块'), undefined, !editable),
+            item('code-copy', t('复制代码块内容'), undefined, !s.wysiwyg),
+            item('code-auto-indent', t('自动缩进代码'), undefined, !s.wysiwyg),
+            item('code-delete', t('删除代码块'), undefined, !s.wysiwyg),
           ],
         },
         sep,
@@ -388,8 +429,8 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
           kind: 'submenu',
           label: t('链接操作'),
           items: [
-            item('link-open', t('打开链接')),
-            item('link-copy', t('复制链接地址')),
+            item('link-open', t('打开链接'), undefined, !s.wysiwyg),
+            item('link-copy', t('复制链接地址'), undefined, !s.wysiwyg),
           ],
         },
         {
@@ -397,19 +438,23 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
           label: t('图像'),
           items: [
             item('image', t('插入本地图片…'), editorAccel('image'), !editable),
-            item('image-upload', t('上传本地图片'), undefined, !editable),
+            item('image-upload', t('上传本地图片'), undefined, !s.wysiwyg),
             item('image-settings', t('全局图像设置…')),
             sep,
-            item('copy-image', t('复制图片'), undefined, !editable),
-            item('image-copy-current', t('复制图片到文件夹'), undefined, !editable),
-            item('image-copy-all', t('复制所有图片到…'), undefined, !editable),
-            item('image-move-current', t('移动图片到…'), undefined, !editable),
-            item('image-move-all', t('移动所有图片到…'), undefined, !editable),
+            item('copy-image', t('复制图片'), undefined, !s.wysiwyg),
+            item('image-copy-current', t('复制图片到文件夹'), undefined, !s.wysiwyg),
+            item('image-copy-all', t('复制所有图片到…'), undefined, !s.wysiwyg),
+            item('image-move-current', t('移动图片到…'), undefined, !s.wysiwyg),
+            item('image-move-all', t('移动所有图片到…'), undefined, !s.wysiwyg),
             item('image-set-root', t('设置图片根目录…'), undefined, !editable),
-            item('image-open-location', t('打开图片位置'), undefined, !editable),
-            item('image-delete', t('删除图片'), undefined, !editable),
-            item('image-delete-file', t('删除图片文件'), undefined, !editable),
-            item('image-reload', t('重新加载所有图片'), undefined, !editable),
+            item('image-open-location', t('打开图片位置'), undefined, !s.wysiwyg),
+            item('image-delete', t('删除图片'), undefined, !s.wysiwyg),
+            item('image-delete-file', t('删除图片文件'), undefined, !s.wysiwyg),
+            item('image-reload', t('重新加载所有图片'), undefined, !s.wysiwyg),
+            sep,
+            item('image-resize', t('调整图片大小…'), undefined, !editable),
+            item('image-to-html', t('转换为 HTML 图片'), undefined, !editable),
+            item('image-from-html', t('转换为 Markdown 图片'), undefined, !editable),
           ],
         },
         sep,
@@ -440,8 +485,8 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
         item('toggle-source', t('源代码模式'), 'Ctrl+/', false, s.sourceMode),
         item('toggle-split', t('分栏预览模式'), 'Ctrl+Shift+M', false, s.splitMode),
         sep,
-        item('focus-mode', t('专注模式'), 'F8', false, s.focusMode),
-        item('typewriter-mode', t('打字机模式'), 'F9', false, s.typewriterMode),
+        item('focus-mode', t('专注模式'), editorAccel('focus-mode'), false, s.focusMode),
+        item('typewriter-mode', t('打字机模式'), editorAccel('typewriter-mode'), false, s.typewriterMode),
         sep,
         item('zoom-in', t('放大'), 'Ctrl+Shift+='),
         item('zoom-out', t('缩小'), 'Ctrl+Shift+-'),
@@ -453,7 +498,7 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
         item('toggle-always-on-top', t('保持窗口在最前端'), undefined, false, s.alwaysOnTop),
         item('next-tab', t('应用内窗口切换'), 'Ctrl+Tab'),
         sep,
-        item('devtools', t('开发者工具'), 'Shift+F12'),
+        item('devtools', t('开发者工具'), 'Shift+F12', !s.allowDevTools),
       ]
     case 'theme':
       return [

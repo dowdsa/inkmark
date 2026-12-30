@@ -62,7 +62,7 @@
 | --- | --- | --- |
 | Markdown 解析 | remark（Milkdown 内置） | 不额外引入 markdown-it |
 | 代码块高亮 | CodeMirror 6 的 `@codemirror/language-data` | 在代码块内编辑 + 懒加载 143 种语言；早期计划里的 prism.js 预览面板实测会让代码块失去编辑态，已弃用 |
-| Markdown 渲染次要工具 | html2canvas | 只用于「导出图片」，动态 import 不进主包 |
+| Markdown 渲染次要工具 | html2canvas-pro | 只用于「导出图片」，动态 import 不进主包；兼容 color-mix()/color() 计算值（旧 html2canvas 1.4 会抛错） |
 | 构建 | Vite 8 | Tauri 官方推荐模板 |
 | 图标 | 手写内联 SVG | 不引图标库（Typora 那边是它的图标字体；要不要引入待评估，见 parity 文档第 7 节） |
 | 状态 | React 内置（useState/useRef/useContext） | 不引 Redux/Zustand |
@@ -111,9 +111,7 @@ read_dir_tree(root) -> FileNode[]        // 二期文件树
   `partialRender(blocks, startKey, endKey)` 只重渲受影响的块，解决的是**更新路径**；
   但瓶颈是**浏览器对整篇大 DOM 的重排**，那和更新路径无关 —— Muya 也是同一套 DOM 布局，
   换引擎解决不了。ProseMirror 侧能做的增量优化我们已经做完（去抖序列化 + 两个装饰插件改增量映射）。
-- **试过并否掉**：给顶层块加 `content-visibility: auto` + `contain-intrinsic-size`（浏览器原生跳过
-  屏外块的布局/绘制）—— 实测只降 7%（200.8 → 186.8ms），却要付出滚动条长度失真、屏外内容
-  find-in-page/几何查询变形的代价，不值，已回滚。
+- **2026-12-29 更新**：`content-visibility: auto` 现仅用于 >120k 字符的大文档顶层块（小文档不启用以避免滚动条/查找副作用），实测收益仍有限；新增真正的**重块懒渲染**（`src/editor/lazyRender.ts`，共享 IntersectionObserver）：大文档（>50k 字符）的块级公式与 mermaid/flow/sequence 图表仅在靠近视口时挂载 KaTeX/SVG DOM（占位 `inkmark-lazy-block`），Milkdown 代码块本身也会按视口懒初始化/卸载 CodeMirror；图片 `loading=lazy`。普通顶层段落/标题仍由 ProseMirror 完整持有 DOM（社区无成熟虚拟化方案）。
 - 当前成绩：750KB ~200ms/键，优于 Typora 同机记录的 1MB 650ms（约 3 倍）。再要快得上块级虚拟化
   （社区没有成熟的 ProseMirror 方案），属重写级改动，不做。
 

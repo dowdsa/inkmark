@@ -1019,6 +1019,18 @@ button {
   padding: 32px max(32px, calc((100% - 900px) / 2)) 64px;
 }
 
+/* 打字机模式（F9）：给滚动容器上下各留约半屏空白，首行/末行也能滚到卡片中心。
+   没有这段留白时，打字机模式在文档开头/结尾（日常输入的常见位置）以及短文档上完全居中不了。
+   分栏模式下只作用于左侧源码编辑器（右侧预览不挂打字机插件，不加留白）。 */
+.ty-on-typewriter-mode:not(.mode-split):not(.typora-sourceview-on) .write-scroll {
+  padding-top: max(32px, calc(50vh - 74px));
+  padding-bottom: max(64px, calc(50vh - 94px));
+}
+.ty-on-typewriter-mode .source-scroll .cm-editor {
+  padding-top: max(24px, calc(50vh - 92px));
+  padding-bottom: max(100px, calc(50vh - 92px));
+}
+
 @media (max-width: 1100px) {
   :root {
     --canvas-right-gap: 7px;
@@ -1637,6 +1649,12 @@ button {
 
 /* 代码块拿到焦点时：CodeMirror 6 里非当前行压暗（原版是 .CodeMirror-activeline，我们是 .cm-activeLine） */
 .on-focus-mode .milkdown-code-block.md-focus .cm-line:not(.cm-activeLine) {
+  color: var(--blur-text-color);
+}
+
+/* 专注模式（源码/分栏左侧的 CodeMirror）：光标所在行挂 .inkmark-focus-line，其余行连同语法高亮一起压暗 */
+.on-focus-mode .source-editor .cm-line:not(.inkmark-focus-line),
+.on-focus-mode .source-editor .cm-line:not(.inkmark-focus-line) * {
   color: var(--blur-text-color);
 }
 
@@ -2569,6 +2587,12 @@ button {
 .pref-input-text.is-mono {
   font-family: var(--font-mono, monospace);
   font-size: 12px;
+}
+
+.pref-input-multiline {
+  min-height: 66px;
+  resize: vertical;
+  line-height: 1.5;
 }
 
 .pref-input-num {

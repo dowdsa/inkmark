@@ -422,6 +422,20 @@ hr {
   margin: 1.5rem 0;
 }
 
+/* 块级懒渲染占位：图表/块级公式未进入视口时的最小高度，避免滚动跳动 */
+.mermaid-diagram.inkmark-lazy-block {
+  min-height: 48px;
+}
+.math-block.inkmark-lazy-block {
+  opacity: 0.75;
+}
+
+/* 大文档（>120k 字符）按顶层块跳过屏外布局/绘制；ProseMirror DOM 仍完整保留，可编辑与查找不受影响 */
+.ProseMirror.inkmark-large-doc > * {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 48px;
+}
+
 /* ── 图片 ── */
 img {
   max-width: 100%;
