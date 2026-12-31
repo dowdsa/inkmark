@@ -640,8 +640,18 @@ export interface SearchResult {
   truncated: boolean
 }
 
-export function searchInFolder(root: string, query: string): Promise<SearchResult> {
-  return invoke<SearchResult>('search_in_folder', { root, query })
+export interface FolderSearchOptions {
+  caseSensitive: boolean
+  wholeWord: boolean
+  regex: boolean
+}
+
+export function searchInFolder(
+  root: string,
+  query: string,
+  options?: FolderSearchOptions,
+): Promise<SearchResult> {
+  return invoke<SearchResult>('search_in_folder', { root, query, options: options ?? null })
 }
 
 /** 粘贴图片落盘到 doc目录/assets/，返回相对路径 */

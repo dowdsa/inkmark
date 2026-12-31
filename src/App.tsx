@@ -21,6 +21,7 @@ import { initZoom, zoomIn, zoomOut, zoomReset } from './zoom'
 import { allThemes, refreshUserThemes, type Theme } from './theme'
 import { Sidebar } from './Sidebar'
 import type { SidebarTab } from './Sidebar'
+import { DevToolsPanel } from './DevToolsPanel'
 import { Statusbar } from './Statusbar'
 import {
   applyLineEnding,
@@ -99,7 +100,7 @@ import {
   writeFile,
   writeSnapshot,
 } from './ipc'
-import type { FileNode, SearchHit, Snapshot, SnapshotTab, UpdateInfo, UpdateProgress } from './ipc'
+import type { FileNode, FolderSearchOptions, SearchHit, Snapshot, SnapshotTab, UpdateInfo, UpdateProgress } from './ipc'
 import { applyTheme, applyThemeTransient, currentThemeId, themeCss } from './theme'
 import type { ThemeId } from './theme'
 
@@ -405,11 +406,8 @@ export default function App() {
   const lastExportRef = useRef<LastExportRecord | null>(lastExport)
   lastExportRef.current = lastExport
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('files')
-  // 供只注册一次的全局 keydown 读最新侧栏状态（快捷键不受闭包旧值影响）
-  const sidebarTabRef = useRef<SidebarTab>(sidebarTab)
-  sidebarTabRef.current = sidebarTab
-  const sidebarVisibleRef = useRef(sidebarVisible)
-  sidebarVisibleRef.current = sidebarVisible
+  // 右侧开发者工具面板（独立于左侧边栏；视图 → 开发者工具 / Shift+F12 开关）
+  const [devToolsOpen, setDevToolsOpen] = useState(false)
   // 菜单栏里弹出的面板；null = 没开
   const [dialog, setDialog] = useState<
     | null
@@ -512,6 +510,15 @@ export default function App() {
   const [themes, setThemes] = useState<Theme[]>(() => allThemes())
   const [folderHits, setFolderHits] = useState<SearchHit[]>([]) // 侧栏全局搜索
   const [folderQuery, setFolderQuery] = useState('')
+  const folderQueryRef = useRef('')
+  folderQueryRef.current = folderQuery
+  const [folderSearchOpts, setFolderSearchOpts] = useState<FolderSearchOptions>({
+    caseSensitive: false,
+    wholeWord: false,
+    regex: false,
+  })
+  const folderSearchOptsRef = useRef(folderSearchOpts)
+  folderSearchOptsRef.current = folderSearchOpts
   const [searchTruncated, setSearchTruncated] = useState(false)
   // 文件树：当前文件夹 + 已加载的层（懒加载）+ 展开集合
   const [folder, setFolder] = useState<string | null>(null)
@@ -793,8 +800,12 @@ export default function App() {
     if (!wysiwygRef.current) return
     pendingHitRef.current = null
     wysiwygRef.current.setSearch(searchOptsRef.current)
-    // occurrence === null：该命中只存在于 Markdown 源语法里（链接 URL/HTML 等），WYSIWYG 没有对应文本节点，不强行选错匹配
-    if (hit.occurrence === null) return
+    // occurrence === null：该命中只存在于 Markdown 源语法里（链接 URL/HTML 等），WYSIWYG 没有对应文本节点，
+    // 不再静默丢弃：按 Markdown 源行定位到对应段落/节点（光标落到该行）
+    if (hit.occurrence === null) {
+      wysiwygRef.current.jumpToLine(hit.line)
+      return
+    }
     // occurrence 0 也必须走 findNth(0)：findNext 是相对当前选区找下一个，命中不一定是第一条
     wysiwygRef.current.findNth(hit.occurrence ?? 0)
   }, [])
@@ -2257,8 +2268,8 @@ export default function App() {
   }, [])
 
   const uploadLocalImages = useCallback(async () => {
-    if (modeRef.current !== 'wysiwyg') return
-    const images = wysiwygRef.current?.getLocalImages() ?? []
+    const isW = modeRef.current === 'wysiwyg'
+    const images = isW ? wysiwygRef.current?.getLocalImages() ?? [] : sourceRef.current?.getLocalImages() ?? []
     if (!images.length) {
       showError(tr('文档中没有本地图片'))
       return
@@ -2274,14 +2285,23 @@ export default function App() {
         showError(e)
       }
     }
-    if (Object.keys(map).length) wysiwygRef.current?.replaceImageSrcs(map)
+    if (Object.keys(map).length) {
+      if (isW) wysiwygRef.current?.replaceImageSrcs(map)
+      else sourceRef.current?.replaceImageSrcs(map)
+    }
   }, [resolveLocalImageAbs, showError, tr, uploadToImageHost])
 
   /** 把文档里的本地图片复制/移动到指定目录并更新 Markdown 引用 */
   const transferImages = useCallback(
     async (scope: 'selected' | 'all', move: boolean) => {
-      if (modeRef.current !== 'wysiwyg') return
-      const selectedSrc = scope === 'selected' ? wysiwygRef.current?.getSelectedImageSrc() : null
+      const isW = modeRef.current === 'wysiwyg'
+      const getSelectedSrc = () => (isW ? wysiwygRef.current?.getSelectedImageSrc() : sourceRef.current?.getSelectedImageSrc()) ?? null
+      const getLocal = () => (isW ? wysiwygRef.current?.getLocalImages() : sourceRef.current?.getLocalImages()) ?? []
+      const replaceSrcs = (map: Record<string, string>) => {
+        if (isW) wysiwygRef.current?.replaceImageSrcs(map)
+        else sourceRef.current?.replaceImageSrcs(map)
+      }
+      const selectedSrc = scope === 'selected' ? getSelectedSrc() : null
       if (scope === 'selected' && !selectedSrc) {
         showError(new Error(tr('请先选中一张图片')))
         return
@@ -2295,7 +2315,7 @@ export default function App() {
         const ok = await ask(msg)
         if (!ok) return
       }
-      const images = (wysiwygRef.current?.getLocalImages() ?? []).filter(
+      const images = getLocal().filter(
         (img) => scope === 'all' || img.src === selectedSrc,
       )
       if (!images.length) return
@@ -2315,7 +2335,7 @@ export default function App() {
           showError(e)
         }
       }
-      if (Object.keys(map).length) wysiwygRef.current?.replaceImageSrcs(map)
+      if (Object.keys(map).length) replaceSrcs(map)
     },
     [imageSrcForPath, resolveLocalImageAbs, showError, tr],
   )
@@ -2647,7 +2667,7 @@ export default function App() {
 
   /** 侧栏「查找」tab 的全局搜索（输入去抖 + 序号丢弃过期结果） */
   const runFolderSearch = useCallback(
-    (query: string) => {
+    (query: string, opts: FolderSearchOptions = folderSearchOptsRef.current) => {
       setFolderQuery(query)
       if (searchTimerRef.current) clearTimeout(searchTimerRef.current)
       const seq = ++searchSeqRef.current
@@ -2658,7 +2678,7 @@ export default function App() {
       }
       searchTimerRef.current = setTimeout(() => {
         searchTimerRef.current = null
-        void searchInFolder(folder, query)
+        void searchInFolder(folder, query, opts)
           .then((res) => {
             if (seq !== searchSeqRef.current) return
             setFolderHits(res.hits)
@@ -2670,6 +2690,19 @@ export default function App() {
       }, 250)
     },
     [folder, showError],
+  )
+
+  /** 侧栏文件夹搜索：切换选项（大小写/全字/正则）后立即用当前查询重搜 */
+  const setFolderSearchOption = useCallback(
+    (patch: Partial<FolderSearchOptions>) => {
+      setFolderSearchOpts((prev) => {
+        const next = { ...prev, ...patch }
+        folderSearchOptsRef.current = next
+        runFolderSearch(folderQueryRef.current, next)
+        return next
+      })
+    },
+    [runFolderSearch],
   )
 
   // 换文件夹时取消还没发出的搜索，丢掉旧结果
@@ -2686,7 +2719,14 @@ export default function App() {
   const openFolderHit = useCallback(
     async (hit: SearchHit) => {
       try {
-        const nextOpts = { ...searchOptsRef.current, query: folderQuery }
+        // 把侧栏搜索的选项同步给查找面板，保证打开后的定位条件与搜索时一致
+        const nextOpts = {
+          ...searchOptsRef.current,
+          query: folderQuery,
+          caseSensitive: folderSearchOptsRef.current.caseSensitive,
+          wholeWord: folderSearchOptsRef.current.wholeWord,
+          regex: folderSearchOptsRef.current.regex,
+        }
         searchOptsRef.current = nextOpts
         setSearchOpts(nextOpts)
         setReplaceMode(false)
@@ -3008,18 +3048,13 @@ export default function App() {
     }
   }, [mode, showError])
 
-  /** 视图 → 开发者工具：在左侧边栏打开/收起内嵌 Eruda 面板（不弹独立窗口） */
-  const toggleDevToolsSidebar = useCallback(() => {
+  /** 视图 → 开发者工具：在右侧停靠面板打开/收起内嵌 Eruda（不弹独立窗口，不占用左侧边栏） */
+  const toggleDevTools = useCallback(() => {
     if (!getSettings().security.allowDevTools) {
       showError(new Error(tr('开发者工具已在 偏好设置 → 安全 中禁用')))
       return
     }
-    if (sidebarVisibleRef.current && sidebarTabRef.current === 'devtools') {
-      setSidebarVisible(false)
-    } else {
-      setSidebarVisible(true)
-      setSidebarTab('devtools')
-    }
+    setDevToolsOpen((v) => !v)
   }, [showError, tr])
 
   /** 视图 → 切换全屏（菜单与 F11 共用；以窗口实际全屏态取反，Esc/系统按钮退出全屏后 state 可能滞后） */
@@ -3038,7 +3073,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
-      // 侧栏开发者工具（Eruda 控制台输入框等）里的按键交给它自己，不触发编辑器/全局快捷键
+      // 开发者工具（Eruda 控制台输入框等）里的按键交给它自己，不触发编辑器/全局快捷键
       if (target?.closest('.inkmark-devtools-host')) return
       if (target?.closest('#write, .source-editor')) {
         if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Enter' || isImeComposing(e)) {
@@ -3055,7 +3090,7 @@ export default function App() {
       }
       if (e.shiftKey && e.key === 'F12') {
         e.preventDefault()
-        toggleDevToolsSidebar()
+        toggleDevTools()
         return
       }
       if (e.key === 'F3') {
@@ -3198,12 +3233,12 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
     // dialog/quickOpen/searchOpen 必须在依赖里：闭包拿的是注册时的值，
     // 少了它们 Esc 就关不掉后来才打开的弹窗（探针 ⑤f 抓出来的真 bug）
-  }, [doSave, saveAs, openFlow, openFolderFlow, newTab, closeTab, runEditorCommand, openQuickly, toggleMode, toggleSplit, toggleFullscreenWindow, toggleTypewriterMode, pastePlainText, dialog, quickOpen, searchOpen, findStep, cycleTab, showFilesView, exportWithPrevious, copyAsMarkdown, showError, tr, toggleDevToolsSidebar])
+  }, [doSave, saveAs, openFlow, openFolderFlow, newTab, closeTab, runEditorCommand, openQuickly, toggleMode, toggleSplit, toggleFullscreenWindow, toggleTypewriterMode, pastePlainText, dialog, quickOpen, searchOpen, findStep, cycleTab, showFilesView, exportWithPrevious, copyAsMarkdown, showError, tr, toggleDevTools])
 
-  // 关闭「允许打开开发者工具」时：若侧栏正停在开发者工具 tab，切回文件
+  // 关闭「允许打开开发者工具」时：收起右侧开发者工具面板
   useEffect(() => {
-    if (!settings.security.allowDevTools && sidebarTab === 'devtools') setSidebarTab('files')
-  }, [settings.security.allowDevTools, sidebarTab])
+    if (!settings.security.allowDevTools) setDevToolsOpen(false)
+  }, [settings.security.allowDevTools])
 
   // 关闭窗口前未保存确认：由 Rust 侧拦截系统关窗 + 标题栏关闭按钮走 requestClose()
   // （不用 JS 的 onCloseRequested：各平台 preventDefault 行为不一致）
@@ -3938,18 +3973,60 @@ export default function App() {
         case 'emoji-symbols':
           return setDialog('emoji')
         case 'link-open': {
-          const url = wysiwygRef.current?.getLinkUrl()
+          const url = (modeRef.current === 'wysiwyg' ? wysiwygRef.current?.getLinkUrl() : sourceRef.current?.getLinkUrl()) ?? null
           if (url) void openExternal(url).catch(showError)
           else showError(new Error('请把光标放在链接上'))
           return
         }
         case 'link-copy': {
-          const url = wysiwygRef.current?.getLinkUrl()
+          const url = (modeRef.current === 'wysiwyg' ? wysiwygRef.current?.getLinkUrl() : sourceRef.current?.getLinkUrl()) ?? null
           if (url) return void writeClipboardText(url).catch(showError)
           showError(new Error('请把光标放在链接上'))
           return
         }
         case 'copy-image': {
+          if (modeRef.current !== 'wysiwyg') {
+            // 源码模式：按光标/选区所在图片的 src 找本地文件，复制成 PNG Blob
+            const src = sourceRef.current?.getSelectedImageSrc()
+            const abs = src ? resolveLocalImageAbs(src) : null
+            if (!src || !abs) {
+              showError(new Error('请先选中一张图片'))
+              return
+            }
+            void (async () => {
+              try {
+                const b64 = await readFileBase64(abs)
+                const bin = atob(b64)
+                const bytes = new Uint8Array(bin.length)
+                for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+                let blob: Blob
+                if (/\.png$/i.test(abs)) {
+                  blob = new Blob([bytes], { type: 'image/png' })
+                } else {
+                  const url = URL.createObjectURL(new Blob([bytes]))
+                  try {
+                    const img = new Image()
+                    await new Promise<void>((res, rej) => {
+                      img.onload = () => res()
+                      img.onerror = () => rej(new Error('图片解码失败'))
+                      img.src = url
+                    })
+                    blob = (await drawToPng(img)) ?? new Blob([bytes])
+                  } finally {
+                    URL.revokeObjectURL(url)
+                  }
+                }
+                if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+                  await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+                } else {
+                  showError(new Error('当前环境不支持复制图片'))
+                }
+              } catch (e) {
+                showError(e)
+              }
+            })()
+            return
+          }
           void (async () => {
             const sel = window.getSelection()
             let img: HTMLImageElement | null = null
@@ -4055,7 +4132,7 @@ export default function App() {
         case 'feedback':
           return void openExternal('https://inkmark.lhaox.com/feedback.html').catch(showError)
         case 'devtools':
-          return toggleDevToolsSidebar()
+          return toggleDevTools()
         case 'move-to':
           if (!pathRef.current) return
           void (async () => {
@@ -4262,7 +4339,7 @@ export default function App() {
           return
         }
         case 'image-open-location': {
-          const src = wysiwygRef.current?.getSelectedImageSrc()
+          const src = (modeRef.current === 'wysiwyg' ? wysiwygRef.current?.getSelectedImageSrc() : sourceRef.current?.getSelectedImageSrc()) ?? null
           const abs = src ? resolveLocalImageAbs(src) : null
           if (abs) void revealItemInDir(abs).catch(showError)
           else showError(new Error(tr('请先选中一张本地图片')))
@@ -4270,15 +4347,18 @@ export default function App() {
         }
         case 'image-delete': {
           // 点选图片时是 NodeSelection，先按选中图片 src 删除（走 removeImageNodes），兜底再交编辑器命令
-          const src = wysiwygRef.current?.getSelectedImageSrc()
+          const isW = modeRef.current === 'wysiwyg'
+          const src = (isW ? wysiwygRef.current?.getSelectedImageSrc() : sourceRef.current?.getSelectedImageSrc()) ?? null
           if (src) {
-            wysiwygRef.current?.removeImageNodes(src)
+            if (isW) wysiwygRef.current?.removeImageNodes(src)
+            else sourceRef.current?.removeImageNodes(src)
             return
           }
           return runEditorCommand('image-delete-node')
         }
         case 'image-delete-file': {
-          const src = wysiwygRef.current?.getSelectedImageSrc()
+          const isW = modeRef.current === 'wysiwyg'
+          const src = (isW ? wysiwygRef.current?.getSelectedImageSrc() : sourceRef.current?.getSelectedImageSrc()) ?? null
           const abs = src ? resolveLocalImageAbs(src) : null
           if (!src || !abs) {
             showError(new Error(tr('请先选中一张本地图片')))
@@ -4288,7 +4368,8 @@ export default function App() {
             const ok = await ask(tr('是否删除图片文件「{name}」？', { name: abs }))
             if (!ok) return
             await deletePath(abs)
-            wysiwygRef.current?.removeImageNodes(src)
+            if (isW) wysiwygRef.current?.removeImageNodes(src)
+            else sourceRef.current?.removeImageNodes(src)
           })().catch(showError)
           return
         }
@@ -4392,7 +4473,7 @@ export default function App() {
       deleteTreePath,
       clearRecentFiles,
       exportWithPrevious,
-      toggleDevToolsSidebar,
+      toggleDevTools,
       showError,
       updateSettings,
       newWindow,
@@ -4440,6 +4521,7 @@ export default function App() {
     typewriterActive && 'ty-on-typewriter-mode',
     `active-tab-${sidebarTab}`,
     sidebarVisible ? 'sidebar-open' : '',
+    devToolsOpen && settings.security.allowDevTools && 'devtools-open',
     folder === null && 'ty-no-mount-folder',
     settings.editor.indentFirstLine && 'inkmark-indent-first-line',
     (settings.markdown.strict || !settings.markdown.preserveLineBreaks) && 'inkmark-collapse-soft-break',
@@ -4487,15 +4569,16 @@ export default function App() {
             busy={treeBusy}
             loadedDirs={loadedDirs}
             searchQuery={folderQuery}
+            searchOptions={folderSearchOpts}
+            onSearch={runFolderSearch}
+            onSearchOptions={setFolderSearchOption}
             searchHits={folderHits}
             searchTruncated={searchTruncated}
-            onSearch={runFolderSearch}
             onOpenHit={(h) => void openFolderHit(h)}
             viewMode={settings.files.view}
             onToggleView={toggleFilesView}
             documents={docFiles}
             documentsBusy={docFilesBusy}
-            devToolsAllowed={settings.security.allowDevTools}
           />
         )}
       <div className="typora-content">
@@ -4554,6 +4637,7 @@ export default function App() {
                   spellCheck={spellCheck}
                   typewriter={typewriterActive}
                   focusMode={focusMode}
+                  onImage={handleImage}
                 />
               ) : (
                 <div className="split-view">
@@ -4569,6 +4653,7 @@ export default function App() {
                     spellCheck={spellCheck}
                     typewriter={typewriterActive}
                     focusMode={focusMode}
+                    onImage={handleImage}
                   />
                   <MarkdownEditor
                     key={`split-prev-${editorKey}`}
@@ -4602,6 +4687,25 @@ export default function App() {
           />
         )}
       </div>
+      {devToolsOpen && settings.security.allowDevTools && (
+        <aside id="devtools-dock" className="inkmark-devtools-dock" aria-label={tr('开发者工具')}>
+          <div className="devtools-dock-head">
+            <span className="devtools-dock-title">{tr('开发者工具')}</span>
+            <button
+              type="button"
+              className="devtools-dock-close"
+              title={tr('关闭')}
+              aria-label={tr('关闭')}
+              onClick={() => setDevToolsOpen(false)}
+            >
+              ✕
+            </button>
+          </div>
+          <div className="devtools-dock-body">
+            <DevToolsPanel />
+          </div>
+        </aside>
+      )}
       {dialog && (
         <div className="modal-overlay" role="presentation">
           <div

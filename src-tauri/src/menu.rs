@@ -1337,8 +1337,9 @@ pub struct MenuSync {
     /// 当前是否打开着文件夹（固定当前目录的可用条件）
     #[serde(default)]
     pub has_folder: bool,
-    /// 当前是否所见即所得模式（源码/分栏下禁用仅 WYSIWYG 命令）
+    /// 当前是否所见即所得模式（保留字段：旧版前端仍会发，菜单不再按它禁用源码模式命令）
     #[serde(default = "default_true")]
+    #[allow(dead_code)]
     pub wysiwyg: bool,
     /// 固定的文件/目录（原生菜单最近子菜单前置 📌 项）
     #[serde(default)]
@@ -1398,9 +1399,10 @@ fn apply_sync(app: &AppHandle, state: &mut MenuState, sync: &MenuSync) -> Result
     for it in &state.edit_only_items {
         it.set_enabled(sync.can_edit).map_err(e)?;
     }
-    // 源码/分栏模式下禁用仅 WYSIWYG 可执行的命令（表格/代码工具/数学复制刷新/立即检查/图像操作/拷贝图片/链接操作）
+    // 表格/代码工具/数学复制刷新/立即检查/图像操作/拷贝图片/链接操作在源码模式下也已实现，
+    // 仅按 can_edit 控制（wysiwyg 字段保留兼容旧前端，不再用于禁用）
     for it in &state.wysiwyg_items {
-        it.set_enabled(sync.can_edit && sync.wysiwyg).map_err(e)?;
+        it.set_enabled(sync.can_edit).map_err(e)?;
     }
     for (tid, it) in &state.toggles {
         let checked = match tid.as_str() {

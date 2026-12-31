@@ -588,6 +588,13 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
         srcFocus.root && srcFocus.count === 1 && srcFocus.dimmed === srcFocus.blurHex,
         JSON.stringify(srcFocus),
       )
+      // 源码模式补齐：选中文字用 Markdown 符号包裹（autoPairMarkdown 默认开启）
+      await mp.click('.source-scroll .cm-content')
+      await mp.keyboard.press('Control+a')
+      await mp.keyboard.type('*')
+      await mp.waitForTimeout(300)
+      const srcPair = await mp.evaluate(() => document.querySelector('.source-editor .cm-content')?.textContent ?? '')
+      c.ok('源码模式 autoPairMarkdown：选中文字后输入 * 包裹成 *…*', srcPair.startsWith('*') && srcPair.endsWith('*'), srcPair.slice(0, 60))
       c.ok('打字机/专注（源码）无 pageerror', modeApp.realErrors().length === 0, modeApp.realErrors().join(' | ').slice(0, 200))
     } finally {
       await modeApp.close()
@@ -605,8 +612,138 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
     await page.click('#search-panel-replaceall-btn')
     await page.waitForTimeout(600)
     c.ok('「全部替换」生效', await page.evaluate(() => document.querySelector('#write')?.textContent?.includes('ZZ') ?? false))
+    // 正则替换捕获组：WYSIWYG 与源码模式都展开 $1 / $2（与 CodeMirror 语义一致）
+    await page.fill('#search-panel-input', '(中文)(ZZ)')
+    await page.click('#searchpanel-regexp-option-btn')
+    await page.fill('#search-panel-replace-input', '$2-$1')
+    await page.waitForTimeout(500)
+    const regexWysiwyg = await page.evaluate(() => {
+      const before = document.querySelector('#searchpanel-match-count')?.textContent ?? ''
+      document.querySelector('#search-panel-replaceall-btn')?.click()
+      return before
+    })
+    await page.waitForTimeout(600)
+    c.ok(
+      '所见即所得：正则「全部替换」支持 $1/$2 捕获组',
+      (await page.evaluate(() => document.querySelector('#write')?.textContent?.includes('ZZ-中文') ?? false)) &&
+        /^\d+\/\d+$/.test(regexWysiwyg),
+      regexWysiwyg,
+    )
+    // 切到源码模式，同样输入正则捕获替换，验证两种模式行为一致
+    await app.menu('toggle-source')
+    await page.waitForSelector('.source-editor .cm-editor', { timeout: 5000 }).catch(() => {})
+    await page.fill('#search-panel-input', '(ZZ)-(中文)')
+    await page.fill('#search-panel-replace-input', '$2+$1')
+    await page.waitForTimeout(500)
+    const regexSource = await page.evaluate(() => {
+      const before = document.querySelector('#searchpanel-match-count')?.textContent ?? ''
+      document.querySelector('#search-panel-replaceall-btn')?.click()
+      return before
+    })
+    await page.waitForTimeout(600)
+    c.ok(
+      '源码模式：正则「全部替换」支持 $1/$2 捕获组（与所见即所得一致）',
+      (await page.evaluate(() => document.querySelector('.source-editor .cm-content')?.textContent?.includes('中文+ZZ') ?? false)) &&
+        /^\d+\/\d+$/.test(regexSource),
+      regexSource,
+    )
+    await app.menu('toggle-source')
     await page.keyboard.press('Escape')
     await page.waitForTimeout(200)
+
+    // 侧栏文件夹搜索选项：区分大小写 / 全字 / 正则 按钮把选项传给 search_in_folder，并显示当前态
+    const sopt = await openApp({ chromium })
+    try {
+      const sp = sopt.page
+      await sopt.menu('open-folder')
+      await sp.waitForTimeout(700)
+      const beforeQuery = await sp.evaluate(() => ({
+        caseBtn: !!document.querySelector('#folder-search-case-btn'),
+        hasTopbarToggle: (() => {
+          const input = document.querySelector('#file-library-search-input')?.getBoundingClientRect()
+          const btn = document.querySelector('#file-view-toggle')?.getBoundingClientRect()
+          const bar = document.querySelector('.file-library-topbar')?.getBoundingClientRect()
+          return !!input && !!btn && !!bar && btn.left >= input.right && btn.width >= 28 && btn.width <= 36
+        })(),
+      }))
+      await sp.fill('#file-library-search-input', 'Demo')
+      await sp.waitForTimeout(700)
+      const initialCall = await sp.evaluate(() => ({
+        args: window.__searchArgs,
+        caseBtn: !!document.querySelector('#folder-search-case-btn'),
+        wholeBtn: !!document.querySelector('#folder-search-whole-word-btn'),
+        regexBtn: !!document.querySelector('#folder-search-regex-btn'),
+      }))
+      await sp.click('#folder-search-case-btn')
+      await sp.waitForTimeout(400)
+      await sp.click('#folder-search-whole-word-btn')
+      await sp.waitForTimeout(400)
+      await sp.click('#folder-search-regex-btn')
+      await sp.waitForTimeout(400)
+      const afterCalls = await sp.evaluate(() => ({
+        args: window.__searchArgs,
+        pressed: {
+          case: document.querySelector('#folder-search-case-btn')?.getAttribute('aria-pressed'),
+          whole: document.querySelector('#folder-search-whole-word-btn')?.getAttribute('aria-pressed'),
+          regex: document.querySelector('#folder-search-regex-btn')?.getAttribute('aria-pressed'),
+        },
+      }))
+      c.ok(
+        '文件夹搜索选项：大小写/全字/正则三个开关把选项传给 search_in_folder 并显示选中态',
+        !beforeQuery.caseBtn && beforeQuery.hasTopbarToggle &&
+          initialCall.caseBtn && initialCall.wholeBtn && initialCall.regexBtn &&
+          initialCall.args && initialCall.args.options &&
+          initialCall.args.options.caseSensitive === false &&
+          afterCalls.pressed.case === 'true' &&
+          afterCalls.pressed.whole === 'true' &&
+          afterCalls.pressed.regex === 'true' &&
+          afterCalls.args && afterCalls.args.options &&
+          afterCalls.args.options.caseSensitive === true &&
+          afterCalls.args.options.wholeWord === true &&
+          afterCalls.args.options.regex === true,
+        JSON.stringify({ initialCall, afterCalls }),
+      )
+    } finally {
+      await sopt.close()
+    }
+
+    // 侧栏全局搜索：命中只在源码语法里（occurrence === null，如链接 URL）时，打开文件后 WYSIWYG 也要定位到该行
+    const fsearch = await openApp({
+      chromium,
+      files: { '/tmp/folder/demo.md': '# Demo\n\n[一个链接](https://typora.io)\n' },
+      searchHits: [{ path: '/tmp/folder/demo.md', line: 3, text: '[一个链接](https://typora.io)', occurrence: null }],
+    })
+    try {
+      const fsp = fsearch.page
+      await fsearch.menu('open-folder')
+      await fsp.waitForTimeout(700)
+      await fsp.fill('#file-library-search-input', 'typora.io')
+      await fsp.waitForTimeout(800)
+      const hitRow = await fsearch.count('#file-library-search-result .ty-search-item')
+      if (hitRow > 0) {
+        await fsp.click('#file-library-search-result .ty-search-item')
+        await fsp.waitForTimeout(1000)
+      }
+      const located = await fsp.evaluate(() => {
+        const sel = window.getSelection()
+        const focus = document.querySelector('#write .ProseMirror')?.contains(sel?.focusNode ?? null)
+        const anchorBlock = sel?.anchorNode?.nodeType === 3 ? sel.anchorNode.parentElement : sel?.anchorNode
+        return {
+          hitRow: document.querySelectorAll('#file-library-search-result .ty-search-item').length,
+          active: document.activeElement?.closest('#write') !== null || document.activeElement?.className === 'ProseMirror',
+          inEditor: focus === true,
+          text: anchorBlock?.textContent ?? '',
+          err: document.querySelector('.errorbar')?.textContent ?? '',
+        }
+      })
+      c.ok(
+        '侧栏全局搜索：只在源码语法里命中的行（occurrence: null）在 WYSIWYG 中按行定位到对应段落',
+        hitRow > 0 && located.inEditor && located.text.includes('一个链接') && !located.err,
+        JSON.stringify(located).slice(0, 200),
+      )
+    } finally {
+      await fsearch.close()
+    }
 
     // 顶部搜索图标：点一下打开（按钮高亮）、再点一下关闭；搜索条嵌在正文卡片顶部（卡片 Header 条），不悬浮盖正文
     await page.click('#tb-search')
@@ -1664,13 +1801,12 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
           afterResize.sidebarW === afterResize.stored && afterResize.contentL === afterResize.sidebarW,
         JSON.stringify({ duringResize, afterResize }),
       )
-      c.ok('侧栏 文件/大纲/开发者 tab 随侧栏宽度自适应（等分）', await up.evaluate(() => {
+      c.ok('侧栏 文件/大纲 tab 随侧栏宽度自适应（等分）', await up.evaluate(() => {
         const sbEl = document.querySelector('#typora-sidebar')
         const tabs = [...document.querySelectorAll('.info-panel-tab')]
         const fEl = document.querySelector('#info-panel-tab-file')
         const oEl = document.querySelector('#info-panel-tab-outline')
-        const dEl = document.querySelector('#info-panel-tab-devtools')
-        if (!sbEl || !fEl || !oEl || !dEl || tabs.length !== 3) return false
+        if (!sbEl || !fEl || !oEl || tabs.length !== 2 || document.querySelector('#info-panel-tab-devtools')) return false
         const sb = sbEl.getBoundingClientRect()
         const rects = tabs.map((t) => t.getBoundingClientRect())
         const expect = (sb.width - 20 - 4 * (tabs.length - 1)) / tabs.length
@@ -2818,17 +2954,43 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       c.ok('视图菜单：应用内窗口切换（Ctrl+Tab）切到下一个标签', Boolean(activeBefore && activeAfter && activeBefore !== activeAfter), JSON.stringify({ activeBefore, activeAfter }))
       await fp.evaluate(() => (window.__calls.length = 0))
       await featApp.menu('devtools')
-      await fp.waitForSelector('#devtools-panel #eruda .eruda-container', { timeout: 5000 }).catch(() => {})
-      await fp.waitForTimeout(200)
+      await fp.waitForSelector('#devtools-dock #devtools-panel #eruda .eruda-container', { timeout: 5000 }).catch(() => {})
+      await fp.waitForTimeout(300)
       c.ok(
-        '视图菜单：开发者工具作为左侧边栏打开（内嵌 Eruda，无弹窗 IPC）',
+        '视图菜单：开发者工具作为右侧停靠面板打开（内嵌 Eruda，不占左侧边栏，无弹窗 IPC）',
+        await fp.evaluate(() => {
+          const app = document.querySelector('.app')
+          const dock = document.querySelector('#devtools-dock')
+          const content = document.querySelector('.typora-content')
+          if (!app || !dock || !content) return false
+          const dr = dock.getBoundingClientRect()
+          const cr = content.getBoundingClientRect()
+          return app.className.includes('devtools-open') &&
+            !app.className.includes('active-tab-devtools') &&
+            !document.querySelector('#info-panel-tab-devtools') &&
+            !document.querySelector('#typora-sidebar #devtools-panel') &&
+            !!document.querySelector('#devtools-dock #devtools-panel #eruda .eruda-container') &&
+            !!document.querySelector('#devtools-panel .eruda-tab') &&
+            dr.left > window.innerWidth / 2 &&
+            dr.right <= window.innerWidth &&
+            cr.right <= dr.left + 1 &&
+            !window.__calls.some((c) => c[0] === 'open_devtools')
+        }),
+      )
+      // 再按一次收起右侧面板（左侧边栏状态不受影响）
+      await featApp.menu('devtools')
+      await fp.waitForTimeout(300)
+      c.ok(
+        '视图菜单：再次选择开发者工具收起右侧面板',
         await fp.evaluate(() =>
-          document.querySelector('.app')?.className.includes('active-tab-devtools') &&
-          !!document.querySelector('#typora-sidebar #devtools-panel #eruda .eruda-container') &&
-          !!document.querySelector('#devtools-panel .eruda-tab') &&
-          !window.__calls.some((c) => c[0] === 'open_devtools')
+          !document.querySelector('#devtools-dock') &&
+          !document.querySelector('.app')?.className.includes('devtools-open')
         ),
       )
+      // 重新打开，验证关闭安全开关时面板会立即收起
+      await featApp.menu('devtools')
+      await fp.waitForSelector('#devtools-dock #eruda .eruda-container', { timeout: 5000 }).catch(() => {})
+      await fp.waitForTimeout(150)
       // 安全设置：关闭「允许打开开发者工具」后，菜单与 Shift+F12 都被拦截（原生菜单禁用后快捷键会落到页面 keydown）
       await featApp.menu('preferences')
       await fp.waitForTimeout(250)
@@ -2842,10 +3004,12 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       await fp.keyboard.press('Shift+F12')
       await fp.waitForTimeout(250)
       c.ok(
-        '关闭允许开发者工具后：侧栏隐藏开发者 tab，Shift+F12 不打开并显示错误条',
+        '关闭允许开发者工具后：右侧面板关闭，Shift+F12 不打开并显示错误条',
         await fp.evaluate(() =>
           !document.querySelector('#info-panel-tab-devtools') &&
+          !document.querySelector('#devtools-dock') &&
           !document.querySelector('#devtools-panel') &&
+          !document.querySelector('.app')?.className.includes('devtools-open') &&
           !window.__calls.some((c) => c[0] === 'open_devtools') &&
           !!document.querySelector('.errorbar')
         ),

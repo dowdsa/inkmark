@@ -83,7 +83,8 @@ import {
   syntaxHintsPlugin,
 } from './assistPlugins.ts'
 import { inkmarkHighlightStyle } from './highlightStyle.ts'
-import { findMatchesInText, type SearchOpts } from '../search.ts'
+import { expandReplacement, findMatchesInText, type SearchOpts, type TextMatch } from '../search.ts'
+import { findGrammarHints } from '../grammar.ts'
 
 function setHeadingAtSelection(view: EditorView, level: number): void {
   const { state } = view
@@ -150,6 +151,42 @@ function parseMarkdownSource(instance: Editor, src: string): PMNode {
   const parser = instance.ctx.get(parserCtx) as (s: string) => PMNode
   const text = getSettings().markdown.unicodePunctuation ? preprocessUnicodePunctuation(src) : src
   return parser(preprocessImageSizeSyntax(text))
+}
+
+/** 把 Markdown 文本偏移映射成 ProseMirror 文档位置：在偏移处插哨兵再解析，哨兵在解析结果里的位置即目标。
+    解析失败或哨兵被语法吞掉时返回 null（调用方回退近似定位）。 */
+function markdownOffsetToDocPos(instance: Editor, markdown: string, offset: number): number | null {
+  const clamped = Math.max(0, Math.min(offset, markdown.length))
+  const marker = `\u2063INKMARK_CARET_${Date.now()}_${Math.floor(Math.random() * 1e6)}\u2063`
+  const marked = markdown.slice(0, clamped) + marker + markdown.slice(clamped)
+  try {
+    const parsed = parseMarkdownSource(instance, marked)
+    let pos: number | null = null
+    parsed.descendants((node, p) => {
+      if (pos !== null) return false
+      if (!node.isText) return true
+      const i = node.text?.indexOf(marker) ?? -1
+      if (i >= 0) pos = p + i
+      return true
+    })
+    return pos
+  } catch {
+    return null
+  }
+}
+
+/** Markdown 第 line 行（1 基）的行首字符偏移 */
+function markdownLineStart(markdown: string, line: number): number {
+  const target = Math.max(1, Math.floor(line))
+  let cur = 1
+  let idx = 0
+  while (cur < target) {
+    const nl = markdown.indexOf('\n', idx)
+    if (nl < 0) return markdown.length
+    idx = nl + 1
+    cur += 1
+  }
+  return idx
 }
 
 /** 图片节点 → 等价的 HTML <img> 标签字符串 */
@@ -561,6 +598,19 @@ import { autoPairAction } from './autoPair.ts'
 export interface Match {
   from: number
   to: number
+  /** 正则模式下的原始匹配文本与捕获组（供替换串 `$&`/`$1` 展开） */
+  raw?: string
+  groups?: (string | undefined)[]
+}
+
+/** 把纯文本匹配转成文档位置匹配（保留正则捕获组信息） */
+function toDocMatch(m: TextMatch, map: number[], regexp: boolean): Match {
+  const match: Match = { from: map[m.start], to: map[m.end - 1] + 1 }
+  if (regexp) {
+    match.raw = m.raw
+    match.groups = m.groups
+  }
+  return match
 }
 
 interface SearchState {
@@ -626,7 +676,7 @@ function findInDoc(doc: PMNode, opts: SearchOpts): Match[] {
     if (!node.isTextblock) return true
     const { text, map } = blockText(node, pos)
     for (const m of findMatchesInText(text, opts)) {
-      out.push({ from: map[m.start], to: map[m.end - 1] + 1 })
+      out.push(toDocMatch(m, map, opts.regex))
     }
     return false
   })
@@ -702,14 +752,19 @@ function updateSearchOnDocChange(
     const b = tr.mapping.mapResult(m.to, -1)
     if (a.deleted || b.deleted || a.pos >= b.pos) continue
     if (affected.some(([f, t]) => a.pos < t && b.pos > f)) continue
-    kept.push({ from: a.pos, to: b.pos })
+    const keptMatch: Match = { from: a.pos, to: b.pos }
+    if (opts.regex) {
+      keptMatch.raw = m.raw
+      keptMatch.groups = m.groups
+    }
+    kept.push(keptMatch)
   }
   for (const [f, t] of affected) {
     newDoc.nodesBetween(f, t, (node, pos) => {
       if (!node.isTextblock) return true
       const { text, map } = blockText(node, pos)
       for (const m of findMatchesInText(text, opts)) {
-        kept.push({ from: map[m.start], to: map[m.end - 1] + 1 })
+        kept.push(toDocMatch(m, map, opts.regex))
       }
       return false
     })
@@ -1257,7 +1312,7 @@ const renderSmartPunctuationPlugin = incrementalDecoPlugin(
   },
 )
 
-/** 「检查拼写和语法」：简单的重复词检查（低级语法提示），不修改文档 */
+/** 「检查拼写和语法」：轻量语法提示（重复词/标点）装饰，不修改文档 */
 const grammarCheckPlugin = incrementalDecoPlugin(
   'inkmarkGrammarCheck',
   () => {
@@ -1268,9 +1323,14 @@ const grammarCheckPlugin = incrementalDecoPlugin(
     const visitText = (node: PMNode, pos: number) => {
       if (!node.isText || !node.text) return
       if (node.marks.some((m) => m.type.name === 'inlineCode')) return
-      for (const m of node.text.matchAll(/\b([A-Za-z]{2,})\s+\1\b/g)) {
-        const start = pos + (m.index ?? 0)
-        out.push(Decoration.inline(start, start + m[0].length, { class: 'inkmark-grammar-mark' }))
+      for (const m of findGrammarHints(node.text)) {
+        const start = pos + m.start
+        out.push(
+          Decoration.inline(start, pos + m.end, {
+            class: 'inkmark-grammar-mark',
+            title: m.reason,
+          }),
+        )
       }
     }
     if (!ranges) {
@@ -1355,7 +1415,13 @@ function applySpellSettings(dom: HTMLElement): void {
         : 'en-US'
       : es.spellCheckLanguage
   dom.lang = lang
-  dom.setAttribute('autocorrect', es.autoCorrectSpelling ? 'on' : 'off')
+  // Chromium/WebKitGTK 不实现 autocorrect 属性；在支持的 WebView（WebKit/macOS）才写 on/off，其余平台写 data 属性供将来使用
+  dom.setAttribute('data-autocorrect', es.autoCorrectSpelling ? 'on' : 'off')
+  if (typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent)) {
+    dom.setAttribute('autocorrect', es.autoCorrectSpelling ? 'on' : 'off')
+  } else {
+    dom.removeAttribute('autocorrect')
+  }
   dom.setAttribute('data-grammar-check', es.spellCheckGrammar ? 'on' : 'off')
 }
 
@@ -1397,6 +1463,8 @@ export interface MarkdownEditorHandle {
   setSearch: (opts: SearchOpts) => number
   findNext: (backwards: boolean) => void
   findNth: (index: number) => void
+  /** 把光标移到 Markdown 第 line 行（1 基）；用于侧栏全局搜索里只存在于源码语法的命中 */
+  jumpToLine: (line: number) => void
   replaceCurrent: (replacement: string) => void
   replaceAllMatches: (replacement: string) => void
 }
@@ -2319,6 +2387,31 @@ function EditorInner({
         )
         view.focus()
       },
+      jumpToLine(line) {
+        const view = getView()
+        const instance = getInstance()
+        if (!view || !instance) return
+        const doc = view.state.doc
+        void (async () => {
+          try {
+            const md = await serializeDocMarkdown(instance, doc)
+            // 序列化是异步的：期间文档变了就丢弃这次定位
+            if (view.state.doc !== doc) return
+            const offset = markdownLineStart(md, line)
+            const pos = markdownOffsetToDocPos(instance, md, offset)
+            if (pos === null) return
+            const target = Math.min(Math.max(pos, 0), view.state.doc.content.size)
+            const $pos = view.state.doc.resolve(target)
+            const sel = $pos.parent.inlineContent
+              ? TextSelection.create(view.state.doc, target)
+              : TextSelection.near($pos, 1)
+            view.dispatch(view.state.tr.setSelection(sel).scrollIntoView())
+            view.focus()
+          } catch (e) {
+            console.warn('jumpToLine failed', e)
+          }
+        })()
+      },
       replaceCurrent(replacement) {
         const view = getView()
         if (!view) return
@@ -2330,7 +2423,8 @@ function EditorInner({
           matches.find((m) => m.from <= from && m.to >= to)
         if (!hit) return
         const tr = view.state.tr
-        insertMarkdownReplacement(tr, replacement, hit.from, hit.to)
+        const text = expandReplacement(replacement, hit, Boolean(opts.regex))
+        insertMarkdownReplacement(tr, text, hit.from, hit.to)
         view.dispatch(tr)
         applySearch(view, opts)
       },
@@ -2343,7 +2437,8 @@ function EditorInner({
         const tr = view.state.tr
         for (let i = matches.length - 1; i >= 0; i--) {
           const m = matches[i]
-          insertMarkdownReplacement(tr, replacement, m.from, m.to)
+          const text = expandReplacement(replacement, m, Boolean(opts.regex))
+          insertMarkdownReplacement(tr, text, m.from, m.to)
         }
         view.dispatch(tr)
         applySearch(view, opts)

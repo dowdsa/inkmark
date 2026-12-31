@@ -32,7 +32,7 @@ export interface MenuCheckState {
   themeId: string
   themes: Theme[]
   sidebarVisible: boolean
-  sidebarTab: 'files' | 'outline' | 'devtools'
+  sidebarTab: 'files' | 'outline'
   sourceMode: boolean
   splitMode: boolean
   focusMode: boolean
@@ -221,7 +221,7 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
         item('cut', t('剪切'), 'Ctrl+X'),
         item('copy', t('复制'), 'Ctrl+C'),
         item('paste', t('粘贴'), 'Ctrl+V'),
-        item('copy-image', t('拷贝图片'), undefined, !s.wysiwyg),
+        item('copy-image', t('拷贝图片'), undefined, false),
         item('copy-to-word', t('复制到 MS Word')),
         sep,
         {
@@ -255,9 +255,9 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
           kind: 'submenu',
           label: t('数学工具'),
           items: [
-            item('math-refresh', t('刷新所有数学公式'), undefined, !s.wysiwyg),
-            item('math-copy-tex', t('复制公式 TeX'), undefined, !s.wysiwyg),
-            item('math-copy-mathml', t('复制为 MathML'), undefined, !s.wysiwyg),
+            item('math-refresh', t('刷新所有数学公式'), undefined, false),
+            item('math-copy-tex', t('复制公式 TeX'), undefined, false),
+            item('math-copy-mathml', t('复制为 MathML'), undefined, false),
           ],
         },
         {
@@ -308,7 +308,7 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
           kind: 'submenu',
           label: t('拼写检查'),
           items: [
-            item('spellcheck-now', t('立即检查文稿'), undefined, !s.wysiwyg),
+            item('spellcheck-now', t('立即检查文稿'), undefined, false),
             item('spellcheck-toggle', t('键入时检查拼写'), undefined, false, s.spellCheck),
             item('spellcheck-grammar', t('检查拼写和语法'), undefined, false, s.spellCheckGrammar),
             item('spellcheck-autocorrect', t('自动纠正拼写'), undefined, false, s.autoCorrectSpelling),
@@ -338,20 +338,20 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
           items: [
             item('table', t('插入表格'), editorAccel('table'), !editable),
             sep,
-            item('table-row-before', t('上方插入行'), undefined, !s.wysiwyg),
-            item('table-row-after', t('下方插入行'), undefined, !s.wysiwyg),
-            item('table-row-delete', t('删除行'), undefined, !s.wysiwyg),
-            item('table-col-before', t('左侧插入列'), undefined, !s.wysiwyg),
-            item('table-col-after', t('右侧插入列'), undefined, !s.wysiwyg),
-            item('table-col-delete', t('删除列'), undefined, !s.wysiwyg),
+            item('table-row-before', t('上方插入行'), undefined, false),
+            item('table-row-after', t('下方插入行'), undefined, false),
+            item('table-row-delete', t('删除行'), undefined, false),
+            item('table-col-before', t('左侧插入列'), undefined, false),
+            item('table-col-after', t('右侧插入列'), undefined, false),
+            item('table-col-delete', t('删除列'), undefined, false),
             sep,
-            item('table-row-up', t('上移该行'), undefined, !s.wysiwyg),
-            item('table-row-down', t('下移该行'), undefined, !s.wysiwyg),
-            item('table-col-left', t('左移该列'), undefined, !s.wysiwyg),
-            item('table-col-right', t('右移该列'), undefined, !s.wysiwyg),
+            item('table-row-up', t('上移该行'), undefined, false),
+            item('table-row-down', t('下移该行'), undefined, false),
+            item('table-col-left', t('左移该列'), undefined, false),
+            item('table-col-right', t('右移该列'), undefined, false),
             sep,
-            item('table-copy', t('复制表格'), undefined, !s.wysiwyg),
-            item('table-delete', t('删除表格'), undefined, !s.wysiwyg),
+            item('table-copy', t('复制表格'), undefined, false),
+            item('table-delete', t('删除表格'), undefined, false),
           ],
         },
         item('math-block', t('公式块'), undefined, !editable),
@@ -360,9 +360,9 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
           kind: 'submenu',
           label: t('代码工具'),
           items: [
-            item('code-copy', t('复制代码块内容'), undefined, !s.wysiwyg),
-            item('code-auto-indent', t('自动缩进代码'), undefined, !s.wysiwyg),
-            item('code-delete', t('删除代码块'), undefined, !s.wysiwyg),
+            item('code-copy', t('复制代码块内容'), undefined, false),
+            item('code-auto-indent', t('自动缩进代码'), undefined, false),
+            item('code-delete', t('删除代码块'), undefined, false),
           ],
         },
         sep,
@@ -429,8 +429,8 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
           kind: 'submenu',
           label: t('链接操作'),
           items: [
-            item('link-open', t('打开链接'), undefined, !s.wysiwyg),
-            item('link-copy', t('复制链接地址'), undefined, !s.wysiwyg),
+            item('link-open', t('打开链接'), undefined, false),
+            item('link-copy', t('复制链接地址'), undefined, false),
           ],
         },
         {
@@ -438,19 +438,19 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
           label: t('图像'),
           items: [
             item('image', t('插入本地图片…'), editorAccel('image'), !editable),
-            item('image-upload', t('上传本地图片'), undefined, !s.wysiwyg),
+            item('image-upload', t('上传本地图片'), undefined, false),
             item('image-settings', t('全局图像设置…')),
             sep,
-            item('copy-image', t('复制图片'), undefined, !s.wysiwyg),
-            item('image-copy-current', t('复制图片到文件夹'), undefined, !s.wysiwyg),
-            item('image-copy-all', t('复制所有图片到…'), undefined, !s.wysiwyg),
-            item('image-move-current', t('移动图片到…'), undefined, !s.wysiwyg),
-            item('image-move-all', t('移动所有图片到…'), undefined, !s.wysiwyg),
+            item('copy-image', t('复制图片'), undefined, false),
+            item('image-copy-current', t('复制图片到文件夹'), undefined, false),
+            item('image-copy-all', t('复制所有图片到…'), undefined, false),
+            item('image-move-current', t('移动图片到…'), undefined, false),
+            item('image-move-all', t('移动所有图片到…'), undefined, false),
             item('image-set-root', t('设置图片根目录…'), undefined, !editable),
-            item('image-open-location', t('打开图片位置'), undefined, !s.wysiwyg),
-            item('image-delete', t('删除图片'), undefined, !s.wysiwyg),
-            item('image-delete-file', t('删除图片文件'), undefined, !s.wysiwyg),
-            item('image-reload', t('重新加载所有图片'), undefined, !s.wysiwyg),
+            item('image-open-location', t('打开图片位置'), undefined, false),
+            item('image-delete', t('删除图片'), undefined, false),
+            item('image-delete-file', t('删除图片文件'), undefined, false),
+            item('image-reload', t('重新加载所有图片'), undefined, false),
             sep,
             item('image-resize', t('调整图片大小…'), undefined, !editable),
             item('image-to-html', t('转换为 HTML 图片'), undefined, !editable),

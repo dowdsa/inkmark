@@ -42,6 +42,8 @@ trash = "5"
 notify = "6"
 # 检查更新：拉一个 JSON 就走，ureq 是最轻的合规选项（~100KB，同步，零配置）
 ureq = { version = "2", features = ["json"] }
+# 侧栏文件夹搜索的正则/全字选项（regex 已是依赖树里的传递依赖，显式声明用于搜索匹配）
+regex = "1"
 
 # 原生「导出 PDF」：按平台直接调引擎的打印到 PDF，而不是弹系统打印对话框。
 # Typora 在 Electron 里用的就是 webContents.printToPDF（Chromium 打印引擎）。

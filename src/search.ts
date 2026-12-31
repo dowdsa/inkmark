@@ -15,6 +15,10 @@ export interface SearchOpts {
 export interface TextMatch {
   start: number
   end: number
+  /** 正则模式下的原始匹配文本（供替换串 `$&` 展开；非正则模式不带） */
+  raw?: string
+  /** 正则模式下的捕获组（下标 0 对应 `$1`；供替换串 `$1` 展开） */
+  groups?: (string | undefined)[]
 }
 
 export const EMPTY_SEARCH: SearchOpts = Object.freeze({
@@ -133,18 +137,20 @@ export function searchRegex(o: SearchOpts): RegExp | null {
   if (!o.query) return null
   if (o.regex && isUnsafeRegexSource(o.query)) return null
   try {
+    // 标志与 CodeMirror 的 RegExpQuery 对齐（gmu + i）：`\p{...}` 等 Unicode 正则两种模式语义一致。
     // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- 查找框的正则开关就是让用户输入本地正则
-    return new RegExp(o.regex ? o.query : escapeRegExp(o.query), o.caseSensitive ? 'g' : 'gi')
+    return new RegExp(o.regex ? o.query : escapeRegExp(o.query), o.caseSensitive ? 'gmu' : 'gimu')
   } catch {
     // 正则只写了一半（用户正在输入）时会抛，别让它把界面炸了
     return null
   }
 }
 
-const WORD_CHAR_RE = /[A-Za-z0-9_]/
+// 与 CodeMirror 的 charCategorizer 一致：Unicode 字母/数字/下划线都算词字符（中文也按词字符处理）
+const WORD_CHAR_RE = /[\p{Alphabetic}\p{Number}_]/u
 
 function isWordChar(c: string | undefined): boolean {
-  return c !== undefined && WORD_CHAR_RE.test(c)
+  return c !== undefined && c.length > 0 && WORD_CHAR_RE.test(c)
 }
 
 export function findMatchesInText(text: string, o: SearchOpts): TextMatch[] {
@@ -156,9 +162,39 @@ export function findMatchesInText(text: string, o: SearchOpts): TextMatch[] {
     if (m[0].length === 0) {
       re.lastIndex += 1 // 空匹配会让 exec 原地打转
     } else if (!o.wholeWord || (!isWordChar(text[m.index - 1]) && !isWordChar(text[m.index + m[0].length]))) {
-      out.push({ start: m.index, end: m.index + m[0].length })
+      const match: TextMatch = { start: m.index, end: m.index + m[0].length }
+      if (o.regex) {
+        match.raw = m[0]
+        match.groups = m.slice(1)
+      }
+      out.push(match)
     }
     m = re.exec(text)
   }
   return out
+}
+
+/**
+ * 展开替换串：正则模式支持 CodeMirror 同样的 `$$` / `$&` / `$1`…（`$n` 优先取最长有效组号，
+ * 例如只有 2 组时 `$12` 展开为第 1 组 + "2"）；非正则模式原样返回（与 CodeMirror 的 StringQuery 一致）。
+ */
+export function expandReplacement(
+  replacement: string,
+  match: Pick<TextMatch, 'raw' | 'groups'>,
+  regexp: boolean,
+): string {
+  if (!regexp) return replacement
+  const raw = match.raw ?? ''
+  const groups = match.groups ?? []
+  return replacement.replace(/\$([$&]|\d+)/g, (token: string, group: string) => {
+    if (group === '&') return raw
+    if (group === '$') return '$'
+    for (let len = group.length; len > 0; len--) {
+      const n = Number(group.slice(0, len))
+      if (n > 0 && n <= groups.length) {
+        return (groups[n - 1] ?? '') + group.slice(len)
+      }
+    }
+    return token
+  })
 }

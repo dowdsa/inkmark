@@ -24,6 +24,8 @@
   /* 画布留白 / 卡片圆角：无侧栏时左右间隙统一用 --canvas-right-gap（两侧对称）；有侧栏时卡片贴侧栏 */
   --canvas-right-gap: 10px;
   --card-radius: 14px;
+  /* 右侧开发者工具停靠面板宽度：随窗口收窄，不挤垮正文卡片 */
+  --devtools-width: clamp(280px, 32vw, 400px);
   --shadow-pop: var(--popover-shadow, 0 16px 44px -18px rgba(31, 41, 55, 0.24), 0 2px 8px rgba(31, 41, 55, 0.06));
   --shadow-window: var(--window-shadow, 0 28px 80px -30px rgba(31, 41, 55, 0.3), 0 2px 10px rgba(31, 41, 55, 0.08));
   --font-ui: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, 'Segoe UI',
@@ -300,12 +302,17 @@ button {
   z-index: 39;
   user-select: none;
   box-sizing: border-box;
-  transition: left 0.2s;
+  transition: left 0.2s, right 0.2s;
 }
 
 /* 打开的文件的导航栏放在正文卡片上方（右侧内容列）；左侧同高那一条是侧栏的「文件/大纲」tab */
 .sidebar-open .app-tabbar {
   left: var(--sidebar-width, 248px);
+}
+
+/* 右侧开发者工具面板展开时，标签栏让出面板宽度（与正文卡片列对齐） */
+.devtools-open .app-tabbar {
+  right: calc(var(--devtools-width, 380px) + var(--canvas-right-gap, 10px));
 }
 
 .tb-btn {
@@ -974,12 +981,17 @@ button {
   /* 侧栏收起时左右画布缝相同（不再左侧 14 / 右侧 10 不对称） */
   padding: 2px var(--canvas-right-gap) 12px var(--canvas-right-gap);
   background: var(--canvas-bg, #e7ecf4);
-  transition: left 0.2s, top 0.2s, padding-left 0.2s;
+  transition: left 0.2s, right 0.2s, top 0.2s, padding-left 0.2s;
 }
 
 .sidebar-open .typora-content {
   left: var(--sidebar-width, 248px);
   padding-left: 0;
+}
+
+/* 右侧开发者工具面板展开时，正文卡片列让出停靠面板（卡片与面板之间保留画布缝） */
+.devtools-open .typora-content {
+  right: calc(var(--devtools-width, 380px) + var(--canvas-right-gap, 10px));
 }
 
 .typora-content > .errorbar {
@@ -1497,6 +1509,31 @@ button {
   background: var(--item-hover-bg-color, #f0f3f8);
 }
 
+.file-view-toggle.on {
+  color: var(--primary-color, #2f6bc4);
+  background: color-mix(in srgb, var(--primary-color, #2f6bc4) 12%, transparent);
+  border-color: color-mix(in srgb, var(--primary-color, #2f6bc4) 32%, transparent);
+}
+
+.folder-search-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -4px 12px 8px;
+  padding-left: 2px;
+}
+
+#folder-search-case-btn,
+#folder-search-whole-word-btn,
+#folder-search-regex-btn {
+  width: auto;
+  min-width: 28px;
+  height: 24px;
+  padding: 0 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
 .file-view-toggle:active {
   transform: none;
 }
@@ -1667,6 +1704,7 @@ button {
 
 /* ── 打印 / 导出 PDF：把外壳藏掉，只留正文 ── */
 .printing #typora-sidebar,
+.printing #devtools-dock,
 .printing .app-navbar,
 .printing .app-tabbar,
 .printing .ty-footer,
@@ -1718,6 +1756,7 @@ button {
 
 @media print {
   #typora-sidebar,
+  #devtools-dock,
   .app-navbar,
   .app-tabbar,
   .ty-footer,

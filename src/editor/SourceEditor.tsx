@@ -49,6 +49,7 @@ import {
   type CompletionResult,
 } from '@codemirror/autocomplete'
 import { parseHeadings } from '../headings.ts'
+import { findGrammarHints } from '../grammar.ts'
 import type { SearchOpts } from '../search.ts'
 import { getSettings, subscribeSettings } from '../settings'
 import { resolveLang } from '../i18n.ts'
@@ -133,7 +134,13 @@ function applySpellSettings(dom: HTMLElement): void {
         : 'en-US'
       : es.spellCheckLanguage
   dom.lang = lang
-  dom.setAttribute('autocorrect', es.autoCorrectSpelling ? 'on' : 'off')
+  // Chromium/WebKitGTK 不实现 autocorrect 属性；在支持的 WebView（WebKit/macOS）才写 on/off，其余平台写 data 属性供将来使用
+  dom.setAttribute('data-autocorrect', es.autoCorrectSpelling ? 'on' : 'off')
+  if (typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent)) {
+    dom.setAttribute('autocorrect', es.autoCorrectSpelling ? 'on' : 'off')
+  } else {
+    dom.removeAttribute('autocorrect')
+  }
   dom.setAttribute('data-grammar-check', es.spellCheckGrammar ? 'on' : 'off')
 }
 
@@ -171,6 +178,16 @@ export interface SourceEditorHandle {
   getSelectedImageInfo: () => { src: string; alt: string; width: number | null; height: number | null } | null
   /** 设置选中图片宽高（写回 Markdown 尺寸语法） */
   setSelectedImageSize: (width: number | null, height: number | null) => boolean
+  /** 当前光标/选区关联到的图片 src（无则 null） */
+  getSelectedImageSrc: () => string | null
+  /** 文档内所有本地图片引用（src 为 Markdown 原文） */
+  getLocalImages: () => Array<{ src: string; pos: number }>
+  /** 按映射改写图片 src（同 src 全部替换） */
+  replaceImageSrcs: (map: Record<string, string>) => void
+  /** 删除匹配 src 的图片语法 */
+  removeImageNodes: (src: string) => void
+  /** 当前光标/选区所在链接的 URL（Markdown 链接或裸 URL，无则 null） */
+  getLinkUrl: () => string | null
   /** 查找/替换：源码模式直接用 CodeMirror 自带的那套（@codemirror/search） */
   setSearch: (opts: SearchOpts, replacement: string) => number
   findNext: (backwards: boolean) => void
@@ -195,6 +212,8 @@ interface SourceEditorProps {
   typewriter?: boolean
   /** 专注模式：光标所在行加 .inkmark-focus-line，其余行由 CSS 压暗（与所见即所得一致） */
   focusMode?: boolean
+  /** 粘贴/拖入图片时调用：返回可用的相对路径（如 assets/xxx.png），返回 null 表示不处理 */
+  onImage?: (file: File) => Promise<string | null>
   ref?: Ref<SourceEditorHandle>
 }
 
@@ -334,6 +353,104 @@ function blankLineSeparators(before: string, after: string): { pre: string; post
   const pre = before.length === 0 || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n'
   const post = after.length === 0 || after.startsWith('\n\n') ? '' : after.startsWith('\n') ? '\n' : '\n\n'
   return { pre, post }
+}
+
+/** 找光标/选区所在的围栏代码块（``` / ~~~）；没有返回 null。返回起止行号与语言。 */
+function findFenceBlock(doc: EditorState['doc'], pos: number): { startLine: number; endLine: number; bodyStart: number; bodyEnd: number; lang: string } | null {
+  const total = doc.lines
+  const cur = doc.lineAt(pos).number
+  // 向上找开围栏（最多到文档头）
+  let open = 0
+  for (let n = cur; n >= 1; n--) {
+    const m = /^\s{0,3}(`{3,}|~{3,})\s*(\S*)\s*$/.exec(doc.line(n).text)
+    if (m) {
+      // 检查它是否已被前面的围栏配对（简单按向上遇到的第一个围栏当开围栏，兼容常见场景）
+      open = n
+      break
+    }
+  }
+  if (!open) return null
+  const openM = /^\s{0,3}(`{3,}|~{3,})\s*(\S*)\s*$/.exec(doc.line(open).text)!
+  const fenceCh = openM[1][0]
+  const fenceLen = openM[1].length
+  let close = 0
+  for (let n = open + 1; n <= total; n++) {
+    const line = doc.line(n).text
+    const m = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(line)
+    if (m && m[1][0] === fenceCh && m[1].length >= fenceLen) {
+      close = n
+      break
+    }
+  }
+  if (!close || cur < open || cur > close) return null
+  const bodyStart = doc.line(open).to + 1
+  const bodyEnd = doc.line(close).from
+  return { startLine: open, endLine: close, bodyStart, bodyEnd: Math.max(bodyStart, bodyEnd), lang: openM[2] ?? '' }
+}
+
+/** 源码模式表格：解析包含 pos 的 GFM 表格（连续的 `|` 行）。返回行列与每个单元格位置。 */
+interface TableRange {
+  startLine: number
+  endLine: number
+  from: number
+  to: number
+  rows: Array<Array<{ text: string; from: number; to: number }>>
+}
+function parseTableAt(doc: EditorState['doc'], pos: number): TableRange | null {
+  const isTableLine = (t: string) => /^\s*\|.*\|\s*$/.test(t) || /^\s*\|[^|]*\|/.test(t)
+  const line0 = doc.lineAt(pos)
+  if (!isTableLine(line0.text)) return null
+  let startLine = line0.number
+  let endLine = line0.number
+  while (startLine > 1 && isTableLine(doc.line(startLine - 1).text)) startLine--
+  while (endLine < doc.lines && isTableLine(doc.line(endLine + 1).text)) endLine++
+  const lines: string[] = []
+  for (let n = startLine; n <= endLine; n++) lines.push(doc.line(n).text)
+  if (lines.length < 2) return null
+  const splitCells = (line: string) => {
+    const trimmed = line.trim()
+    const inner = trimmed.replace(/^\|/, '').replace(/\|$/, '')
+    const cells = inner.split('|').map((c) => c.trim())
+    return cells
+  }
+  // 第 2 行必须是分隔行
+  if (!/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(lines[1])) return null
+  const rows: Array<Array<{ text: string; from: number; to: number }>> = []
+  for (let n = startLine; n <= endLine; n++) {
+    const line = doc.line(n)
+    if (n === startLine + 1) {
+      rows.push(splitCells(line.text).map((text) => ({ text, from: line.from, to: line.to })))
+      continue
+    }
+    const cells = splitCells(line.text)
+    const row: Array<{ text: string; from: number; to: number }> = []
+    let cursor = line.from
+    for (let ci = 0; ci < cells.length; ci++) {
+      const rawCell = cells[ci]
+      const idx = line.text.indexOf(rawCell, cursor - line.from)
+      const cellFrom = idx >= 0 ? line.from + idx : line.from
+      row.push({ text: rawCell, from: cellFrom, to: cellFrom + rawCell.length })
+      cursor = cellFrom + rawCell.length
+    }
+    rows.push(row)
+  }
+  return {
+    startLine,
+    endLine,
+    from: doc.line(startLine).from,
+    to: doc.line(endLine).to,
+    rows,
+  }
+}
+
+/** 把一行表格拆成单元格（不含首尾空段） */
+function tableCells(line: string): string[] {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim())
+}
+
+/** 重建表格行：统一 `| a | b |` 形式 */
+function formatTableRow(cells: string[]): string {
+  return `| ${cells.join(' | ')} |`
 }
 
 /** 源码模式下的 Markdown 格式化命令：包装选区或给行加前缀，返回 true 表示已处理 */
@@ -660,6 +777,190 @@ function applyMarkdownCommand(view: EditorView, id: string): boolean {
     view.focus()
     return true
   }
+  // ── 表格操作（源码模式按 Markdown 文本改） ──
+  if (id.startsWith('table-')) {
+    const table = parseTableAt(doc, from)
+    if (!table) return true
+    const lines: string[] = []
+    for (let n = table.startLine; n <= table.endLine; n++) lines.push(doc.line(n).text)
+    const header = tableCells(lines[0])
+    const sep = lines[1]
+    const body = lines.slice(2).map(tableCells)
+    const all = [header, ...body]
+    // 光标所在行 / 列（在 body 里按行号算；分隔行按列定位）
+    const curLine = doc.lineAt(from).number
+    // 列：按该行文本里光标的位置数 `|`
+    const rawLine = doc.line(curLine).text
+    let col = 0
+    {
+      const off = from - doc.line(curLine).from
+      for (let i = 0; i < off && i < rawLine.length; i++) if (rawLine[i] === '|') col++
+      // 去掉前导 `|` 的偏移
+      if (/^\s*\|/.test(rawLine)) col = Math.max(0, col - 1)
+    }
+    const cols = header.length
+    const colIdx = Math.max(0, Math.min(cols - 1, col))
+    const rebuild = (matrix: string[][]) => {
+      const out = [`| ${matrix[0].join(' | ')} |`, sep, ...matrix.slice(1).map(formatTableRow)]
+      return out.join('\n')
+    }
+    let next: string | null = null
+    if (id === 'table-row-before') {
+      const at = curLine <= table.startLine ? 1 : curLine === table.startLine + 1 ? 1 : curLine - table.startLine
+      const row = Array(cols).fill('')
+      all.splice(at, 0, row)
+      next = rebuild(all)
+    } else if (id === 'table-row-after') {
+      const at = curLine <= table.startLine ? 1 : curLine === table.startLine + 1 ? 1 : curLine - table.startLine + 1
+      all.splice(at, 0, Array(cols).fill(''))
+      next = rebuild(all)
+    } else if (id === 'table-row-delete') {
+      if (all.length <= 1) return true
+      const at = curLine <= table.startLine ? 0 : curLine === table.startLine + 1 ? 0 : curLine - table.startLine - 1
+      all.splice(at, 1)
+      next = rebuild(all)
+    } else if (id === 'table-col-before' || id === 'table-col-after' || id === 'table-col-delete') {
+      const insertAt = id === 'table-col-before' ? colIdx : colIdx + 1
+      for (const row of all) {
+        if (id === 'table-col-delete') {
+          if (row.length <= 1) continue
+          row.splice(colIdx, 1)
+        } else {
+          row.splice(Math.min(insertAt, row.length), 0, '')
+        }
+      }
+      // 分隔行按新列数重生成（保留原有对齐符）
+      const sepCells = tableCells(sep)
+      if (id === 'table-col-delete') sepCells.splice(Math.min(colIdx, sepCells.length - 1), 1)
+      else sepCells.splice(Math.min(insertAt, sepCells.length), 0, '---')
+      const newSep = formatTableRow(sepCells)
+      const out = [`| ${all[0].join(' | ')} |`, newSep, ...all.slice(1).map(formatTableRow)]
+      next = out.join('\n')
+    } else if (id === 'table-row-up' || id === 'table-row-down') {
+      const idx = curLine <= table.startLine ? 0 : curLine === table.startLine + 1 ? 0 : curLine - table.startLine - 1
+      const swap = id === 'table-row-up' ? idx - 1 : idx + 1
+      if (idx >= 0 && swap >= 0 && swap < all.length) {
+        const tmp = all[idx]
+        all[idx] = all[swap]
+        all[swap] = tmp
+        next = rebuild(all)
+      }
+    } else if (id === 'table-col-left' || id === 'table-col-right') {
+      const swap = id === 'table-col-left' ? colIdx - 1 : colIdx + 1
+      if (swap >= 0 && swap < cols) {
+        for (const row of all) {
+          if (swap >= row.length) continue
+          const tmp = row[colIdx]
+          row[colIdx] = row[swap]
+          row[swap] = tmp
+        }
+        next = rebuild(all)
+      }
+    } else if (id === 'table-copy') {
+      const text = [all[0], ...all.slice(1)].map((r) => r.join('\t')).join('\n')
+      void navigator.clipboard?.writeText(text).catch(() => {})
+      view.focus()
+      return true
+    } else if (id === 'table-delete') {
+      let delFrom = table.from
+      let delTo = table.to
+      if (delTo < doc.length) delTo += 1
+      else if (delFrom > 0) delFrom -= 1
+      view.dispatch({ changes: { from: delFrom, to: delTo, insert: '' }, selection: { anchor: Math.min(delFrom, Math.max(0, doc.length - (delTo - delFrom))) } })
+      view.focus()
+      return true
+    }
+    if (next !== null) {
+      view.dispatch({ changes: { from: table.from, to: table.to, insert: next }, selection: { anchor: table.from + next.length } })
+    }
+    view.focus()
+    return true
+  }
+
+  // ── 代码块工具（源码模式） ──
+  if (id === 'code-copy' || id === 'code-auto-indent' || id === 'code-delete') {
+    const fence = findFenceBlock(doc, from)
+    if (!fence) {
+      view.focus()
+      return true
+    }
+    if (id === 'code-copy') {
+      const body = doc.sliceString(fence.bodyStart, fence.bodyEnd)
+      void navigator.clipboard?.writeText(body).catch(() => {})
+    } else if (id === 'code-auto-indent') {
+      const lines = doc.sliceString(fence.bodyStart, fence.bodyEnd).split('\n')
+      const nonEmpty = lines.filter((l) => l.trim().length > 0)
+      if (nonEmpty.length) {
+        const common = Math.min(...nonEmpty.map((l) => l.match(/^[ \t]*/)?.[0].length ?? 0))
+        const out = lines.map((l) => (l.trim() ? l.slice(common) : l)).join('\n')
+        if (out !== lines.join('\n')) {
+          view.dispatch({ changes: { from: fence.bodyStart, to: fence.bodyEnd, insert: out }, selection: { anchor: fence.bodyStart } })
+        }
+      }
+    } else {
+      let delFrom = doc.line(fence.startLine).from
+      let delTo = doc.line(fence.endLine).to
+      if (delTo < doc.length) delTo += 1
+      else if (delFrom > 0) delFrom -= 1
+      view.dispatch({ changes: { from: delFrom, to: delTo, insert: '' }, selection: { anchor: Math.min(delFrom, Math.max(0, doc.length - (delTo - delFrom))) } })
+    }
+    view.focus()
+    return true
+  }
+
+  // ── 数学复制 / 刷新 ──
+  if (id === 'math-copy-tex' || id === 'math-copy-mathml') {
+    // 选区或光标所在行/公式块里的数学内容
+    const line = doc.lineAt(from)
+    let tex = selected.trim()
+    if (!tex) {
+      const block = /^\s*\$\$\s*([\s\S]*?)\s*\$\$\s*$/m.exec(line.text)
+      if (block) tex = block[1].trim()
+    }
+    if (!tex && !selected) {
+      const rest = doc.sliceString(from)
+      const m = /^\s*\$\$\s*([\s\S]*?)\s*\$\$/.exec(rest)
+      if (m) tex = m[1].trim()
+    }
+    if (tex) {
+      if (id === 'math-copy-tex') {
+        void navigator.clipboard?.writeText(tex).catch(() => {})
+      } else {
+        void import('katex')
+          .then((m) => {
+            const katex = ((m as { default?: unknown }).default ?? m) as { renderToString: (s: string, o: Record<string, unknown>) => string }
+            const html = katex.renderToString(tex, { throwOnError: false, output: 'mathml', displayMode: false })
+            const math = /<math[\s\S]*?<\/math>/.exec(html)?.[0]
+            if (math) void navigator.clipboard?.writeText(math)
+          })
+          .catch(() => {})
+      }
+    }
+    view.focus()
+    return true
+  }
+  if (id === 'math-refresh') {
+    window.dispatchEvent(new Event('inkmark:refresh-math'))
+    return true
+  }
+  if (id === 'spellcheck-now') {
+    const dom = view.contentDOM
+    const on = dom.spellcheck
+    dom.spellcheck = false
+    void dom.offsetHeight
+    dom.spellcheck = on
+    view.focus()
+    return true
+  }
+  if (id === 'image-delete-node') {
+    const hit = selectedImageRange(view)
+    if (hit) {
+      view.dispatch({ changes: { from: hit.from, to: hit.to, insert: '' }, selection: { anchor: hit.from } })
+      view.focus()
+    }
+    return true
+  }
+
   if (id === 'insert-paragraph-before' || id === 'insert-paragraph-after') {
     const line = doc.lineAt(from)
     if (line.text.trim() === '') {
@@ -690,6 +991,7 @@ export function SourceEditor({
   spellCheck,
   typewriter,
   focusMode,
+  onImage,
   ref,
 }: SourceEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -701,6 +1003,7 @@ export function SourceEditor({
   const spellCheckRef = useRef(spellCheck)
   const typewriterRef = useRef(Boolean(typewriter))
   const focusModeRef = useRef(Boolean(focusMode))
+  const onImageRef = useRef(onImage)
 
   // 在渲染阶段写 ref 会被 React 警告/在并发渲染下提交过期值；放到 effect 里同步，
   // 声明在挂载 effect 之前，保证首次挂载时回调已是最新值
@@ -712,6 +1015,7 @@ export function SourceEditor({
     spellCheckRef.current = spellCheck
     typewriterRef.current = Boolean(typewriter)
     focusModeRef.current = Boolean(focusMode)
+    onImageRef.current = onImage
   })
 
   // 拼写检查：直接改 contentDOM 的 spellcheck 属性，不用重建视图
@@ -730,6 +1034,7 @@ export function SourceEditor({
           search: opts.query,
           replace: replacement,
           caseSensitive: opts.caseSensitive,
+          literal: true,
           wholeWord: opts.wholeWord,
           regexp: opts.regex,
         }),
@@ -743,7 +1048,8 @@ export function SourceEditor({
     const next = new SearchQuery({
       search: query.search,
       caseSensitive: query.caseSensitive,
-      literal: query.literal,
+      // 与查找面板/WYSIWYG 对齐：查询串按字面处理，不把 `\n` 等反斜杠转义展开成控制字符
+      literal: true,
       regexp: query.regexp,
       wholeWord: query.wholeWord,
       test: query.test,
@@ -773,6 +1079,40 @@ export function SourceEditor({
       },
       provide: (f) => EditorView.decorations.from(f),
     })
+    // 用 ViewPlugin 计算可见范围语法提示（StateField 里拿不到 view 的 visibleRanges）
+    const grammarPlugin = ViewPlugin.fromClass(
+      class {
+        decorations: DecorationSet = Decoration.none
+        constructor(private readonly view: EditorView) {
+          this.compute()
+        }
+        update(u: ViewUpdate) {
+          const refresh = u.transactions.some((tr) => tr.effects.some((e) => e.is(modeRefreshEffect)))
+          if (u.docChanged || u.viewportChanged || refresh) this.compute()
+        }
+          compute() {
+          const es = getSettings().editor
+          if (!(es.spellCheck && es.spellCheckGrammar)) {
+            this.decorations = Decoration.none
+            return
+          }
+          const decos: Array<ReturnType<ReturnType<typeof Decoration.mark>['range']>> = []
+          for (const { from, to } of this.view.visibleRanges) {
+            const text = this.view.state.doc.sliceString(from, to)
+            for (const h of findGrammarHints(text)) {
+              decos.push(
+                Decoration.mark({
+                  class: 'inkmark-grammar-mark',
+                  attributes: { title: h.reason },
+                }).range(from + h.start, from + h.end),
+              )
+            }
+          }
+          this.decorations = Decoration.set(decos, true)
+        }
+      },
+      { decorations: (v) => v.decorations },
+    )
     // 打字机模式：选区/文档变化或模式开关刷新时把光标滚到滚动容器中心。
     // 不能在 plugin update 里同步读布局（CodeMirror 禁止 readMeasured during update），延到下一帧
     const typewriterPlugin = ViewPlugin.fromClass(
@@ -802,6 +1142,7 @@ export function SourceEditor({
           ...sourceSetup(compartments),
           markdown(),
           focusLineField,
+          grammarPlugin,
           typewriterPlugin,
           keymap.of([indentWithTab]),
           EditorView.updateListener.of((update) => {
@@ -834,6 +1175,67 @@ export function SourceEditor({
               },
             ]),
           ),
+          // 选中文字后用 Markdown 符号包裹（偏好设置 → 编辑器 → 用 Markdown 符号包裹选中文字）
+          // 与所见即所得一致：* ` ~ = $ 在有选区时按一次把选区包起来
+          EditorView.inputHandler.of((view, from, to, text) => {
+            if (!getSettings().editor.autoPairMarkdown) return false
+            if (from === to || !'*`~=$'.includes(text)) return false
+            const picked = view.state.sliceDoc(from, to)
+            if (!picked) return false
+            const paired: Record<string, [string, string]> = {
+              '*': ['*', '*'],
+              '`': ['`', '`'],
+              '~': ['~~', '~~'],
+              '=': ['==', '=='],
+              '$': ['$', '$'],
+            }
+            const [a, b] = paired[text] ?? [text, text]
+            const wrapped = a + picked + b
+            const start = from + a.length
+            view.dispatch({
+              changes: { from, to, insert: wrapped },
+              selection: { anchor: start, head: start + picked.length },
+              userEvent: 'input',
+            })
+            return true
+          }),
+          // 粘贴/拖入图片：源码模式与所见即所得走同一个 onImage 落盘，再把 Markdown 引用插进源码
+          EditorView.domEventHandlers({
+            paste(event, view) {
+              const files = Array.from(event.clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/'))
+              if (!files.length) return false
+              event.preventDefault()
+              void (async () => {
+                for (const file of files) {
+                  const src = await onImageRef.current?.(file)
+                  if (!src) continue
+                  const sel = view.state.selection.main
+                  const md = `![${escapeMarkdownLabel(file.name || 'image')}](${markdownDestination(src)})`
+                  view.dispatch({ changes: { from: sel.from, to: sel.to, insert: md }, selection: { anchor: sel.from + md.length } })
+                  view.focus()
+                }
+              })()
+              return true
+            },
+            drop(event, view) {
+              const files = Array.from(event.dataTransfer?.files ?? []).filter((f) => f.type.startsWith('image/'))
+              if (!files.length) return false
+              event.preventDefault()
+              const pos = view.state.selection.main.head
+              void (async () => {
+                let at = pos
+                for (const file of files) {
+                  const src = await onImageRef.current?.(file)
+                  if (!src) continue
+                  const md = `![${escapeMarkdownLabel(file.name || 'image')}](${markdownDestination(src)})`
+                  view.dispatch({ changes: { from: at, to: at, insert: md }, selection: { anchor: at + md.length } })
+                  at += md.length
+                  view.focus()
+                }
+              })()
+              return true
+            },
+          }),
         ],
       }),
     })
@@ -843,6 +1245,8 @@ export function SourceEditor({
       autoPairBrackets: getSettings().editor.autoPairBrackets,
       codeWrap: getSettings().editor.codeWrap,
       indentSize: getSettings().editor.indentSize,
+      spellCheck: getSettings().editor.spellCheck,
+      spellCheckGrammar: getSettings().editor.spellCheckGrammar,
     }
     const unsubscribeSettings = subscribeSettings(() => {
       const e = getSettings().editor
@@ -857,10 +1261,15 @@ export function SourceEditor({
       if (e.indentSize !== lastSettings.indentSize) {
         effects.push(compartments.indent.reconfigure(indentUnit.of(' '.repeat(e.indentSize))))
       }
+      if (e.spellCheck !== lastSettings.spellCheck || e.spellCheckGrammar !== lastSettings.spellCheckGrammar) {
+        effects.push(modeRefreshEffect.of(null))
+      }
       lastSettings = {
         autoPairBrackets: e.autoPairBrackets,
         codeWrap: e.codeWrap,
         indentSize: e.indentSize,
+        spellCheck: e.spellCheck,
+        spellCheckGrammar: e.spellCheckGrammar,
       }
       if (effects.length) view.dispatch({ effects })
     })
@@ -990,6 +1399,77 @@ export function SourceEditor({
         view.dispatch({ changes: { from: hit.from, to: hit.to, insert: md }, selection: { anchor: hit.from + md.length } })
         view.focus()
         return true
+      },
+      getSelectedImageSrc() {
+        const view = viewRef.current
+        if (!view) return null
+        return selectedImageRange(view)?.src ?? null
+      },
+      getLocalImages() {
+        const view = viewRef.current
+        if (!view) return []
+        const text = view.state.doc.toString()
+        const re = new RegExp(SRC_IMAGE_RE.source, 'g')
+        const out: Array<{ src: string; pos: number }> = []
+        let m: RegExpExecArray | null
+        while ((m = re.exec(text))) {
+          const src = m[2]
+          if (src && !/^(https?:|data:|mailto:)/i.test(src)) out.push({ src, pos: m.index })
+        }
+        return out
+      },
+      replaceImageSrcs(map) {
+        const view = viewRef.current
+        if (!view) return
+        const text = view.state.doc.toString()
+        const re = new RegExp(SRC_IMAGE_RE.source, 'g')
+        const changes: Array<{ from: number; to: number; insert: string }> = []
+        let m: RegExpExecArray | null
+        while ((m = re.exec(text))) {
+          const next = map[m[2]]
+          if (!next || next === m[2]) continue
+          const imageMd = imageSizeMarkdown(m[1], next, m[3] ? Number(m[3]) : null, m[4] ? Number(m[4]) : null)
+          changes.push({ from: m.index, to: m.index + m[0].length, insert: imageMd })
+        }
+        if (!changes.length) return
+        for (let i = changes.length - 1; i >= 0; i--) view.dispatch({ changes: changes[i] })
+        view.focus()
+      },
+      removeImageNodes(src) {
+        const view = viewRef.current
+        if (!view) return
+        const text = view.state.doc.toString()
+        const re = new RegExp(SRC_IMAGE_RE.source, 'g')
+        const ranges: Array<{ from: number; to: number }> = []
+        let m: RegExpExecArray | null
+        while ((m = re.exec(text))) {
+          if (m[2] === src) ranges.push({ from: m.index, to: m.index + m[0].length })
+        }
+        if (!ranges.length) return
+        for (let i = ranges.length - 1; i >= 0; i--) {
+          view.dispatch({ changes: { from: ranges[i].from, to: ranges[i].to, insert: '' } })
+        }
+        view.focus()
+      },
+      getLinkUrl() {
+        const view = viewRef.current
+        if (!view) return null
+        // 光标所在的 [text](url) / <url> / 裸 URL
+        const pos = view.state.selection.main.head
+        const line = view.state.doc.lineAt(pos)
+        const off = pos - line.from
+        const linkRe = /\[([^\]]*)\]\(([^)]+)\)/g
+        let m: RegExpExecArray | null
+        while ((m = linkRe.exec(line.text))) {
+          if (off >= m.index && off <= m.index + m[0].length) return m[2].trim()
+        }
+        const angle = /<(https?:\/\/[^>]+)>/g
+        while ((m = angle.exec(line.text))) {
+          if (off >= m.index && off <= m.index + m[0].length) return m[1]
+        }
+        const url = /https?:\/\/[^\s)]+/.exec(line.text)
+        if (url && off >= url.index && off <= url.index + url[0].length) return url[0]
+        return null
       },
       insertLink(url) {
         const view = viewRef.current

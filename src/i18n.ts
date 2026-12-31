@@ -180,6 +180,7 @@ const EN: Record<string, string> = {
   '结果不全：最多列出 5000 个文档': 'Results truncated: listing at most 5000 documents',
 
   '结果不全：最多扫描 500 个文件、返回 200 条命中': 'Results truncated: scanned at most 500 files, returned 200 matches',
+  '结果不全：最多扫描 500 个文件、返回 200 条命中；无法解码的文件已跳过': 'Results truncated: scanned at most 500 files, returned 200 matches; files that could not be decoded were skipped',
   '加载中': 'Loading',
   '重命名': 'Rename',
   '在文件管理器中显示': 'Reveal in File Manager',

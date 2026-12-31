@@ -165,7 +165,7 @@ window.__TAURI_INTERNALS__ = {
     if (cmd === 'list_user_themes') return [
       { id: 'user:demo-theme', label: 'DemoTheme', css: '#write { color: #123456; }' },
     ];
-    if (cmd === 'search_in_folder') return { hits: ${hits}, truncated: false };
+    if (cmd === 'search_in_folder') { window.__searchArgs = args; window.__searchCalls = (window.__searchCalls || 0) + 1; return { hits: ${hits}, truncated: false }; }
     if (cmd === 'list_markdown_files') return { files: ['/tmp/folder/demo.md', '/tmp/folder/todo.md', '/tmp/folder/notes/journal.md', '/tmp/folder/notes/readme.txt'], truncated: false };
     if (cmd === 'list_documents') {
       window.__listDocsArgs = args;

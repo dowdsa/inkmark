@@ -79,8 +79,7 @@
 
 /* 选中态：body 上的 active-tab-* 决定哪个 tab 是白底胶囊 */
 .active-tab-files #info-panel-tab-file,
-.active-tab-outline #info-panel-tab-outline,
-.active-tab-devtools #info-panel-tab-devtools {
+.active-tab-outline #info-panel-tab-outline {
   font-weight: 600;
   background: var(--tab-active-bg, #ffffff);
   color: var(--tab-active-fg, var(--text-color));
@@ -97,8 +96,69 @@
   position: relative;
 }
 
-/* ── 侧栏开发者工具（Eruda 嵌入左侧边栏；原生 WebView DevTools 只能独立弹窗） ── */
-.sidebar-content.devtools-mode {
+/* ── 右侧开发者工具停靠面板（Eruda 嵌入独立右侧面板；原生 WebView DevTools 只能独立弹窗） ── */
+.inkmark-devtools-dock {
+  position: absolute;
+  top: calc(var(--chrome-h, 76px) + 2px);
+  right: var(--canvas-right-gap, 10px);
+  bottom: 12px;
+  width: var(--devtools-width, 380px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--card-bg, #fff);
+  border: 1px solid var(--card-border, #e3e9f2);
+  border-radius: var(--card-radius, 14px);
+  box-shadow: var(--card-shadow, 0 1px 2px rgba(23, 35, 61, 0.04), 0 12px 32px -16px rgba(23, 35, 61, 0.16));
+  z-index: 4;
+}
+
+.devtools-dock-head {
+  flex: 0 0 auto;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--card-border, #e3e9f2);
+  box-sizing: border-box;
+}
+
+.devtools-dock-title {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-color);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.devtools-dock-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--control-text-color);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.devtools-dock-close:hover {
+  background: var(--item-hover-bg-color, #f0f3f8);
+  color: var(--text-color);
+}
+
+.devtools-dock-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -118,7 +178,7 @@
   background: var(--card-bg, #fff);
 }
 
-/* Eruda 默认全屏 position:fixed + 80% 高度，这里压回侧栏容器里铺满，隐藏拖拽条与悬浮入口球 */
+/* Eruda 默认全屏 position:fixed + 80% 高度，这里压回右侧面板里铺满，隐藏拖拽条与悬浮入口球 */
 .inkmark-devtools-host .eruda-container {
   position: absolute !important;
   inset: 0 !important;
@@ -132,7 +192,7 @@
   transform: none !important;
 }
 
-/* Eruda 的若干面板带 320px min-width（默认按手机屏设计的），侧栏 248px 时必须放开 */
+/* Eruda 的若干面板带 320px min-width（默认按手机屏设计的），窄面板下必须放开 */
 .inkmark-devtools-host .eruda-dev-tools,
 .inkmark-devtools-host .eruda-tools > *,
 .inkmark-devtools-host .eruda-settings {

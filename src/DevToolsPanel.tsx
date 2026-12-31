@@ -1,12 +1,12 @@
 import { useEffect, useRef } from 'react'
 
 /**
- * 左侧边栏里的开发者工具（Eruda：Console / Elements / Network / Sources / Resources / Info / Settings）。
+ * 右侧停靠面板里的开发者工具（Eruda：Console / Elements / Network / Sources / Resources / Info / Settings）。
  *
  * 为什么不用 WebView 原生 DevTools：wry/WebView2 的 `open_devtools()` 只能弹独立窗口
  * （Windows WebView2 的 `OpenDevToolsWindow` 不支持停靠回宿主窗口，微软已明确不做该功能，
- * WebKitGTK 的 inspector.show() 也是独立窗口），所以「左侧边栏」用可嵌入 DOM 的 Eruda 实现。
- * 动态 import：只在打开侧栏这个 tab 时加载约 150KB gzip 的脚本，不影响首屏启动。
+ * WebKitGTK 的 inspector.show() 也是独立窗口），所以「右侧停靠面板」用可嵌入 DOM 的 Eruda 实现。
+ * 动态 import：只在打开右侧面板时加载约 150KB gzip 的脚本，不影响首屏启动。
  */
 export function DevToolsPanel() {
   const hostRef = useRef<HTMLDivElement | null>(null)

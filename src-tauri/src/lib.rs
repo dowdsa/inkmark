@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{Mutex, OnceLock};
 
 use base64::Engine;
+use regex::Regex;
 use tauri::{Emitter, Manager};
 use ureq::OrAnyStatus;
 
@@ -2496,7 +2497,7 @@ mod tests {
         fs::create_dir_all(dir.join("node_modules")).unwrap();
         fs::write(dir.join("node_modules/x.md"), "needle").unwrap();
         fs::write(dir.join("real.md"), "needle here").unwrap();
-        let res = search_in_folder(dir.to_string_lossy().into(), "needle".into());
+        let res = search_in_folder(dir.to_string_lossy().into(), "needle".into(), None);
         assert!(!res.truncated);
         assert_eq!(res.hits.len(), 1);
         assert!(res.hits[0].path.ends_with("real.md"));
@@ -2651,7 +2652,7 @@ mod tests {
         big.set_len(5 * 1024 * 1024 + 1).unwrap();
         drop(big);
         fs::write(dir.join("small.md"), "needle here").unwrap();
-        let res = search_in_folder(dir.to_string_lossy().into(), "needle".into());
+        let res = search_in_folder(dir.to_string_lossy().into(), "needle".into(), None);
         assert!(res.truncated);
         assert_eq!(res.hits.len(), 1);
         assert!(res.hits[0].path.ends_with("small.md"));
@@ -2736,6 +2737,71 @@ mod tests {
     }
 
     #[test]
+    fn search_in_folder_decodes_gb18030_and_flags_undecodable_files() {
+        let dir = std::env::temp_dir().join(format!("inkmark-search-gbk-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // GB18030 中文文件：UTF-8 读取会失败，但按 GB18030 解码后应能命中
+        let gbk = dir.join("gbk.md");
+        write_file(gbk.to_string_lossy().into(), "中文关键字 needle\n".into(), Some("gb18030".into()), None)
+            .unwrap();
+        // 既不是 UTF-8 也不是合法 GB18030 的二进制内容：跳过并置 truncated
+        fs::write(dir.join("broken.md"), [0x00, 0xFF, 0xFE, 0x00]).unwrap();
+        let res = search_in_folder(dir.to_string_lossy().into(), "needle".into(), None);
+        assert_eq!(res.hits.len(), 1, "GB18030 文件应被解码后再命中");
+        assert!(res.hits[0].path.ends_with("gbk.md"));
+        assert_eq!(res.hits[0].line, 1);
+        assert_eq!(res.hits[0].occurrence, Some(0));
+        assert!(res.truncated, "无法解码的文件应标记结果不全");
+        assert!(decode_search_bytes(&[0xEF, 0xBB, 0xBF, b'h', b'i']).is_some());
+        assert!(decode_search_bytes(&[0x00, 0xFF]).is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn search_in_folder_supports_case_whole_word_and_regex() {
+        let dir = std::env::temp_dir().join(format!("inkmark-search-opts-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("doc.md"),
+            "Alpha alpha needle\nneedle needleman xneedle\n中文needle中文\n",
+        )
+        .unwrap();
+        let root = dir.to_string_lossy().into_owned();
+        let base = search_in_folder(root.clone(), "alpha".into(), None);
+        assert_eq!(base.hits.len(), 1, "默认不区分大小写：Alpha/alpha 同在一行");
+        let cs = search_in_folder(
+            root.clone(),
+            "Alpha".into(),
+            Some(FolderSearchOptions { case_sensitive: true, whole_word: false, regex: false }),
+        );
+        assert_eq!(cs.hits.len(), 1);
+        let ww = search_in_folder(
+            root.clone(),
+            "needle".into(),
+            Some(FolderSearchOptions { case_sensitive: false, whole_word: true, regex: false }),
+        );
+        // 第 1 行行尾 needle + 第 2 行首个 needle 命中；needleman/xneedle 不是全字；第 3 行中文按词字符不算全字
+        assert_eq!(ww.hits.len(), 2);
+        assert_eq!(ww.hits.iter().map(|h| h.line).collect::<Vec<_>>(), vec![1, 2]);
+        let re = search_in_folder(
+            root.clone(),
+            "needle(m)?".into(),
+            Some(FolderSearchOptions { case_sensitive: false, whole_word: false, regex: true }),
+        );
+        assert_eq!(re.hits.len(), 3, "正则命中每行");
+        // 非法正则返回空结果，不 panic
+        let bad = search_in_folder(
+            root,
+            "(".into(),
+            Some(FolderSearchOptions { case_sensitive: false, whole_word: false, regex: true }),
+        );
+        assert!(bad.hits.is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn search_in_folder_matches_raw_and_aligns_visible_occurrence() {
         let dir = std::env::temp_dir().join(format!("inkmark-search-occ-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -2747,7 +2813,7 @@ mod tests {
         )
         .unwrap();
         let root = dir.to_string_lossy().into_owned();
-        let res = search_in_folder(root.clone(), "needle".into());
+        let res = search_in_folder(root.clone(), "needle".into(), None);
         let lines: Vec<(u32, Option<u32>)> =
             res.hits.iter().map(|h| (h.line, h.occurrence)).collect();
         assert_eq!(
@@ -2755,7 +2821,7 @@ mod tests {
             vec![(1, None), (2, None), (3, Some(0)), (4, Some(2))]
         );
         // 只存在于链接 URL 的查询仍能按原始行命中，但 WYSIWYG 无可见 occurrence
-        let url_res = search_in_folder(root, "needle.example".into());
+        let url_res = search_in_folder(root, "needle.example".into(), None);
         assert_eq!(url_res.hits.len(), 1);
         assert_eq!(url_res.hits[0].line, 2);
         assert_eq!(url_res.hits[0].occurrence, None);
@@ -3799,10 +3865,131 @@ struct SearchResult {
     truncated: bool,
 }
 
+/// 把文件字节解码为文本：UTF-8（可带 BOM）优先，失败按 GB18030 兜底（与 read_file 同一口径）。
+/// GB18030 也解不出（含 NUL、非法字节、二进制文件）时返回 None，搜索应跳过该文件并提示结果不全。
+fn decode_search_bytes(bytes: &[u8]) -> Option<String> {
+    let no_bom = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    if let Ok(s) = std::str::from_utf8(no_bom) {
+        return Some(s.to_string());
+    }
+    if bytes.contains(&0) {
+        return None;
+    }
+    let (decoded, _, had_errors) = encoding_rs::GB18030.decode(bytes);
+    if had_errors {
+        return None;
+    }
+    Some(decoded.into_owned())
+}
+
+/// 文件夹搜索选项（前端查找面板的选项或侧栏搜索按钮状态）
+#[derive(serde::Deserialize, Default, Clone, Copy)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FolderSearchOptions {
+    pub case_sensitive: bool,
+    pub whole_word: bool,
+    pub regex: bool,
+}
+
+/// 构造一个匹配函数：字面量模式用大小写规则折叠后的 `contains` 计数，
+/// 正则模式用 `regex::Regex`（大小写不敏感用 `(?i)`，全字用 `\b` 等价边界 `(?<!\w)`/`(?!\w)`）。
+/// 返回的闭包对单行文本返回「匹配次数」与「是否命中」。
+struct FolderMatcher {
+    pattern: Option<Regex>,
+    needle: String,
+    case_sensitive: bool,
+    whole_word: bool,
+    regex: bool,
+}
+
+impl FolderMatcher {
+    fn new(query: &str, opts: FolderSearchOptions) -> Self {
+        if opts.regex {
+            let flags = if opts.case_sensitive { "" } else { "(?i)" };
+            let body = if opts.whole_word {
+                format!("(?u:\\b(?:{query})\\b)")
+            } else {
+                query.to_string()
+            };
+            let pattern = Regex::new(&format!("{flags}{body}")).ok();
+            Self {
+                pattern,
+                needle: query.to_string(),
+                case_sensitive: opts.case_sensitive,
+                whole_word: opts.whole_word,
+                regex: true,
+            }
+        } else {
+            Self {
+                pattern: None,
+                needle: if opts.case_sensitive {
+                    query.to_string()
+                } else {
+                    query.to_lowercase()
+                },
+                case_sensitive: opts.case_sensitive,
+                whole_word: opts.whole_word,
+                regex: false,
+            }
+        }
+    }
+
+    fn valid(&self) -> bool {
+        !self.needle.is_empty() && (!self.regex || self.pattern.is_some())
+    }
+
+    /// 在单行文本里命中次数（0 = 未命中）
+    fn count(&self, line: &str) -> u32 {
+        if !self.valid() {
+            return 0;
+        }
+        if let Some(re) = &self.pattern {
+            return re.find_iter(line).count() as u32;
+        }
+        // 字面量模式：大小写不敏感时两边都 fold（与旧实现一致）
+        let hay = if self.case_sensitive {
+            line.to_string()
+        } else {
+            line.to_lowercase()
+        };
+        if !self.whole_word {
+            return hay.matches(&self.needle).count() as u32;
+        }
+        // 全字：与 JS search.ts 一致，用 Unicode 词字符边界（字母/数字/下划线）
+        let chars: Vec<char> = hay.chars().collect();
+        let needle_chars: Vec<char> = self.needle.chars().collect();
+        if needle_chars.is_empty() || needle_chars.len() > chars.len() {
+            return 0;
+        }
+        let is_word = |c: char| c.is_alphanumeric() || c == '_';
+        let mut count = 0u32;
+        let mut i = 0;
+        while i + needle_chars.len() <= chars.len() {
+            if chars[i..i + needle_chars.len()] == needle_chars[..] {
+                let before = if i > 0 { Some(chars[i - 1]) } else { None };
+                let after = chars.get(i + needle_chars.len()).copied();
+                if !before.map(is_word).unwrap_or(false) && !after.map(is_word).unwrap_or(false) {
+                    count += 1;
+                    i += needle_chars.len();
+                    continue;
+                }
+            }
+            i += 1;
+        }
+        count
+    }
+}
+
 /// 文件夹内全文搜索（侧栏「查找」tab）。硬上限：最多扫 500 个文件 / 返回 200 条命中，
 /// 达到上限时 truncated=true（前端会提示结果不全）。跳过隐藏项与 node_modules；按真实目录防环。
+/// 文件按 UTF-8 / GB18030 解码后再搜；两者都解不出时跳过并置 truncated（结果不全）。
+/// 支持区分大小写 / 全字 / 正则（正则语法错误时返回空结果，不报错）。
 #[tauri::command(async)]
-fn search_in_folder(root: String, query: String) -> SearchResult {
+fn search_in_folder(
+    root: String,
+    query: String,
+    options: Option<FolderSearchOptions>,
+) -> SearchResult {
     let mut hits = Vec::new();
     let empty = || SearchResult {
         hits: Vec::new(),
@@ -3811,7 +3998,10 @@ fn search_in_folder(root: String, query: String) -> SearchResult {
     if query.trim().is_empty() {
         return empty();
     }
-    let needle = query.to_lowercase();
+    let matcher = FolderMatcher::new(&query, options.unwrap_or_default());
+    if !matcher.valid() {
+        return empty();
+    }
     let mut files = 0usize;
     let mut truncated = false;
     let mut visited = HashSet::new();
@@ -3864,7 +4054,12 @@ fn search_in_folder(root: String, query: String) -> SearchResult {
                 continue;
             }
             files += 1;
-            let Ok(text) = fs::read_to_string(&p) else {
+            let Ok(bytes) = fs::read(&p) else {
+                continue;
+            };
+            let Some(text) = decode_search_bytes(&bytes) else {
+                // 既不是 UTF-8 也不是合法 GB18030（二进制/编码损坏）：跳过但别让用户以为搜完了
+                truncated = true;
                 continue;
             };
             let mut occurrence: u32 = 0;
@@ -3872,8 +4067,7 @@ fn search_in_folder(root: String, query: String) -> SearchResult {
             for (i, line) in text.lines().enumerate() {
                 // 命中仍按原始行匹配（链接 URL、HTML 属性、引用定义也能搜到）；
                 // occurrence 只在渲染后可见文本里累计，供 WYSIWYG 的 findNth 精确跳转。
-                let raw_lower = line.to_lowercase();
-                let raw_match = raw_lower.contains(&needle);
+                let raw_match = matcher.count(line) > 0;
                 let leading_spaces = line.chars().take_while(|&c| c == ' ').count();
                 let fence_candidate = if leading_spaces <= 3 {
                     fence_marker(line.trim_start())
@@ -3900,8 +4094,7 @@ fn search_in_folder(root: String, query: String) -> SearchResult {
                 } else {
                     markdown_visible_text(line)
                 };
-                let visible_lower = visible.to_lowercase();
-                let vis_count = visible_lower.matches(&needle).count();
+                let vis_count = matcher.count(&visible);
                 if raw_match {
                     hits.push(SearchHit {
                         path: p.to_string_lossy().into_owned(),
