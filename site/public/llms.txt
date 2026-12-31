@@ -20,7 +20,7 @@
 - 支持系统：Windows 10/11 x64、Windows 11 ARM64、Windows 10 32 位（x86）；macOS 12+ Apple Silicon / Intel；Linux x64（AppImage / deb）
 - 版本：0.3.0
 - 性能：746KB（约 75 万字符）文档实测约 220ms/键（优化前 3922ms/键）
-- 安装包大小：Windows 约 5–6 MiB，macOS DMG 约 7 MiB，Linux deb 约 7 MiB / AppImage 约 82 MiB；安装包均未做代码签名
+- 安装包大小：Windows 约 6 MiB，macOS DMG 约 7 MiB（0.2.1），Linux deb 约 9 MiB / AppImage 约 83 MiB；安装包均未做代码签名
 - 运行依赖：WebView2（Windows 10/11 一般已内置）；Pandoc 为可选依赖
 - 隐私：本地文件、无账号、无云端同步、不收集数据
 - 许可：闭源公开使用，保留所有权利，不提供源代码仓库
@@ -31,5 +31,4 @@
 - Windows x86: https://inkmark.lhaox.com/download/inkmark_0.3.0_x86-setup.exe
 - Linux x64 AppImage: https://inkmark.lhaox.com/download/inkmark_0.3.0_amd64.AppImage
 - Linux x64 deb: https://inkmark.lhaox.com/download/inkmark_0.3.0_amd64.deb
-- macOS Apple Silicon: https://inkmark.lhaox.com/download/inkmark_0.3.0_aarch64.dmg
-- macOS Intel: https://inkmark.lhaox.com/download/inkmark_0.3.0_x64.dmg
+- macOS：0.3.0 的 DMG 需 macOS 主机构建，暂未提供（当前可下载 0.2.1 的 DMG：https://inkmark.lhaox.com/download/inkmark_0.2.1_aarch64.dmg 与 https://inkmark.lhaox.com/download/inkmark_0.2.1_x64.dmg）

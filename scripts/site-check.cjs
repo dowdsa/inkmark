@@ -246,6 +246,13 @@ if (!parsedVariants || variantBlocks.length === 0) {
     }
     if (id === 'x64') continue // 由 RELEASE 校验
     const body = variant.body
+    // 明确标记 available: false 的变体（如 macOS 需要 macOS 主机构建）允许暂无安装包
+    if (/\bavailable\s*:\s*false\b/.test(body)) {
+      const v = readVariantField(body, 'version', release.version)
+      if (v && v !== release.version) fail(`variant ${id} 的 version ${v} 与 RELEASE.version ${release.version} 不一致`)
+      else pass(`variant ${id} 暂未提供安装包（available: false）`)
+      continue
+    }
     const url = readVariantField(body, 'url', release.version)
     const fileName = readVariantField(body, 'fileName', release.version)
     const size = readVariantField(body, 'size', release.version)
@@ -294,12 +301,21 @@ const downloadKeys = [
   'linux-appimage',
   'linux-deb',
 ]
+const unavailableKeys = variantBlocks
+  .filter((v) => /\bavailable\s*:\s*false\b/.test(v.body))
+  .map((v) => (v.id === 'mac-arm64' ? 'macos-arm64' : v.id === 'mac-x64' ? 'macos-x64' : v.id))
 const latestDownloads = latest.downloads && typeof latest.downloads === 'object' ? latest.downloads : {}
 let downloadsOk = true
 for (const key of downloadKeys) {
   const item = latestDownloads[key]
-  if (!item || !item.url || !item.fileName || !item.md5 || !item.size) {
+  if (!item) {
+    if (unavailableKeys.includes(key)) continue
     fail(`latest.json 的 downloads 缺少 ${key}（应用内更新无法获取对应安装包）`)
+    downloadsOk = false
+    continue
+  }
+  if (!item.url || !item.fileName || !item.md5 || !item.size) {
+    fail(`latest.json 的 downloads.${key} 字段不完整`)
     downloadsOk = false
     continue
   }
@@ -321,7 +337,7 @@ for (const key of downloadKeys) {
     downloadsOk = false
   }
 }
-if (downloadsOk) pass(`latest.json 的 downloads 覆盖七个平台包且 MD5/大小一致`)
+if (downloadsOk) pass(`latest.json 的 downloads 覆盖可用平台包且 MD5/大小一致（本次跳过 ${unavailableKeys.length} 个未提供变体）`)
 
 // ── 4.5 SEO / GEO：必备静态文件与预渲染管线 ──
 for (const file of ['robots.txt', 'sitemap.xml', 'llms.txt', 'llms-full.txt']) {
