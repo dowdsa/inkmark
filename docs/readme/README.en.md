@@ -52,28 +52,6 @@ Windows requires WebView2 (usually preinstalled on Windows 10/11); Pandoc is opt
 
 Measured on a 746 KB (~750k chars) Markdown document: keystroke latency dropped from 3922 ms to ~220 ms (~17×). Same machine, same probe (`node scripts/ui-probe/perf.cjs`); see `docs/TECH_STACK.md`.
 
-## Tech Stack
-
-<div align="center">
-
-[![Tauri 2](https://img.shields.io/badge/Tauri-2-24c8db?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app)
-[![Rust](https://img.shields.io/badge/Rust-2021-dea584?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
-[![React 19](https://img.shields.io/badge/React-19-61dafb?style=flat-square&logo=react&logoColor=black)](https://react.dev)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
-[![Vite 8](https://img.shields.io/badge/Vite-8-646cff?style=flat-square&logo=vite&logoColor=white)](https://vite.dev)
-[![Milkdown 7](https://img.shields.io/badge/Milkdown-7-1d1d1f?style=flat-square)](https://milkdown.dev)
-[![CodeMirror 6](https://img.shields.io/badge/CodeMirror-6-d30707?style=flat-square)](https://codemirror.net)
-[![KaTeX](https://img.shields.io/badge/KaTeX-329e2d?style=flat-square)](https://katex.org)
-[![mermaid](https://img.shields.io/badge/mermaid-ff3670?style=flat-square&logo=mermaid&logoColor=white)](https://mermaid.js.org)
-[![Go 1.23](https://img.shields.io/badge/Go-1.23-00add8?style=flat-square&logo=go&logoColor=white)](https://go.dev)
-[![MySQL](https://img.shields.io/badge/MySQL-4479a1?style=flat-square&logo=mysql&logoColor=white)](https://www.mysql.com)
-[![Redis](https://img.shields.io/badge/Redis-dc382d?style=flat-square&logo=redis&logoColor=white)](https://redis.io)
-
-</div>
-
-
-Tauri 2 · Rust · React 19 · TypeScript · Vite 8 · Milkdown 7 (ProseMirror) · CodeMirror 6 · KaTeX · mermaid · flowchart.js · js-sequence-diagrams · Go 1.23 (site backend) · MySQL · Redis
-
 ## Development
 
 Requires Node.js 26.15 (see `.nvmrc`), Rust, Go 1.23+; Linux builds also need WebKitGTK / GTK dev libraries — see `docs/BUILD.md`.

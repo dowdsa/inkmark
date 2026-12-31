@@ -52,28 +52,6 @@ Windows は WebView2 が必要（Windows 10/11 は通常プリインストール
 
 746KB（約 75 万文字）の Markdown 文書での実測：キー入力遅延は 3922ms から約 220ms へ（約 17 倍）。同一環境・同一プローブ（`node scripts/ui-probe/perf.cjs`）。詳細は `docs/TECH_STACK.md`。
 
-## 技術スタック
-
-<div align="center">
-
-[![Tauri 2](https://img.shields.io/badge/Tauri-2-24c8db?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app)
-[![Rust](https://img.shields.io/badge/Rust-2021-dea584?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
-[![React 19](https://img.shields.io/badge/React-19-61dafb?style=flat-square&logo=react&logoColor=black)](https://react.dev)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
-[![Vite 8](https://img.shields.io/badge/Vite-8-646cff?style=flat-square&logo=vite&logoColor=white)](https://vite.dev)
-[![Milkdown 7](https://img.shields.io/badge/Milkdown-7-1d1d1f?style=flat-square)](https://milkdown.dev)
-[![CodeMirror 6](https://img.shields.io/badge/CodeMirror-6-d30707?style=flat-square)](https://codemirror.net)
-[![KaTeX](https://img.shields.io/badge/KaTeX-329e2d?style=flat-square)](https://katex.org)
-[![mermaid](https://img.shields.io/badge/mermaid-ff3670?style=flat-square&logo=mermaid&logoColor=white)](https://mermaid.js.org)
-[![Go 1.23](https://img.shields.io/badge/Go-1.23-00add8?style=flat-square&logo=go&logoColor=white)](https://go.dev)
-[![MySQL](https://img.shields.io/badge/MySQL-4479a1?style=flat-square&logo=mysql&logoColor=white)](https://www.mysql.com)
-[![Redis](https://img.shields.io/badge/Redis-dc382d?style=flat-square&logo=redis&logoColor=white)](https://redis.io)
-
-</div>
-
-
-Tauri 2 · Rust · React 19 · TypeScript · Vite 8 · Milkdown 7（ProseMirror）· CodeMirror 6 · KaTeX · mermaid · flowchart.js · js-sequence-diagrams · Go 1.23（サイトバックエンド）· MySQL · Redis
-
 ## 開発
 
 Node.js 26.15（`.nvmrc`）、Rust、Go 1.23+ が必要。Linux ビルドには WebKitGTK / GTK 開発ライブラリも必要（`docs/BUILD.md`）。
