@@ -1,47 +1,47 @@
 {
-  "version": "0.2.1",
+  "version": "0.3.0",
   "url": "https://inkmark.lhaox.com/#download",
-  "notes": "## 新功能\n- 分栏预览：左边写 Markdown 原文，右边同步显示排版效果；在「视图」菜单打开，或按 Ctrl+Shift+M 切换\n- 文档列表：文件栏可以一键从文件夹树切换成卡片列表，直接看到每篇文档的标题、内容摘要和日期\n- 查找/替换更顺手：搜索栏固定在正文卡片顶部，不再遮挡文章；再点一次顶部的搜索图标就能收起\n- 偏好设置右上角会显示当前分类名称；侧栏大纲更紧凑清晰，标题层级一眼能分辨\n\n## 改进\n- 菜单更好用：鼠标移到二级菜单时不会意外关闭，从主菜单滑到子菜单也不会消失\n- 侧栏收起时，正文卡片左右两侧的留白更均匀\n\n## 修复\n- 修复恢复上次打开的文件后，明明没改过却提示「是否保存」的问题\n- 修复快速打开（Ctrl+P）时被上级文件夹名称干扰、搜不到目标文件的问题\n- 修复点击菜单二级项时菜单提前消失的问题",
+  "notes": "## 新功能\n- 编辑 → 查找改为二级菜单，查找/替换/上下一个收进「查找」子菜单\n- 文件夹搜索支持区分大小写 / 全字 / 正则，选项位于搜索框下方（Aa / 全字 / .*）\n- 源码模式补齐图片粘贴与拖入、表格行列操作、代码块工具、数学公式复制、语法提示等能力\n- 新增语法提示：英文重复词与中文标点误用，所见即所得与源码模式都可用\n- 警告框（提示/注意/重要/警告/危险）彩色样式与菜单入口\n- 图片尺寸（![alt](src =300x200)）与 Markdown ↔ HTML 图片语法互转\n- 内置 HTTP 图床（偏好设置 → 图像 → 上传方式）\n\n## 改进\n- 大文档重内容块（公式、图表）懒渲染，打字与滚动更稳\n- 专注模式与打字机模式在所见即所得、源码和分栏模式都真正生效\n- 主题目录新增/修改的 CSS 自动热加载；文档列表跟随文件栏的过滤/隐藏/排序设置\n- Linux 快捷键兜底更完整（Ctrl+F/H/O/V、F11、缩放等）\n\n## 修复\n- 修复去抖窗口内切换模式/关窗误吞未保存修改的问题\n- 修复 PNG 导出遇到现代 CSS 颜色报错（改用 html2canvas-pro）\n- 修复菜单二级项悬停消失、启动恢复被误判为已修改、恢复含 setext 标题的文档判脏等问题\n- 修复源码模式图片转换/列表缩进/HTML 互转等一批边界问题\n\n## 移除\n- 移除开发者工具（视图菜单项、Shift+F12、右侧面板与相关设置开关）\n- 移除拼写自定义词典/学习入口与内联 HTML 假开关",
   "downloads": {
     "windows-x64": {
-      "url": "https://inkmark.lhaox.com/download/inkmark_0.2.1_x64-setup.exe",
-      "fileName": "inkmark_0.2.1_x64-setup.exe",
+      "url": "https://inkmark.lhaox.com/download/inkmark_0.3.0_x64-setup.exe",
+      "fileName": "inkmark_0.3.0_x64-setup.exe",
       "md5": "1ceaedcdfc4526c50e36ce9db9f0a457",
       "size": 5862687
     },
     "windows-arm64": {
-      "url": "https://inkmark.lhaox.com/download/inkmark_0.2.1_arm64-setup.exe",
-      "fileName": "inkmark_0.2.1_arm64-setup.exe",
+      "url": "https://inkmark.lhaox.com/download/inkmark_0.3.0_arm64-setup.exe",
+      "fileName": "inkmark_0.3.0_arm64-setup.exe",
       "md5": "a5195330cbeba0ac126724d2b8d2bbd9",
       "size": 5603251
     },
     "windows-x86": {
-      "url": "https://inkmark.lhaox.com/download/inkmark_0.2.1_x86-setup.exe",
-      "fileName": "inkmark_0.2.1_x86-setup.exe",
+      "url": "https://inkmark.lhaox.com/download/inkmark_0.3.0_x86-setup.exe",
+      "fileName": "inkmark_0.3.0_x86-setup.exe",
       "md5": "b27af376e6f4ca510a5ac553c5965001",
       "size": 5635197
     },
     "macos-arm64": {
-      "url": "https://inkmark.lhaox.com/download/inkmark_0.2.1_aarch64.dmg",
-      "fileName": "inkmark_0.2.1_aarch64.dmg",
+      "url": "https://inkmark.lhaox.com/download/inkmark_0.3.0_aarch64.dmg",
+      "fileName": "inkmark_0.3.0_aarch64.dmg",
       "md5": "4c7252f233f7d3bd0184d5cf6fba574c",
       "size": 7112403
     },
     "macos-x64": {
-      "url": "https://inkmark.lhaox.com/download/inkmark_0.2.1_x64.dmg",
-      "fileName": "inkmark_0.2.1_x64.dmg",
+      "url": "https://inkmark.lhaox.com/download/inkmark_0.3.0_x64.dmg",
+      "fileName": "inkmark_0.3.0_x64.dmg",
       "md5": "d9e6d72f1413d3024fe88af9e272b161",
       "size": 7430280
     },
     "linux-appimage": {
-      "url": "https://inkmark.lhaox.com/download/inkmark_0.2.1_amd64.AppImage",
-      "fileName": "inkmark_0.2.1_amd64.AppImage",
+      "url": "https://inkmark.lhaox.com/download/inkmark_0.3.0_amd64.AppImage",
+      "fileName": "inkmark_0.3.0_amd64.AppImage",
       "md5": "3cd9c97073cb7e580583bc6785ec096f",
       "size": 86657528
     },
     "linux-deb": {
-      "url": "https://inkmark.lhaox.com/download/inkmark_0.2.1_amd64.deb",
-      "fileName": "inkmark_0.2.1_amd64.deb",
+      "url": "https://inkmark.lhaox.com/download/inkmark_0.3.0_amd64.deb",
+      "fileName": "inkmark_0.3.0_amd64.deb",
       "md5": "945801ad0c812504b615e921da58452a",
       "size": 8076448
     }

@@ -1078,15 +1078,6 @@ function SecurityPane({ s }: { s: AppSettings }) {
           />
         </Row>
       </Group>
-      <Group title={t('调试')}>
-        <Row label={t('允许打开开发者工具')} hint={t('关闭后视图菜单的开发者工具不可用')}>
-          <Toggle
-            checked={sec.allowDevTools}
-            label={t('允许打开开发者工具')}
-            onChange={(v) => setSec({ allowDevTools: v })}
-          />
-        </Row>
-      </Group>
     </>
   )
 }
@@ -1348,7 +1339,7 @@ export function ShortcutsPanel() {
     ['Ctrl+T / Ctrl+Shift+I / Ctrl+\\', t('表格 / 图片 / 清除格式')],
     ['Ctrl+Shift+X / Ctrl+Shift+C / Ctrl+Shift+V', t('任务列表 / 复制为 Markdown / 粘贴为纯文本')],
     ['F8 / F9 / F3 / Shift+F3', t('专注模式 / 打字机模式 / 查找下一个 / 查找上一个')],
-    ['F11 / Shift+F12', t('切换全屏 / 开发者工具')],
+    ['F11', t('切换全屏')],
     ['Ctrl+Shift+= / Ctrl+Shift+- / Ctrl+Shift+0', t('放大 / 缩小 / 实际大小')],
     ['Ctrl+Z / Ctrl+Shift+Z / Ctrl+Tab', t('撤销 / 重做 / 切换标签页')],
   ]

@@ -89,8 +89,6 @@ export interface AppSettings {
   security: {
     /** 打开外部链接前先确认 */
     confirmExternalLinks: boolean
-    /** 允许打开开发者工具 */
-    allowDevTools: boolean
   }
   export: {
     pdfPageSize: 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal' | 'Tabloid'
@@ -196,7 +194,6 @@ export const DEFAULT_SETTINGS: AppSettings = deepFreeze({
   },
   security: {
     confirmExternalLinks: false,
-    allowDevTools: true,
   },
   export: {
     pdfPageSize: 'A4',

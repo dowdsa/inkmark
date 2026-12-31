@@ -252,8 +252,6 @@ const EN: Record<string, string> = {
   '将覆盖上一次导出的文件：{path}\n确定要继续吗？': 'This will overwrite the file from the previous export:\n{path}\nContinue?',
   '覆盖': 'Overwrite',
   '导出设置…': 'Export Setting…',
-  '开发者工具': 'Toggle DevTools',
-  '开发者': 'DevTools',
   '官方网站': 'Website',
   '反馈': 'Feedback',
   '位置': 'Location',
@@ -594,7 +592,6 @@ const EN: Record<string, string> = {
   '任务列表 / 复制为 Markdown / 粘贴为纯文本': 'Task list / Copy as Markdown / Paste as Plain Text',
   '专注模式 / 打字机模式 / 查找下一个 / 查找上一个':
     'Focus mode / Typewriter mode / Find next / Find previous',
-  '切换全屏 / 开发者工具': 'Toggle full screen / Developer tools',
   '放大 / 缩小 / 实际大小': 'Zoom in / Zoom out / Actual size',
   '撤销 / 重做 / 切换标签页': 'Undo / Redo / Switch tabs',
 
@@ -638,11 +635,7 @@ const EN: Record<string, string> = {
   '外部内容': 'External Content',
   '打开外部链接前确认': 'Confirm before opening external links',
   '点击官网、反馈等外部链接时先弹出确认': 'Ask for confirmation when opening website, feedback and other external links',
-  '调试': 'Debugging',
-  '允许打开开发者工具': 'Allow opening developer tools',
-  '关闭后视图菜单的开发者工具不可用': 'When off, Developer Tools in the View menu is disabled',
   '请把光标放在一个单词上': 'Place the cursor on a word first',
-  '开发者工具已在 偏好设置 → 安全 中禁用': 'Developer tools are disabled in Preferences → Security',
   '额外参数': 'Extra arguments',
   '传给 Pandoc 的自定义参数，如 --toc --pdf-engine=xelatex':
     'Custom arguments passed to Pandoc, e.g. --toc --pdf-engine=xelatex',

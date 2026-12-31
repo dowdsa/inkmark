@@ -265,7 +265,6 @@ export function updateMenu(state: {
   hasFolder: boolean
   pinnedFiles: string[]
   pinnedFolders: string[]
-  allowDevTools: boolean
   /** 当前是所见即所得模式（源码/分栏模式下大量富文本命令未实现／不可用） */
   wysiwyg: boolean
 }): Promise<void> {

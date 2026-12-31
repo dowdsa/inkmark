@@ -21,7 +21,6 @@ import { initZoom, zoomIn, zoomOut, zoomReset } from './zoom'
 import { allThemes, refreshUserThemes, type Theme } from './theme'
 import { Sidebar } from './Sidebar'
 import type { SidebarTab } from './Sidebar'
-import { DevToolsPanel } from './DevToolsPanel'
 import { Statusbar } from './Statusbar'
 import {
   applyLineEnding,
@@ -406,8 +405,6 @@ export default function App() {
   const lastExportRef = useRef<LastExportRecord | null>(lastExport)
   lastExportRef.current = lastExport
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('files')
-  // 右侧开发者工具面板（独立于左侧边栏；视图 → 开发者工具 / Shift+F12 开关）
-  const [devToolsOpen, setDevToolsOpen] = useState(false)
   // 菜单栏里弹出的面板；null = 没开
   const [dialog, setDialog] = useState<
     | null
@@ -644,7 +641,6 @@ export default function App() {
       unicodePunctuation: settings.markdown.unicodePunctuation,
       indentFirstLine: settings.editor.indentFirstLine,
       preserveLineBreaks: settings.markdown.preserveLineBreaks,
-      allowDevTools: settings.security.allowDevTools,
     }),
     [
       mode,
@@ -670,7 +666,6 @@ export default function App() {
       settings.markdown.unicodePunctuation,
       settings.editor.indentFirstLine,
       settings.markdown.preserveLineBreaks,
-      settings.security.allowDevTools,
       settings.markdown.highlight,
       settings.markdown.superscript,
       settings.markdown.subscript,
@@ -3048,15 +3043,6 @@ export default function App() {
     }
   }, [mode, showError])
 
-  /** 视图 → 开发者工具：在右侧停靠面板打开/收起内嵌 Eruda（不弹独立窗口，不占用左侧边栏） */
-  const toggleDevTools = useCallback(() => {
-    if (!getSettings().security.allowDevTools) {
-      showError(new Error(tr('开发者工具已在 偏好设置 → 安全 中禁用')))
-      return
-    }
-    setDevToolsOpen((v) => !v)
-  }, [showError, tr])
-
   /** 视图 → 切换全屏（菜单与 F11 共用；以窗口实际全屏态取反，Esc/系统按钮退出全屏后 state 可能滞后） */
   const toggleFullscreenWindow = useCallback(() => {
     void getCurrentWindow()
@@ -3073,8 +3059,6 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
-      // 开发者工具（Eruda 控制台输入框等）里的按键交给它自己，不触发编辑器/全局快捷键
-      if (target?.closest('.inkmark-devtools-host')) return
       if (target?.closest('#write, .source-editor')) {
         if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Enter' || isImeComposing(e)) {
           lastEditAtRef.current = Date.now()
@@ -3086,11 +3070,6 @@ export default function App() {
         if (dialog) setDialog(null)
         else if (quickOpen) setQuickOpen(false)
         else if (searchOpen) setSearchOpen(false)
-        return
-      }
-      if (e.shiftKey && e.key === 'F12') {
-        e.preventDefault()
-        toggleDevTools()
         return
       }
       if (e.key === 'F3') {
@@ -3233,12 +3212,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
     // dialog/quickOpen/searchOpen 必须在依赖里：闭包拿的是注册时的值，
     // 少了它们 Esc 就关不掉后来才打开的弹窗（探针 ⑤f 抓出来的真 bug）
-  }, [doSave, saveAs, openFlow, openFolderFlow, newTab, closeTab, runEditorCommand, openQuickly, toggleMode, toggleSplit, toggleFullscreenWindow, toggleTypewriterMode, pastePlainText, dialog, quickOpen, searchOpen, findStep, cycleTab, showFilesView, exportWithPrevious, copyAsMarkdown, showError, tr, toggleDevTools])
-
-  // 关闭「允许打开开发者工具」时：收起右侧开发者工具面板
-  useEffect(() => {
-    if (!settings.security.allowDevTools) setDevToolsOpen(false)
-  }, [settings.security.allowDevTools])
+  }, [doSave, saveAs, openFlow, openFolderFlow, newTab, closeTab, runEditorCommand, openQuickly, toggleMode, toggleSplit, toggleFullscreenWindow, toggleTypewriterMode, pastePlainText, dialog, quickOpen, searchOpen, findStep, cycleTab, showFilesView, exportWithPrevious, copyAsMarkdown, showError, tr])
 
   // 关闭窗口前未保存确认：由 Rust 侧拦截系统关窗 + 标题栏关闭按钮走 requestClose()
   // （不用 JS 的 onCloseRequested：各平台 preventDefault 行为不一致）
@@ -4131,8 +4105,6 @@ export default function App() {
           return void openExternal('https://inkmark.lhaox.com/changelog.html').catch(showError)
         case 'feedback':
           return void openExternal('https://inkmark.lhaox.com/feedback.html').catch(showError)
-        case 'devtools':
-          return toggleDevTools()
         case 'move-to':
           if (!pathRef.current) return
           void (async () => {
@@ -4473,7 +4445,6 @@ export default function App() {
       deleteTreePath,
       clearRecentFiles,
       exportWithPrevious,
-      toggleDevTools,
       showError,
       updateSettings,
       newWindow,
@@ -4521,7 +4492,6 @@ export default function App() {
     typewriterActive && 'ty-on-typewriter-mode',
     `active-tab-${sidebarTab}`,
     sidebarVisible ? 'sidebar-open' : '',
-    devToolsOpen && settings.security.allowDevTools && 'devtools-open',
     folder === null && 'ty-no-mount-folder',
     settings.editor.indentFirstLine && 'inkmark-indent-first-line',
     (settings.markdown.strict || !settings.markdown.preserveLineBreaks) && 'inkmark-collapse-soft-break',
@@ -4687,25 +4657,6 @@ export default function App() {
           />
         )}
       </div>
-      {devToolsOpen && settings.security.allowDevTools && (
-        <aside id="devtools-dock" className="inkmark-devtools-dock" aria-label={tr('开发者工具')}>
-          <div className="devtools-dock-head">
-            <span className="devtools-dock-title">{tr('开发者工具')}</span>
-            <button
-              type="button"
-              className="devtools-dock-close"
-              title={tr('关闭')}
-              aria-label={tr('关闭')}
-              onClick={() => setDevToolsOpen(false)}
-            >
-              ✕
-            </button>
-          </div>
-          <div className="devtools-dock-body">
-            <DevToolsPanel />
-          </div>
-        </aside>
-      )}
       {dialog && (
         <div className="modal-overlay" role="presentation">
           <div

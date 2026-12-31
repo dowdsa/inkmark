@@ -9,9 +9,16 @@
 - [更新日志](https://inkmark.lhaox.com/changelog.html)：各版本的新增、改进与修复
 - [问题反馈](https://inkmark.lhaox.com/feedback.html)：提交应用 Bug 反馈或整改建议
 
+## 最近更新（0.3.0）
+- 源码模式补齐图片粘贴/拖入、表格行列、代码块工具、数学复制、语法提示与拼写检查
+- 文件夹搜索支持区分大小写 / 全字 / 正则；查找替换支持捕获组展开
+- 语法提示（英文重复词、中文标点误用）、图片尺寸语法与 Markdown ↔ HTML 图片互转、内置 HTTP 图床
+- 菜单大补齐（查找二级菜单、警告框、脚注、链接引用、目录、下划线 / 注释 / 内联公式、导出复用、属性面板等）
+- 专注模式 F8 / 打字机模式 F9 在三种模式都生效；大文档重内容块懒渲染；开发者工具已移除
+
 ## 关键事实
 - 支持系统：Windows 10/11 x64、Windows 11 ARM64、Windows 10 32 位（x86）；macOS 12+ Apple Silicon / Intel；Linux x64（AppImage / deb）
-- 版本：0.2.1
+- 版本：0.3.0
 - 性能：746KB（约 75 万字符）文档实测约 220ms/键（优化前 3922ms/键）
 - 安装包大小：Windows 约 5–6 MiB，macOS DMG 约 7 MiB，Linux deb 约 7 MiB / AppImage 约 82 MiB；安装包均未做代码签名
 - 运行依赖：WebView2（Windows 10/11 一般已内置）；Pandoc 为可选依赖
@@ -19,10 +26,10 @@
 - 许可：闭源公开使用，保留所有权利，不提供源代码仓库
 
 ## 下载
-- Windows x64: https://inkmark.lhaox.com/download/inkmark_0.2.1_x64-setup.exe
-- Windows ARM64: https://inkmark.lhaox.com/download/inkmark_0.2.1_arm64-setup.exe
-- Windows x86: https://inkmark.lhaox.com/download/inkmark_0.2.1_x86-setup.exe
-- Linux x64 AppImage: https://inkmark.lhaox.com/download/inkmark_0.2.1_amd64.AppImage
-- Linux x64 deb: https://inkmark.lhaox.com/download/inkmark_0.2.1_amd64.deb
-- macOS Apple Silicon: https://inkmark.lhaox.com/download/inkmark_0.2.1_aarch64.dmg
-- macOS Intel: https://inkmark.lhaox.com/download/inkmark_0.2.1_x64.dmg
+- Windows x64: https://inkmark.lhaox.com/download/inkmark_0.3.0_x64-setup.exe
+- Windows ARM64: https://inkmark.lhaox.com/download/inkmark_0.3.0_arm64-setup.exe
+- Windows x86: https://inkmark.lhaox.com/download/inkmark_0.3.0_x86-setup.exe
+- Linux x64 AppImage: https://inkmark.lhaox.com/download/inkmark_0.3.0_amd64.AppImage
+- Linux x64 deb: https://inkmark.lhaox.com/download/inkmark_0.3.0_amd64.deb
+- macOS Apple Silicon: https://inkmark.lhaox.com/download/inkmark_0.3.0_aarch64.dmg
+- macOS Intel: https://inkmark.lhaox.com/download/inkmark_0.3.0_x64.dmg

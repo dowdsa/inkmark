@@ -199,7 +199,7 @@ sudo apt update && sudo apt install -y \
   - 每次升级 Milkdown/ProseMirror 版本后跑一遍 IME 回归清单
   - 保存流程用「kill -9 模拟崩溃」验证 tmp+rename 原子性
 - 勾选式回归清单在 `docs/REGRESSION.md`，改完东西按它跑一遍
-- 机器能跑的：`cd src-tauri && cargo test`（45 个单测）+ `npx tsc --noEmit` + `npm run build` + `npm test`（71 条）+ `npm run probe`（305 条，2027-01-01 全通过）
+- 机器能跑的：`cd src-tauri && cargo test`（45 个单测）+ `npx tsc --noEmit` + `npm run build` + `npm test`（71 条）+ `npm run probe`（304 条，2027-01-01 全通过）
 
 ## 4. 风险与应对
 

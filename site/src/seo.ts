@@ -28,7 +28,12 @@ export function buildJsonLd() {
     '偏好设置：语言切换、版本历史、语法标记提示、格式条、斜杠菜单、表情补全、图片上传命令',
     '应用内检查更新：进度条、HTTPS/MD5 校验与 Windows/AppImage 重启更新',
     '本地图片显示、浅色/深色主题与语法高亮',
-    '专注模式与打字机模式',
+    '专注模式与打字机模式（所见即所得 / 源码 / 分栏模式均支持）',
+    '语法提示：英文重复词与中文标点误用，支持源码模式',
+    '文件夹搜索支持区分大小写 / 全字 / 正则；查找替换支持捕获组',
+    '图片尺寸语法、Markdown ↔ HTML 图片语法互转与内置 HTTP 图床',
+    '警告框、脚注、链接引用、目录、下划线 / 注释 / 内联公式等扩展语法',
+    '主题 CSS 热加载、菜单限高滚动与子菜单不溢出',
     '导入导出 HTML / PDF / 图片 / Word / LaTeX / EPUB（PDF 支持页眉页脚，Pandoc 可选）',
   ]
   return {
@@ -66,6 +71,47 @@ export function buildJsonLd() {
           name: item.question,
           acceptedAnswer: { '@type': 'Answer', text: item.answer },
         })),
+      },
+    ],
+  }
+}
+
+/** 更新日志 / 反馈页结构化数据：WebPage + BreadcrumbList（首页 → 当前页） */
+export function buildSubpageJsonLd(page: 'changelog' | 'feedback') {
+  const meta = {
+    changelog: {
+      url: `${SITE_ORIGIN}/changelog.html`,
+      name: '更新日志 · inkmark',
+      description: 'inkmark 更新日志：各版本的新增、改进与修复。',
+      breadcrumb: '更新日志',
+    },
+    feedback: {
+      url: `${SITE_ORIGIN}/feedback.html`,
+      name: '问题反馈 · inkmark',
+      description: '向 inkmark 提交应用 Bug 反馈或整改建议。',
+      breadcrumb: '问题反馈',
+    },
+  }[page]
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebPage',
+        '@id': `${meta.url}#webpage`,
+        url: meta.url,
+        name: meta.name,
+        description: meta.description,
+        inLanguage: 'zh-CN',
+        isPartOf: { '@id': `${HOME}#website` },
+        primaryImageOfPage: { '@type': 'ImageObject', url: `${SITE_ORIGIN}/assets/og.png`, width: 1200, height: 630 },
+      },
+      {
+        '@type': 'BreadcrumbList',
+        '@id': `${meta.url}#breadcrumb`,
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: '首页', item: HOME },
+          { '@type': 'ListItem', position: 2, name: meta.breadcrumb, item: meta.url },
+        ],
       },
     ],
   }

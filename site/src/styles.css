@@ -864,8 +864,11 @@ footer { border-top: 1px solid var(--line); padding: 28px 0 36px; font-size: 12p
   width: 100%; padding: 11px 13px;
   border: 1px solid var(--line-strong); border-radius: 12px;
   background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; line-height: 1.55;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
 }
+.feedback-field input:hover,
+.feedback-field textarea:hover,
+.feedback-select-trigger:hover { border-color: var(--muted); }
 .feedback-field input::placeholder, .feedback-field textarea::placeholder { color: var(--faint); }
 .feedback-field textarea { resize: vertical; min-height: 150px; }
 .feedback-select { position: relative; }
@@ -897,10 +900,13 @@ footer { border-top: 1px solid var(--line); padding: 28px 0 36px; font-size: 12p
 .feedback-field input:focus,
 .feedback-field textarea:focus,
 .feedback-select-trigger:focus-visible,
-.feedback-select.open .feedback-select-trigger { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.feedback-select.open .feedback-select-trigger {
+  outline: none; background: var(--surface);
+  border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft);
+}
 .feedback-field input:focus-visible,
 .feedback-field textarea:focus-visible,
-.feedback-select-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.feedback-select-trigger:focus-visible { outline: none; }
 .feedback-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
 .feedback-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 .feedback-error {

@@ -9,8 +9,8 @@ const SSR_DIR = path.join(ROOT, 'site', '.ssr')
 const DIST_DIR = path.join(ROOT, 'site', 'dist')
 const PAGES = [
   { file: 'index.html', page: 'home', jsonLd: true },
-  { file: 'changelog.html', page: 'changelog', jsonLd: false },
-  { file: 'feedback.html', page: 'feedback', jsonLd: false },
+  { file: 'changelog.html', page: 'changelog', jsonLd: true },
+  { file: 'feedback.html', page: 'feedback', jsonLd: true },
 ]
 const ROOT_MARKER = '<div id="root"></div>'
 
@@ -20,8 +20,8 @@ const ROOT_MARKER = '<div id="root"></div>'
     throw new Error(`找不到 SSR 产物 ${path.relative(ROOT, entry)}（请先执行 site:build 的 SSR 构建）`)
   }
   const mod = await import(pathToFileURL(entry).href)
-  const jsonLd = mod.renderJsonLd()
   for (const { file, page, jsonLd: withJsonLd } of PAGES) {
+    const jsonLd = mod.renderJsonLd(page)
     const outFile = path.join(DIST_DIR, file)
     let html = fs.readFileSync(outFile, 'utf8')
     if (!html.includes(ROOT_MARKER)) {

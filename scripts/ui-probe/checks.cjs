@@ -280,7 +280,7 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       markdown: ['内联公式', '下标', '上标', '高亮', '表情短代码', '图表', '自动把网址转换为链接', '公式块自动编号', '严格模式', '保留单换行符', '标题样式', '无序列表符号'],
       export: ['导出使用的主题', '导出完成后', '纸张大小', '方向', '页边距', '页眉', '页脚', '每个一级标题另起一页', '在 HTML 中内嵌本地图片', '保留大纲侧边栏', '图片分辨率', 'Pandoc 路径', '已安装'],
       files: ['默认扩展名', '仅 Markdown 文件', '显示隐藏文件', '文件夹优先', '排序方式', '升序', '降序'],
-      security: ['打开外部链接前确认', '允许打开开发者工具'],
+      security: ['打开外部链接前确认'],
     })) {
       await page.click(`#pref-nav-${cat}`)
       await page.waitForTimeout(150)
@@ -1806,7 +1806,7 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
         const tabs = [...document.querySelectorAll('.info-panel-tab')]
         const fEl = document.querySelector('#info-panel-tab-file')
         const oEl = document.querySelector('#info-panel-tab-outline')
-        if (!sbEl || !fEl || !oEl || tabs.length !== 2 || document.querySelector('#info-panel-tab-devtools')) return false
+        if (!sbEl || !fEl || !oEl || tabs.length !== 2) return false
         const sb = sbEl.getBoundingClientRect()
         const rects = tabs.map((t) => t.getBoundingClientRect())
         const expect = (sb.width - 20 - 4 * (tabs.length - 1)) / tabs.length
@@ -2724,7 +2724,7 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       const fileText = await menuText('file')
       c.ok('文件菜单补齐：保存全部、编码重开、打开位置、属性、侧边栏显示、导入导出', ['保存全部打开的文件', '选择编码重新打开', '移动到', '打开文件位置', '在侧边栏中显示', '属性…', '导入', '导出'].every((s) => fileText.includes(s)), fileText.slice(0, 180))
       const vText = await menuText('view')
-      c.ok('视图菜单补齐：文档列表/文件树/搜索、状态栏、字数窗口、全屏、置顶、窗口切换、开发者工具', ['文档列表', '文件树', '搜索', '显示状态栏', '字数统计窗口', '切换全屏', '保持窗口在最前端', '应用内窗口切换', '开发者工具'].every((s) => vText.includes(s)), vText.slice(0, 140))
+      c.ok('视图菜单补齐：文档列表/文件树/搜索、状态栏、字数窗口、全屏、置顶、窗口切换（无开发者工具）', ['文档列表', '文件树', '搜索', '显示状态栏', '字数统计窗口', '切换全屏', '保持窗口在最前端', '应用内窗口切换'].every((s) => vText.includes(s)) && !vText.includes('开发者工具'), vText.slice(0, 140))
       await fp.evaluate(() => {
         window.__copied = []
         Object.defineProperty(navigator, 'clipboard', {
@@ -2952,75 +2952,34 @@ const DEMO_PATH_RE = `^${FIXTURES.demoPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$
       await fp.waitForTimeout(400)
       const activeAfter = await fp.evaluate(() => document.querySelector('.tab-item.active')?.getAttribute('data-tab-id'))
       c.ok('视图菜单：应用内窗口切换（Ctrl+Tab）切到下一个标签', Boolean(activeBefore && activeAfter && activeBefore !== activeAfter), JSON.stringify({ activeBefore, activeAfter }))
-      await fp.evaluate(() => (window.__calls.length = 0))
-      await featApp.menu('devtools')
-      await fp.waitForSelector('#devtools-dock #devtools-panel #eruda .eruda-container', { timeout: 5000 }).catch(() => {})
-      await fp.waitForTimeout(300)
-      c.ok(
-        '视图菜单：开发者工具作为右侧停靠面板打开（内嵌 Eruda，不占左侧边栏，无弹窗 IPC）',
-        await fp.evaluate(() => {
-          const app = document.querySelector('.app')
-          const dock = document.querySelector('#devtools-dock')
-          const content = document.querySelector('.typora-content')
-          if (!app || !dock || !content) return false
-          const dr = dock.getBoundingClientRect()
-          const cr = content.getBoundingClientRect()
-          return app.className.includes('devtools-open') &&
-            !app.className.includes('active-tab-devtools') &&
-            !document.querySelector('#info-panel-tab-devtools') &&
-            !document.querySelector('#typora-sidebar #devtools-panel') &&
-            !!document.querySelector('#devtools-dock #devtools-panel #eruda .eruda-container') &&
-            !!document.querySelector('#devtools-panel .eruda-tab') &&
-            dr.left > window.innerWidth / 2 &&
-            dr.right <= window.innerWidth &&
-            cr.right <= dr.left + 1 &&
-            !window.__calls.some((c) => c[0] === 'open_devtools')
-        }),
-      )
-      // 再按一次收起右侧面板（左侧边栏状态不受影响）
-      await featApp.menu('devtools')
-      await fp.waitForTimeout(300)
-      c.ok(
-        '视图菜单：再次选择开发者工具收起右侧面板',
-        await fp.evaluate(() =>
-          !document.querySelector('#devtools-dock') &&
-          !document.querySelector('.app')?.className.includes('devtools-open')
-        ),
-      )
-      // 重新打开，验证关闭安全开关时面板会立即收起
-      await featApp.menu('devtools')
-      await fp.waitForSelector('#devtools-dock #eruda .eruda-container', { timeout: 5000 }).catch(() => {})
-      await fp.waitForTimeout(150)
-      // 安全设置：关闭「允许打开开发者工具」后，菜单与 Shift+F12 都被拦截（原生菜单禁用后快捷键会落到页面 keydown）
-      await featApp.menu('preferences')
-      await fp.waitForTimeout(250)
-      await fp.click('#pref-nav-security')
-      await fp.waitForTimeout(150)
-      await fp.locator('input[aria-label="允许打开开发者工具"]').uncheck()
-      await fp.waitForTimeout(150)
-      await fp.keyboard.press('Escape')
-      await fp.waitForTimeout(200)
+      // 开发者工具已移除：菜单无条目、Shift+F12 无反应、无残留面板/状态
       await fp.evaluate(() => (window.__calls.length = 0))
       await fp.keyboard.press('Shift+F12')
-      await fp.waitForTimeout(250)
+      await fp.waitForTimeout(200)
       c.ok(
-        '关闭允许开发者工具后：右侧面板关闭，Shift+F12 不打开并显示错误条',
+        '开发者工具功能已移除：无 devtools 菜单项、无面板、Shift+F12 不触发任何动作',
         await fp.evaluate(() =>
-          !document.querySelector('#info-panel-tab-devtools') &&
           !document.querySelector('#devtools-dock') &&
           !document.querySelector('#devtools-panel') &&
+          !document.querySelector('.inkmark-devtools-host') &&
           !document.querySelector('.app')?.className.includes('devtools-open') &&
+          !document.querySelector('.errorbar') &&
           !window.__calls.some((c) => c[0] === 'open_devtools') &&
-          !!document.querySelector('.errorbar')
+          !window.__calls.some((c) => c[0] === 'update_menu' && JSON.stringify(c[1] ?? '').includes('allowDevTools'))
         ),
       )
-      await fp.evaluate(() => document.querySelector('.errorbar')?.click())
+      // 偏好设置 → 安全只剩外部链接确认
       await featApp.menu('preferences')
-      await fp.waitForTimeout(200)
+      await fp.waitForTimeout(250)
       await fp.click('#pref-nav-security')
-      await fp.waitForTimeout(120)
-      await fp.locator('input[aria-label="允许打开开发者工具"]').check()
-      await fp.waitForTimeout(100)
+      await fp.waitForTimeout(150)
+      c.ok(
+        '偏好设置 → 安全不再有开发者工具开关',
+        await fp.evaluate(() => {
+          const text = document.querySelector('.pref-content')?.textContent ?? ''
+          return text.includes('打开外部链接前确认') && !text.includes('开发者工具') && !text.includes('调试')
+        }),
+      )
       await fp.keyboard.press('Escape')
       await fp.waitForTimeout(150)
       // 第二轮：编码重开 / 属性 / 复制粘贴 / 内置帮助

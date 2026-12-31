@@ -1,6 +1,6 @@
 [package]
 name = "inkmark"
-version = "0.2.1"
+version = "0.3.0"
 description = "Inkmark — 对标 Typora 的自用桌面 Markdown 编辑器（WYSIWYG）"
 authors = ["lian-haoxiong"]
 repository = "https://gitee.com/lian-haoxiong/inkmark"

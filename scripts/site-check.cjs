@@ -342,6 +342,61 @@ if (!String(pkg.scripts && pkg.scripts['site:build']).includes('prerender-site.c
   pass('SEO/GEO 文件齐全，site:build 含构建时预渲染')
 }
 
+// ── 4.6 SEO / GEO 元数据：三页都要有完整社交卡片 + 结构化数据 ──
+const seoPages = ['site/index.html', 'site/changelog.html', 'site/feedback.html']
+const requiredMeta = [
+  ['property="og:type"', 'og:type'],
+  ['property="og:title"', 'og:title'],
+  ['property="og:description"', 'og:description'],
+  ['property="og:image"', 'og:image'],
+  ['property="og:url"', 'og:url'],
+  ['property="og:locale"', 'og:locale'],
+  ['property="og:site_name"', 'og:site_name'],
+  ['name="twitter:card"', 'twitter:card'],
+  ['name="twitter:title"', 'twitter:title'],
+  ['name="twitter:description"', 'twitter:description'],
+  ['name="twitter:image"', 'twitter:image'],
+  ['name="theme-color"', 'theme-color'],
+  ['name="author"', 'author'],
+  ['rel="canonical"', 'canonical'],
+]
+let metaOk = true
+for (const page of seoPages) {
+  const html = read(page)
+  for (const [needle, label] of requiredMeta) {
+    if (!html.includes(needle)) {
+      fail(`${page} 缺少 SEO 元标签 ${label}`)
+      metaOk = false
+    }
+  }
+  if (!html.includes('<html lang="zh-CN"')) {
+    fail(`${page} 缺少 <html lang="zh-CN">`)
+    metaOk = false
+  }
+}
+if (metaOk) pass(`三页 SEO 元数据齐全（og:locale/site_name、twitter 标题描述、theme-color、author、canonical 等 ${requiredMeta.length} 项）`)
+
+// 结构化数据类型齐全：首页 WebSite/SoftwareApplication/FAQPage；更新日志与反馈页 WebPage/BreadcrumbList
+const seoSrc = read('site/src/seo.ts')
+for (const type of ['WebSite', 'SoftwareApplication', 'FAQPage', 'WebPage', 'BreadcrumbList']) {
+  if (!seoSrc.includes(`'@type': '${type}'`)) fail(`site/src/seo.ts 缺少 ${type} 结构化数据`)
+}
+if (String(pkg.scripts && pkg.scripts['site:build']).includes('prerender-site.cjs')) {
+  const prerenderSrc = read('scripts/prerender-site.cjs')
+  const jsonLdPages = (prerenderSrc.match(/jsonLd: true/g) || []).length
+  if (jsonLdPages < 3) fail(`prerender-site.cjs 只为 ${jsonLdPages} 个页面注入 JSON-LD（应为 3 个：首页 + 更新日志 + 反馈）`)
+  else pass('首页 / 更新日志 / 反馈页都注入 JSON-LD（WebSite / SoftwareApplication / FAQPage / WebPage / BreadcrumbList）')
+}
+
+// sitemap lastmod 不能过期到与当前发布脱节：至少要是合法 ISO 日期
+const lastmods = [...sitemap.matchAll(/<lastmod>(\d{4}-\d{2}-\d{2})<\/lastmod>/g)].map((m) => m[1])
+if (lastmods.length < 3) fail('sitemap.xml 的 lastmod 数量不足（应为 3 页各一个）')
+else {
+  const bad = lastmods.filter((d) => !/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d)))
+  if (bad.length) fail(`sitemap.xml 有无效的 lastmod：${bad.join(', ')}`)
+  else pass(`sitemap.xml lastmod 有效：${[...new Set(lastmods)].join(', ')}`)
+}
+
 // ── 5. 引用到的本站资源必须存在 ──
 const srcFiles = ['site/index.html', 'site/changelog.html', 'site/feedback.html', ...fs.readdirSync(path.join(ROOT, 'site/src')).map((f) => `site/src/${f}`)]
 const checkedAssets = new Set()

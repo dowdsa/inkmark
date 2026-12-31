@@ -582,7 +582,7 @@ export function Sidebar({
       {/* use-file-tree-style：Typora 加在 #typora-sidebar 上；底部 footer 与新建 + 按钮已去掉，
           文件树/搜索区直接铺满侧栏高度 */}
       <div className="typora-sidebar use-file-tree-style stopselect" id="typora-sidebar">
-        {/* tab 只有「文件 / 大纲」（开发者工具在右侧独立停靠面板，不再占左侧栏 tab）；
+        {/* tab 只有「文件 / 大纲」；
             id 必须是 info-panel-tab-file（单数）——chrome.css 的
             .active-tab-files #info-panel-tab-file{font-weight:700} 与 4px 下划线只认它。
             文件夹搜索框内嵌在「文件」栏文件列上方，打开文件夹时才显示 */}

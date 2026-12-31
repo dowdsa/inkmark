@@ -65,7 +65,6 @@ export interface MenuCheckState {
   indentFirstLine: boolean
   preserveLineBreaks: boolean
   lineEnding: 'lf' | 'crlf'
-  allowDevTools: boolean
 }
 
 export type MenuEntry =
@@ -497,8 +496,6 @@ export function buildMenu(key: MenuKey, s: MenuCheckState): MenuEntry[] {
         item('toggle-fullscreen', t('切换全屏'), 'F11', false, s.fullscreen),
         item('toggle-always-on-top', t('保持窗口在最前端'), undefined, false, s.alwaysOnTop),
         item('next-tab', t('应用内窗口切换'), 'Ctrl+Tab'),
-        sep,
-        item('devtools', t('开发者工具'), 'Shift+F12', !s.allowDevTools),
       ]
     case 'theme':
       return [

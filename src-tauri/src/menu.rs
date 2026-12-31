@@ -54,8 +54,6 @@ pub struct MenuState {
     last_sync: Option<MenuSync>,
     /// 「固定/取消固定当前目录」：依赖当前是否打开了文件夹（不能用 has_path）
     pin_folder_item: MenuItem<Wry>,
-    /// 开发者工具：release 构建禁用，且受安全设置 allow_dev_tools 控制
-    devtools_item: MenuItem<Wry>,
 }
 
 /// 菜单项 id。前端 src/App.tsx 的 onMenu() 按同一批 id 分发。
@@ -155,7 +153,6 @@ mod id {
     pub const WEBSITE: &str = "website";
     pub const CHANGELOG: &str = "changelog";
     pub const FEEDBACK: &str = "feedback";
-    pub const DEVTOOLS: &str = "devtools";
     pub const NEW_WINDOW: &str = "new-window";
     pub const CLEAR_RECENT_FOLDERS: &str = "clear-recent-folders";
     pub const RECENT_DIR_PREFIX: &str = "recent-dir:";
@@ -998,13 +995,6 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         false,
         None,
     )?;
-    let i_devtools = MenuItem::with_id(
-        app,
-        DEVTOOLS,
-        l("开发者工具", "Toggle DevTools"),
-        true,
-        Some("Shift+F12"),
-    )?;
     let view = Submenu::with_items(
         app,
         l("视图(&V)", "View(&V)"),
@@ -1052,8 +1042,6 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
                 l("应用内窗口切换", "Switch Between Opened Documents"),
                 Some("Ctrl+Tab"),
             )?,
-            &sep()?,
-            &i_devtools,
         ],
     )?;
 
@@ -1244,7 +1232,6 @@ pub fn build_menu(app: &AppHandle, lang: &str) -> tauri::Result<(Menu<Wry>, Menu
         lang: lang.to_string(),
         last_sync: None,
         pin_folder_item: i_pin_folder,
-        devtools_item: i_devtools,
     };
     Ok((menu, state))
 }
@@ -1346,9 +1333,6 @@ pub struct MenuSync {
     pub pinned_files: Vec<String>,
     #[serde(default)]
     pub pinned_folders: Vec<String>,
-    /// 安全设置：允许打开开发者工具
-    #[serde(default = "default_true")]
-    pub allow_dev_tools: bool,
 }
 
 fn default_auto_text() -> String {
@@ -1430,10 +1414,6 @@ fn apply_sync(app: &AppHandle, state: &mut MenuState, sync: &MenuSync) -> Result
         it.set_enabled(sync.has_path).map_err(e)?;
     }
     state.pin_folder_item.set_enabled(sync.has_folder).map_err(e)?;
-    state
-        .devtools_item
-        .set_enabled(sync.allow_dev_tools)
-        .map_err(e)?;
     for (name, it) in &state.format_marks {
         let enabled = sync.can_edit
             && match name.as_str() {

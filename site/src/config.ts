@@ -3,11 +3,11 @@ export const FEEDBACK_API = '/api/feedback'
 export const SITE_ORIGIN = 'https://inkmark.lhaox.com'
 
 export const RELEASE = {
-  version: '0.2.1',
-  size: '5.59 MiB',
-  md5: '1ceaedcdfc4526c50e36ce9db9f0a457',
-  url: './download/inkmark_0.2.1_x64-setup.exe',
-  name: 'inkmark_0.2.1_x64-setup.exe',
+  version: '0.3.0',
+  size: '0.00 MiB',
+  md5: '00000000000000000000000000000000',
+  url: './download/inkmark_0.3.0_x64-setup.exe',
+  name: 'inkmark_0.3.0_x64-setup.exe',
 }
 
 const VERSION = RELEASE.version
