@@ -16,7 +16,7 @@ export const FAQ_ITEMS: readonly FAQItem[] = [
   {
     question: 'inkmark 和 Typora 是什么关系？',
     answer:
-      'inkmark 是一款对标 Typora 的桌面 Markdown 编辑器，界面结构与交互习惯参考 Typora；排版样式、主题和外壳为自写实现。项目以闭源形式公开使用，不提供源代码仓库。',
+      'inkmark 是一款对标 Typora 的桌面 Markdown 编辑器，界面结构与交互习惯参考 Typora；排版样式、主题和外壳为自写实现。项目源码公开、保留所有权利（无 LICENSE），安装包可自由下载使用。',
   },
   {
     question: 'inkmark 需要联网或注册账号吗？',

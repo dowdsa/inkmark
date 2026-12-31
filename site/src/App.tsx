@@ -1088,7 +1088,7 @@ export default function App({ page = 'home' }: { page?: Page }) {
           <div className="footer-brand">
             <BrandMark />
             <span>inkmark</span>
-            <span className="footer-copy">© {new Date().getFullYear()} inkmark · 闭源公开使用 · 应用无云端不收集</span>
+            <span className="footer-copy">© {new Date().getFullYear()} inkmark · 源码公开保留所有权利 · 应用无云端不收集</span>
           </div>
           <nav className="footer-nav" aria-label="底部导航">
             <a href={`${anchor}#features`}>功能</a>

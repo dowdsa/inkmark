@@ -10,7 +10,7 @@
 个人自用、无云端、无协作。**当前处于「功能补齐完成（多标签页/快速打开/分栏预览/文档列表/扩展语法/图表围栏/Pandoc 导入导出/官网/检查更新 + 菜单五轮补齐 + 文件树/文件关联/图片尺寸/内置 HTTP 图床/大文档懒渲染/专注与打字机模式全模式支持）+ 界面按参考界面重做（自绘标题栏/画布卡片/胶囊标签），待人工验收」状态**（2026-12-30）。
 
 - 版本 0.3.0；窗口 1200×800（默认尺寸，可手动缩小；长菜单溢出时用上下箭头滚动）；identifier `com.lianhaoxiong.inkmark`
-- **项目以闭源形式公开提供，保留所有权利**；仓库里没有 LICENSE 文件
+- **项目公开源码、保留所有权利**（无 LICENSE 文件；2027-01-01 起见下 GitHub 公开仓库以便用免费 macOS Actions 构建 DMG，gitee 仍为镜像）
 - 远程：`git@gitee.com:lian-haoxiong/inkmark.git`（main）
 
 ## 2. 三条不能破的规矩
@@ -19,7 +19,7 @@
 2. **界面一律对标 Typora**：改 UI 前先读 `docs/TYPORA_PARITY.md`；文案查 `/mnt/d/Typora/resources/locales/zh-Hans.lproj/*.json`，**不要自己意译**；
    没实现的功能**禁用并标注**，不做点了没反应的假按钮。
 3. **许可红线（已拆除，且有机器检查了）**：原先 `src/typora/` 下的 Typora 专有资源（CSS ~190KB + 字体 ~500KB + 图表库 diagram.min.js ~208KB）
-   已经全部替换为自写代码或 npm 合规依赖，目录已删除。**此仓库现在可以公开分发（项目按闭源形式公开提供，保留所有权利）**。
+   已经全部替换为自写代码或 npm 合规依赖，目录已删除。**此仓库现在可以公开分发（项目公开源码、保留所有权利）**。
    这条过去只靠人记，现在由 `npm run license:check`（`scripts/license-check.cjs`，零依赖）三处卡住：
    ① 依赖许可（扫两个 lock，分「宽松 / 弱 copyleft / 需登记豁免 / 违规」，并从根 `dependencies` 做可达性分析区分「进安装包」和「只在开发期」；
    判不出许可的运行时依赖也算违规，兜底顺序是 lock → package.json → LICENSE 正文）；
@@ -76,7 +76,7 @@ src/ipc/index.ts            唯一碰 invoke 的地方，新增后端命令要�
 src-tauri/src/menu.rs       系统原生菜单（7 个菜单 + 状态同步命令 update_menu）
 src-tauri/src/lib.rs        文件 IO / 快照 / 目录树 / 图片 / 主题目录 / 全文搜索 / Pandoc 导入导出
                             / 外部改动监听（notify）/ 检查更新（ureq 拉 latest.json）/ 应用内更新（下载/校验/重启）+ 字符集读写 + 在跑的 43 个单测
-site/                       官网（React 19 + TS + Vite Apple 编辑式静态站：首屏 LiveDemo 在线可输入编辑器、Bento 功能、DawnUI 日夜切换滑块、深色性能舞台、平台切换下载；不展示截图/录屏，闭源无仓库入口，三平台下载栏目 + Windows x64/ARM64/x86 + macOS arm64/x64 DMG + Linux AppImage/deb + 独立更新日志页 /changelog.html；SEO/GEO 预渲染 + JSON-LD + FAQ + robots/sitemap/llms.txt）：src/ 页面源码（含 LiveDemo.tsx）+ public/ 资源、dawnui/LICENSE.md（PolyForm Noncommercial 1.0.0）与 latest.json + dist/ 构建产物（npm run site:build）
+site/                       官网（React 19 + TS + Vite Apple 编辑式静态站：首屏 LiveDemo 在线可输入编辑器、Bento 功能、DawnUI 日夜切换滑块、深色性能舞台、平台切换下载；不展示截图/录屏，三平台下载栏目 + Windows x64/ARM64/x86 + macOS arm64/x64 DMG + Linux AppImage/deb + 独立更新日志页 /changelog.html；SEO/GEO 预渲染 + JSON-LD + FAQ + robots/sitemap/llms.txt）：src/ 页面源码（含 LiveDemo.tsx）+ public/ 资源、dawnui/LICENSE.md（PolyForm Noncommercial 1.0.0）与 latest.json + dist/ 构建产物（npm run site:build）
                             + 分享图 + download/ 安装包
                             + 部署说明与待办清单（site/README.md）
 scripts/ui-probe/perf.cjs   打字延迟实测（npm run dev 后 node scripts/ui-probe/perf.cjs 30）

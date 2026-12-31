@@ -182,7 +182,7 @@ npm run site:check -- --deploy        # 部署前：额外查「只有部署时�
 
 - [x] **官网改为黑白简约**：不再展示截图、录屏或性能演示片；`site/movie`、`shots.cjs`、`record-demo.cjs` 和旧媒体素材已删除，性能数据在 `site/src/perfData.ts`。
 - [x] **按现状部署会 404**：`.gitignore` 排除了 `site/public/download/*` 安装包，而 `RELEASE.url` 默认指向本站 —— `site:check` 会在「相对地址 + 文件不在」时直接报错。
-- [x] **仓库/反馈链接**：项目为闭源公开使用，导航与页脚不展示仓库入口。
+- [x] **仓库/反馈链接**：项目源码现已公开（GitHub），但官网导航与页脚仍不展示仓库入口，只保留反馈入口。
 - [x] **没有 `og:image` / `latest.json` 相对地址**：已接绝对域名地址，`--deploy` 检查。
 - [x] **`SITE` 静态数据**：React 页面全部从 `src/config.ts` 读取，禁用 JS 时显示 `<noscript>` 提示。
 - [x] **首屏下滑指示**：`<a href="#features">`，键盘可达。

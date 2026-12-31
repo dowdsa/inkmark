@@ -2,7 +2,7 @@
 
 对标 Typora 的自用桌面 Markdown 编辑器（WYSIWYG）。目标：编辑体验与 Typora 一致，中文 IME 与大文档性能超过 Typora。
 
-个人自用项目，无云端、无协作，**以闭源形式公开提供**。界面排版、主题与图表库均为自写或 npm 合规依赖，安装包可公开分发。
+个人自用项目，无云端、无协作，**公开源码、保留所有权利（无 LICENSE，未经作者许可不得复制、修改、反编译或再分发）**。界面排版、主题与图表库均为自写或 npm 合规依赖，安装包可公开分发。
 
 ## 功能
 
@@ -60,7 +60,7 @@ npm run build:win:x64      # 只构建 x64
 npm run build:win:arm64    # 只构建 ARM64
 npm run build:win:x86      # 只构建 x86（32 位）
 npm run build:linux        # 构建 Linux x64（deb + AppImage）
-npm run build:mac          # 构建 macOS（arm64 + x64，需 macOS 主机；CI 用 .github/workflows/build-macos.yml）
+npm run build:mac          # 构建 macOS（arm64 + x64，需 macOS 主机；CI 用 .github/workflows/build-macos.yml，public 仓库的 macOS runner 免费）
 cd server && go test ./... # 官网反馈后端单测（Go 1.23+；Redis/MySQL 集成测试可用 INKMARK_TEST_REDIS_ADDR / INKMARK_TEST_MYSQL_DSN 开启）
 ```
 
@@ -98,6 +98,6 @@ npm run admin:build               # 重新构建 Go 托管的管理后台 → se
 
 ## 许可
 
-本项目**以闭源形式公开提供，保留所有权利**；仓库没有 LICENSE 文件，未经作者许可不得复制、修改、反编译或再分发本程序的源代码。
+本项目**公开源码、保留所有权利**；仓库没有 LICENSE 文件，未经作者许可不得复制、修改、反编译或再分发本程序的源代码与安装包。
 界面排版、主题与外壳样式均为自写；图表库用 npm 的 mermaid（MIT）/ flowchart.js（MIT）/ js-sequence-diagrams（BSD-2-Clause），
 公式用 KaTeX（MIT）；其余第三方依赖遵循各自的开源许可（详见「帮助 → 许可与出处」）。
