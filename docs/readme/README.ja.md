@@ -1,3 +1,5 @@
+<div align="center">
+
 # inkmark
 
 [![Website](https://img.shields.io/badge/公式サイト-inkmark.lhaox.com-0071e3?style=flat-square)](https://inkmark.lhaox.com)
@@ -5,7 +7,19 @@
 [![Version](https://img.shields.io/badge/バージョン-0.3.0-2ea44f?style=flat-square)](https://inkmark.lhaox.com/changelog.html)
 [![License](https://img.shields.io/badge/ライセンス-All%20rights%20reserved-6e6e73?style=flat-square)](#ライセンス)
 
+[![TypeScript](https://img.shields.io/badge/TypeScript-55%25-3178c6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Rust](https://img.shields.io/badge/Rust-14%25-dea584?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![JavaScript](https://img.shields.io/badge/JavaScript-13%25-f7df1e?style=flat-square&logo=javascript&logoColor=black)](https://developer.mozilla.org/docs/Web/JavaScript)
+[![CSS](https://img.shields.io/badge/CSS-11%25-663399?style=flat-square&logo=css3&logoColor=white)](https://developer.mozilla.org/docs/Web/CSS)
+[![Go](https://img.shields.io/badge/Go-4%25-00add8?style=flat-square&logo=go&logoColor=white)](https://go.dev)
+[![HTML](https://img.shields.io/badge/HTML-1%25-e34c26?style=flat-square&logo=html5&logoColor=white)](https://developer.mozilla.org/docs/Web/HTML)
+[![NSIS](https://img.shields.io/badge/NSIS-2%25-1d1d1f?style=flat-square)](https://nsis.sourceforge.io)
+[![Shell](https://img.shields.io/badge/Shell-89e051?style=flat-square&logo=gnubash&logoColor=white)](https://www.gnu.org/software/bash/)
+[![Dockerfile](https://img.shields.io/badge/Dockerfile-384d54?style=flat-square&logo=docker&logoColor=white)](https://www.docker.com)
+
 [中文](../../README.md) · [English](README.en.md) · **日本語** · [한국어](README.ko.md)
+
+</div>
 
 Typora を参考にしたデスクトップ Markdown エディター（WYSIWYG）。中国語入力と大きな文書のパフォーマンスに最適化。ローカル保存で、クラウド・アカウント・データ収集はありません。
 
@@ -40,6 +54,8 @@ Windows は WebView2 が必要（Windows 10/11 は通常プリインストール
 
 ## 技術スタック
 
+<div align="center">
+
 [![Tauri 2](https://img.shields.io/badge/Tauri-2-24c8db?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app)
 [![Rust](https://img.shields.io/badge/Rust-2021-dea584?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![React 19](https://img.shields.io/badge/React-19-61dafb?style=flat-square&logo=react&logoColor=black)](https://react.dev)
@@ -52,6 +68,9 @@ Windows は WebView2 が必要（Windows 10/11 は通常プリインストール
 [![Go 1.23](https://img.shields.io/badge/Go-1.23-00add8?style=flat-square&logo=go&logoColor=white)](https://go.dev)
 [![MySQL](https://img.shields.io/badge/MySQL-4479a1?style=flat-square&logo=mysql&logoColor=white)](https://www.mysql.com)
 [![Redis](https://img.shields.io/badge/Redis-dc382d?style=flat-square&logo=redis&logoColor=white)](https://redis.io)
+
+</div>
+
 
 Tauri 2 · Rust · React 19 · TypeScript · Vite 8 · Milkdown 7（ProseMirror）· CodeMirror 6 · KaTeX · mermaid · flowchart.js · js-sequence-diagrams · Go 1.23（サイトバックエンド）· MySQL · Redis
 

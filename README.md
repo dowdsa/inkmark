@@ -1,3 +1,5 @@
+<div align="center">
+
 # inkmark
 
 [![Website](https://img.shields.io/badge/官网-inkmark.lhaox.com-0071e3?style=flat-square)](https://inkmark.lhaox.com)
@@ -5,7 +7,19 @@
 [![Version](https://img.shields.io/badge/版本-0.3.0-2ea44f?style=flat-square)](https://inkmark.lhaox.com/changelog.html)
 [![License](https://img.shields.io/badge/许可-保留所有权利-6e6e73?style=flat-square)](#许可)
 
+[![TypeScript](https://img.shields.io/badge/TypeScript-55%25-3178c6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Rust](https://img.shields.io/badge/Rust-14%25-dea584?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![JavaScript](https://img.shields.io/badge/JavaScript-13%25-f7df1e?style=flat-square&logo=javascript&logoColor=black)](https://developer.mozilla.org/docs/Web/JavaScript)
+[![CSS](https://img.shields.io/badge/CSS-11%25-663399?style=flat-square&logo=css3&logoColor=white)](https://developer.mozilla.org/docs/Web/CSS)
+[![Go](https://img.shields.io/badge/Go-4%25-00add8?style=flat-square&logo=go&logoColor=white)](https://go.dev)
+[![HTML](https://img.shields.io/badge/HTML-1%25-e34c26?style=flat-square&logo=html5&logoColor=white)](https://developer.mozilla.org/docs/Web/HTML)
+[![NSIS](https://img.shields.io/badge/NSIS-2%25-1d1d1f?style=flat-square)](https://nsis.sourceforge.io)
+[![Shell](https://img.shields.io/badge/Shell-89e051?style=flat-square&logo=gnubash&logoColor=white)](https://www.gnu.org/software/bash/)
+[![Dockerfile](https://img.shields.io/badge/Dockerfile-384d54?style=flat-square&logo=docker&logoColor=white)](https://www.docker.com)
+
 **中文** · [English](docs/readme/README.en.md) · [日本語](docs/readme/README.ja.md) · [한국어](docs/readme/README.ko.md)
+
+</div>
 
 对标 Typora 的桌面 Markdown 编辑器（所见即所得）。为中文输入与长文档性能优化，本地保存，无云端、无账号、不收集数据。
 
@@ -40,6 +54,8 @@ Windows 需要 WebView2（Windows 10/11 通常已内置）；Pandoc 为可选依
 
 ## 技术栈
 
+<div align="center">
+
 [![Tauri 2](https://img.shields.io/badge/Tauri-2-24c8db?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app)
 [![Rust](https://img.shields.io/badge/Rust-2021-dea584?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![React 19](https://img.shields.io/badge/React-19-61dafb?style=flat-square&logo=react&logoColor=black)](https://react.dev)
@@ -52,6 +68,9 @@ Windows 需要 WebView2（Windows 10/11 通常已内置）；Pandoc 为可选依
 [![Go 1.23](https://img.shields.io/badge/Go-1.23-00add8?style=flat-square&logo=go&logoColor=white)](https://go.dev)
 [![MySQL](https://img.shields.io/badge/MySQL-4479a1?style=flat-square&logo=mysql&logoColor=white)](https://www.mysql.com)
 [![Redis](https://img.shields.io/badge/Redis-dc382d?style=flat-square&logo=redis&logoColor=white)](https://redis.io)
+
+</div>
+
 
 Tauri 2 · Rust · React 19 · TypeScript · Vite 8 · Milkdown 7（ProseMirror）· CodeMirror 6 · KaTeX · mermaid · flowchart.js · js-sequence-diagrams · Go 1.23（官网后端）· MySQL · Redis
 
